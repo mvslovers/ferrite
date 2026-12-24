@@ -7,8 +7,8 @@ machines were operated.
 
 ![A terminal: one command makes a CPC and fetches MVS 3.8j, a second runs it. MVS starts, its question IEA101A is answered, and its console fills the upper half. Below it, a 3270 terminal logs on to TSO and shows the ISPF menu. Then MVS is shut down and the shell's prompt is back.](docs/images/ferrite-run.gif)
 
-<sub>MVS 3.8j from the download to the shutdown. Made with a release
-candidate of 1.0.0, the waits shortened.</sub>
+<sub>MVS 3.8j from the download to the shutdown. Made with version
+1.0.0, the waits shortened.</sub>
 
 Two commands do it:
 
@@ -37,6 +37,7 @@ Support Element. Check the archive against the `.sha256` file beside it,
 unpack it, and copy the programs into a directory on your `PATH`:
 
 ```sh
+mkdir -p ~/.local/bin
 install -m 755 ferrite ferritectl ~/.local/bin/
 ```
 
@@ -45,6 +46,13 @@ download off, or macOS ends the programs at once:
 
 ```sh
 xattr -d com.apple.quarantine ferrite ferritectl
+```
+
+macOS does not have `~/.local/bin` on the `PATH` by itself. Add this line
+to `~/.zprofile` and open a new terminal:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
 On Windows, put the directory of the unpacked zip on your `PATH`. If
@@ -106,8 +114,8 @@ instruction, against
 
 ![A terminal in three parts: the consoles of MVS and VM/370 above, the operator's commands below. Both systems are started and take a command each. The Support Element of MVS is ended and MVS runs on; started again, it takes MVS over. Powering off is refused while MVS is up. Both systems are shut down and powered off.](docs/images/ferrite-se.gif)
 
-<sub>Two CPCs under their Support Elements. Made with a release candidate
-of 1.0.0, the waits shortened.</sub>
+<sub>Two CPCs under their Support Elements. Made with version 1.0.0, the
+waits shortened.</sub>
 
 `ferrite se <CPC>` runs a CPC with a **Support Element (SE)** instead of a
 window. The CPC is then a process of its own: end the SE and the system

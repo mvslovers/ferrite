@@ -49,8 +49,8 @@ with unsigned commits cannot be merged.
 
 By contributing you agree that your contribution is licensed under the
 [MIT License](LICENSE). Dependencies must use permissive licenses (MIT,
-Apache-2.0, BSD, ISC, Zlib, Unicode/ICU); copyleft dependencies are not
-accepted.
+Apache-2.0, BSD, 0BSD, ISC, Zlib, bzip2-1.0.6, Unicode/ICU); copyleft
+dependencies are not accepted.
 
 ## Workflow
 

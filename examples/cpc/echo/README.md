@@ -18,6 +18,6 @@ Ferrite ends.
 | File | Contents |
 |---|---|
 | `cpc.toml` | The CPC: name, model, storage, TN3270 port |
-| `iocds/A0.iocp` | The I/O configuration as IOCP source; `ferrite run` builds `A0.iocds`, the IOCDS that the power-on reset reads, and `A0.report` from it when there is none or the source has changed (D223) |
+| `iocds/A0.iocp` | The I/O configuration as IOCP source; `ferrite run` builds `A0.iocds`, the IOCDS that the power-on reset reads, and `A0.report` from it when there is none or the source has changed |
 | `emio.toml` | The host side: the TN3270 displays, the print file |
 | `profiles/load/default.toml` | What to load |

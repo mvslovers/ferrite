@@ -228,7 +228,7 @@ to D, without a feature (GC35-0042-4 p. 83). The 2803 has no two-channel
 switch (A22-6866-4), and no source gives the 3411 one. A tape whose
 control unit has paths on more channels than that is refused at the
 power-on reset like a disk; with as many, it answers at each channel's
-address ([devices](devices.md#tapes)). A tape on more than one control
+address ([devices](devices.md#tape)). A tape on more than one control
 unit answers at its primary address alone (FE0114W).
 
 A control unit of `UNIT=3880` is one storage director. Its devices are of

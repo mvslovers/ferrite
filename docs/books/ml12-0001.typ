@@ -54,8 +54,8 @@ other systems, and find out what is wrong when it does not run. The complete
 lists of commands, configuration keys, devices and messages are in the
 references in Ferrite's repository.
 
-The book describes Ferrite 1.0.0. Its screens were taken with the release
-candidates 1.0.0-rc.4 and 1.0.0-rc.5.
+The book describes Ferrite 1.0.0. Its screens were taken with version 1.0.0
+and its release candidates.
 
 == Who Should Read This Book
 
