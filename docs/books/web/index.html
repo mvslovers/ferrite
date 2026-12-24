@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferrite manuals</title>
+<link rel="stylesheet" href="bookmaster.css">
+<style>
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.5rem; margin: 2rem 0; }
+.card { border-top: 6px solid var(--ink); padding: 1rem 0 0; }
+.card h3 { border: 0; margin: 0 0 .5rem; padding: 0; font-size: 1.35rem; }
+.card .num { color: var(--muted); font-family: 'IBM Plex Sans', sans-serif; font-size: .85rem; }
+.card ul { list-style: none; padding: 0; font-family: 'IBM Plex Sans', sans-serif; }
+main.landing { max-width: 60rem; margin: 0 auto; }
+</style>
+</head>
+<body class="bm-landing">
+<header class="bm-top"><nav class="bm-crumbs" aria-label="Breadcrumb"><a href="https://mvslovers.readthedocs.io/">mvslovers</a><span class="sep">›</span><a href="index.html">Ferrite</a></nav><span class="num">mvslovers manuals</span></header>
+<main class="landing">
+<h2>Ferrite, a System/370 Emulator</h2>
+<p>Ferrite runs the operating systems of IBM's System/370, such as MVS 3.8j and VM/370, on Linux, macOS and Windows. The book describes Ferrite 1.0.0. It is a Draft.</p>
+<div class="cards">
+  <section class="card">
+    <h3>User's Guide</h3>
+    <p class="num">ML12-0001</p>
+    <p>Installing Ferrite, a first session with MVS, operating a CPC from a terminal or through its Support Element, building a CPC of your own, moving over from Hercules, disks and tapes, connections, VM and its guests, and what to do when something goes wrong.</p>
+    <ul><li><a href="guide/index.html">Read online</a></li><li><a href="ml12-0001-0.pdf">Download PDF</a></li></ul>
+  </section>
+  <section class="card">
+    <h3>References</h3>
+    <p class="num">In Ferrite's repository</p>
+    <p>The complete lists that the guide refers to.</p>
+    <ul>
+      <li><a href="https://github.com/mvslovers/ferrite/blob/main/docs/reference/commands.md">Commands</a></li>
+      <li><a href="https://github.com/mvslovers/ferrite/blob/main/docs/reference/configuration.md">Configuration</a></li>
+      <li><a href="https://github.com/mvslovers/ferrite/blob/main/docs/reference/devices.md">Devices</a></li>
+      <li><a href="https://github.com/mvslovers/ferrite/blob/main/docs/messages.md">Messages</a></li>
+      <li><a href="https://github.com/mvslovers/ferrite/blob/main/docs/known-limits.md">Known limits</a></li>
+    </ul>
+  </section>
+</div>
+</main>
+</body>
+</html>
