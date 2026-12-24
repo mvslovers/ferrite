@@ -615,7 +615,7 @@ server Ferrite's version, and nothing of you or the host.
 ## `ferrite se <name|cpc-directory>`
 
 The Support Element of the split mode: it serves the SE API
-(`docs/se-api/openapi.yaml`, 1.0.0-draft.15) for the CPC of the directory,
+(`docs/se-api/openapi.yaml`, 1.0.0) for the CPC of the directory,
 on cpc.toml's `[se] listen` (`docs/reference/configuration.md`). Its
 messages go to standard error: the build first (FE0004I), the directory
 where a CPC's name was given (FE0845I, as for `ferrite run`), then where it
@@ -1217,7 +1217,7 @@ line is the one that `ferrite run` and `ferrite cpc` say first
 (FE0004I), so that a log names the binary that wrote it:
 
 ```text
-ferrite 1.0.0-rc.7 (43a8c87, x86_64-unknown-linux-gnu, rustc 1.89.0)
+ferrite 1.0.0 (43a8c87, x86_64-unknown-linux-gnu, rustc 1.89.0)
 ```
 
 The package's version, the commit's short hash, the target and the
@@ -1614,7 +1614,7 @@ before the load in place of the profile's, `--stop` loads and stops,
 status before a normal load, `--address` loads from that device (its
 device number, `0190`, or `1:0E0` with a channel set) in place of the
 profile's address or list-directed load, for this one load, without the
-profile's script (the request's `address`, draft.9). A job, as for
+profile's script (the request's `address`). A job, as for
 `activate`.
 
 ### `ferritectl do [<cpc>] <command>... [--show[=<seconds>]]`

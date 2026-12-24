@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Ferrite Support Element API
-  version: 1.0.0-draft.15
+  version: 1.0.0
   summary: The API of a Ferrite Support Element (one SE per CPC).
   description: |
     The Support Element (SE) of Ferrite is the console of one CPC: its

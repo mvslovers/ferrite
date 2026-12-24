@@ -3,7 +3,7 @@
 //! the binary that wrote it:
 //!
 //! ```text
-//! ferrite 1.0.0-rc.7 (43a8c87, x86_64-unknown-linux-gnu, rustc 1.89.0)
+//! ferrite 1.0.0 (43a8c87, x86_64-unknown-linux-gnu, rustc 1.89.0)
 //! ```
 //!
 //! The package's version, the commit's short hash (`-dirty` after it when

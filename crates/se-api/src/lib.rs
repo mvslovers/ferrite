@@ -75,7 +75,7 @@ pub use wire::{CpuAddress, DasdType, DeviceNumber, Extra, Hex};
 pub const VERSION: &str = "v1";
 
 /// The version of openapi.yaml that this crate implements (`info.version`).
-pub const DOCUMENT_VERSION: &str = "1.0.0-draft.15";
+pub const DOCUMENT_VERSION: &str = "1.0.0";
 
 /// The root of every path: `/api/version` lies outside any version.
 pub const API: &str = "/api";

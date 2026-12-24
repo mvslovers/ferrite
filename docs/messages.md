@@ -103,7 +103,7 @@ standard output. The numbers are defined in
 |---|---|
 | FE0300E | A command failed: why. Under `ferrite se`, a script's command that failed, with the script and the line |
 | FE0301I | A CPU started, stopped or restarted, or the interrupt key |
-| FE0302I | A load, with its profile; ", clear" for a clear load, ", stopped after the load" for a load and stop; with a profile that has a `script`, ", script F" when the load started it, ", without its script" when the load left it out (`noscript`, a load a script gave, a load from an address of its own) or it did not start: `load by profile default, script ipl.script`, `load by profile default, without its script`; a load through the SE API from an address of its own (draft.9) names its device: `load from device 181 by profile default, clear, without its script` |
+| FE0302I | A load, with its profile; ", clear" for a clear load, ", stopped after the load" for a load and stop; with a profile that has a `script`, ", script F" when the load started it, ", without its script" when the load left it out (`noscript`, a load a script gave, a load from an address of its own) or it did not start: `load by profile default, script ipl.script`, `load by profile default, without its script`; a load through the SE API from an address of its own names its device: `load from device 181 by profile default, clear, without its script` |
 | FE0303I | A system reset, normal or clear |
 | FE0304I | Each CPU's state, PSW and rate control, `test` while its test indicator is on, and the steps, the instructions that all CPUs executed since the power-on reset (`status`) |
 | FE0305I | The commands (`help`) |
