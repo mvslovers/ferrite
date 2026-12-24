@@ -37,6 +37,12 @@ info:
     operations, optional parameters and members, values, problem types and
     events may come, and a client passes over those it does not know.
 
+    Not part of the promise is how the SE does it: the form of an ETag or
+    of an id, which a client compares and does not take apart; the wording
+    of a message or of a problem's `detail`; the files the SE keeps; and
+    its sizes, counts and times. A limit, a schema's `maximum` among them,
+    may rise, and what the SE refuses today it may take later.
+
     `x-ferrite-command` names the command of `ferrite run` that does the
     same (docs/reference/commands.md).
 
@@ -174,7 +180,7 @@ info:
       8 KiB; a header block of at most 16 KiB and 100 fields, `Host`
       required; a chunk's size line of at most 1 KiB; JSON bodies of at
       most 1 MiB, by `Content-Length` or chunked (uploads of media files
-      stream, of any length). A request with both `Content-Length` and
+      stream, of at most 64 GiB). A request with both `Content-Length` and
       `Transfer-Encoding` is malformed, and so is a `Host` that is missing,
       repeated or not a host and port, and a `Transfer-Encoding` whose last
       coding is not `chunked` (RFC 9112 6.3), that has `chunked` twice or
