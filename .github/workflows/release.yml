@@ -1,0 +1,113 @@
+name: Release archives
+
+# The four archives of a release, each built by tools/dist.sh on a host of
+# its kind, with its SHA-256 beside it. Started by hand, for a tag or any
+# other commit. The archives are the run's artifacts: it makes no tag and
+# no release, and publishes nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The tag, branch or full commit hash to build; empty for the one chosen above
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    name: ${{ matrix.target }}
+    strategy:
+      # An archive that fails does not stop the others.
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: windows-2022, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        # On Windows too, where it is Git for Windows' bash.
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: '1.89'
+    steps:
+      # Git for Windows writes a text with CRLF unless told not to, and the
+      # shell scripts do not run with it.
+      - name: Line ends as committed
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          rustup target add "$TARGET"
+          rustc -vV
+      - name: tools/dist.sh
+        run: |
+          # A path as Windows writes it is none for the scripts' patterns.
+          unset CARGO_HOME
+          tools/dist.sh --target "$TARGET"
+      - name: The archive, unpacked, is this commit's
+        run: |
+          commit=$(git rev-parse --short=7 HEAD)
+          cd target/dist
+          cat ./*.sha256
+          if command -v sha256sum > /dev/null; then
+            sha256sum -c ./*.sha256
+          else
+            shasum -a 256 -c ./*.sha256
+          fi
+          mkdir "$RUNNER_TEMP/unpacked"
+          if [ "$RUNNER_OS" = Windows ]; then
+            # Windows' own tar reads a zip.
+            /c/Windows/System32/tar.exe -xf ferrite-*.zip -C "$RUNNER_TEMP/unpacked"
+          else
+            tar -xzf ferrite-*.tar.gz -C "$RUNNER_TEMP/unpacked"
+          fi
+          cd "$RUNNER_TEMP/unpacked"/ferrite-*-"$TARGET"
+          ls -l
+          for program in ferrite ferritectl; do
+            line=$("./$program" --version | tr -d '\r')
+            echo "$line"
+            case $line in
+              "$program "*" ($commit, $TARGET, rustc "*) ;;
+              *) echo "::error::$program is not $commit for $TARGET" && exit 1 ;;
+            esac
+          done
+      # The runner has Visual C++'s libraries, so that a program that needs
+      # them runs here all the same: its list of libraries tells.
+      - name: The programs need no library of Visual C++
+        if: runner.os == 'Windows'
+        run: |
+          dumpbin=$('/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe' \
+            -latest -products '*' -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' |
+            tr -d '\r' | tail -n 1)
+          [ -n "$dumpbin" ] || { echo "::error::no dumpbin.exe" && exit 1; }
+          cd "$RUNNER_TEMP/unpacked"/ferrite-*-"$TARGET"
+          for program in ferrite ferritectl; do
+            needs=$("$(cygpath -u "$dumpbin")" -dependents "$program.exe" |
+              tr -d '\r' | sed -n 's/^  *\([^ ]*\.[Dd][Ll][Ll]\)$/\1/p')
+            printf '%s\n' "$program.exe needs:" "$needs"
+            # Every program needs this one: without it the list was not read.
+            grep -qix 'kernel32\.dll' <<< "$needs" || { echo "::error::no list" && exit 1; }
+            if grep -iE '^(vcruntime|msvcp|concrt|vcomp)' <<< "$needs"; then
+              echo "::error::$program.exe needs a library that not every Windows has"
+              exit 1
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ferrite-${{ matrix.target }}
+          path: |
+            target/dist/*.tar.gz
+            target/dist/*.zip
+            target/dist/*.sha256
+          if-no-files-found: error
