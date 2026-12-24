@@ -101,6 +101,18 @@ jobs:
           rustup toolchain install "$TOOLCHAIN" --profile minimal --no-self-update --component clippy
           rustup default "$TOOLCHAIN"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # macOS lets the timers of a background process, as the runner's are,
+      # run over by many times a short sleep, to save power. Tests that
+      # measure time fail with it.
+      - name: Timers on time
+        if: runner.os == 'macOS'
+        run: |
+          sleeps() {
+            python3 -c 'import time; a = time.monotonic(); [time.sleep(0.01) for _ in range(50)]; print("50 sleeps of 10 ms take", round((time.monotonic() - a) * 1000), "ms")'
+          }
+          sleeps
+          sudo sysctl -w kern.timer.coalescing_enabled=0
+          sleeps
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests
