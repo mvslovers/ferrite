@@ -1,0 +1,15 @@
+[package]
+name = "ferrite-tn3270"
+description = "Ferrite: the 3270 terminal without I/O - the Telnet parser, the TN3270E framing, the 3270 data stream on a display's buffer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ferrite-media.workspace = true

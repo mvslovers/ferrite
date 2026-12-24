@@ -1,0 +1,12 @@
+ *******************************************************************************
+ *                                                                             *
+ *                                                                             *
+ *                    WELCOME TO MVS COMMUNITY EDITION                         *
+ *                    ================================                         *
+ *                                                                             *
+ *                                                                             *
+ *******************************************************************************
+ RUN 'MVP LIST' TO SEE A LIST OF INSTALLABLE PACKAGES
+ RUN 'MVP' FOR LIST OF COMMANDS
+ USE COMMAND ISPF TO ACCESS ISPF
+ READY

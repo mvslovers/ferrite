@@ -1,0 +1,40 @@
+$ ferrite cpc new MVSCE --from mvsce --fetch
+FE0833I system mvsce (MVS/CE 4.1.2) checked against the hardware of CPC MVSCE (IOCDS A0): no error, no warning
+FE0830I mvsce: fetching MVSCE.release.v4.1.2.tar, 229 MiB, from github.com: MVS/CE 4.1.2 of MVS-sysgen, under its publisher's terms (https://github.com/MVS-sysgen/sysgen/releases/tag/v4.1.2)
+FE0830I mvsce: 64 of 229 MiB fetched, 28 %
+FE0830I mvsce: 128 of 229 MiB fetched, 56 %
+FE0830I mvsce: 192 of 229 MiB fetched, 84 %
+FE0830I mvsce: MVSCE.release.v4.1.2.tar has the SHA-256 that the system names; 16 files of it unpacked to /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2, which may be removed once the bases are placed
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/mvsres.3350: SHA-256 f603a78d72923f8c050c954de515ac08c1c95e9205e7c91906839161ed46f456 as in MVS/CE 4.1.2
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/mvs000.3350: SHA-256 b6faa79b11e174bf5dec410986c4b5ba7bd9331092be4c783ade7aa0ba188dbb as in MVS/CE 4.1.2
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/page00.3350: SHA-256 96ffe511325f7fe113e5e6d717183bd17351be9d74c5700389e14198d3c2d295 as in MVS/CE 4.1.2
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/spool1.3350: SHA-256 3c09b333537980d41fb00921e92b001d887f7d43d0eff5fcf00106a5571c7f74 as in MVS/CE 4.1.2
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/pub000.3380: SHA-256 24c1a500c80916df4bfc059daf658be9a269835a68bc1cc2b62337b07a954118 as in MVS/CE 4.1.2
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/pub001.3390: SHA-256 d3930db019478643a4b3cc4b127e84c03bc3fddc72de69d595b0567af363e1dd as in MVS/CE 4.1.2
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/sortw1.2314: SHA-256 bceb42e42811095c84376ae05f21589ff8ed28691c8bf27d1140ef945aa5d2c5 as in MVS/CE 4.1.2
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/sortw2.2314: SHA-256 3e7cee57ac504b0ee82c40a29627c647a1736ac39d15c28f63372495d079d404 as in MVS/CE 4.1.2
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/sortw3.2314: SHA-256 40f1d4dc16c81569cc2bd3d5509c8ff448e61d3e2261a78968328951ef646c62 as in MVS/CE 4.1.2
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/sortw4.2314: SHA-256 8473da3c46e0c99d374326bfb6da1906d6921cd5b8b21a340c0f71c51fed0fc6 as in MVS/CE 4.1.2
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/sortw5.2314: SHA-256 05783f5a66569463b6167be305a3c0d3b9770f3f489bb626b97aea0c3eb3995f as in MVS/CE 4.1.2
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/sortw6.2314: SHA-256 e4186078a7da8f53a1f6d7cb471bcb7a35a1c521285aca9cbb1f8fd0e56f0fc4 as in MVS/CE 4.1.2
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/smp000.3350: SHA-256 9784fdc773409f212be5c04752bedd7b71c8bd50b38f431c33a41df09a4dc02f as in MVS/CE 4.1.2
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/work00.3350: SHA-256 31d2b73f3049bf456e2687e67b5e5d42174f002631bf34ff693b8a28586ce6e3 as in MVS/CE 4.1.2
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/work01.3350: SHA-256 ba8482dc9a8d5a37af7a6a0fce06b4bc3db090d23bd20b9efa167fb9ff0f0fee as in MVS/CE 4.1.2
+FE0826I /home/ferrite/.local/share/ferrite/downloads/mvsce-4.1.2/DASD/syscpk.3350: SHA-256 567e800eed575dca8bbe888a47e1470cf3caffc5c1b27e4aeaacf0b479bb9170 as in MVS/CE 4.1.2
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/mvsres.3350: placed, SHA-256 f603a78d72923f8c050c954de515ac08c1c95e9205e7c91906839161ed46f456
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/mvs000.3350: placed, SHA-256 b6faa79b11e174bf5dec410986c4b5ba7bd9331092be4c783ade7aa0ba188dbb
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/page00.3350: placed, SHA-256 96ffe511325f7fe113e5e6d717183bd17351be9d74c5700389e14198d3c2d295
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/spool1.3350: placed, SHA-256 3c09b333537980d41fb00921e92b001d887f7d43d0eff5fcf00106a5571c7f74
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/pub000.3380: placed, SHA-256 24c1a500c80916df4bfc059daf658be9a269835a68bc1cc2b62337b07a954118
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/pub001.3390: placed, SHA-256 d3930db019478643a4b3cc4b127e84c03bc3fddc72de69d595b0567af363e1dd
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/sortw1.2314: placed, SHA-256 bceb42e42811095c84376ae05f21589ff8ed28691c8bf27d1140ef945aa5d2c5
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/sortw2.2314: placed, SHA-256 3e7cee57ac504b0ee82c40a29627c647a1736ac39d15c28f63372495d079d404
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/sortw3.2314: placed, SHA-256 40f1d4dc16c81569cc2bd3d5509c8ff448e61d3e2261a78968328951ef646c62
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/sortw4.2314: placed, SHA-256 8473da3c46e0c99d374326bfb6da1906d6921cd5b8b21a340c0f71c51fed0fc6
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/sortw5.2314: placed, SHA-256 05783f5a66569463b6167be305a3c0d3b9770f3f489bb626b97aea0c3eb3995f
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/sortw6.2314: placed, SHA-256 e4186078a7da8f53a1f6d7cb471bcb7a35a1c521285aca9cbb1f8fd0e56f0fc4
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/smp000.3350: placed, SHA-256 9784fdc773409f212be5c04752bedd7b71c8bd50b38f431c33a41df09a4dc02f
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/work00.3350: placed, SHA-256 31d2b73f3049bf456e2687e67b5e5d42174f002631bf34ff693b8a28586ce6e3
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/work01.3350: placed, SHA-256 ba8482dc9a8d5a37af7a6a0fce06b4bc3db090d23bd20b9efa167fb9ff0f0fee
+FE0827I /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2/DASD/syscpk.3350: placed, SHA-256 567e800eed575dca8bbe888a47e1470cf3caffc5c1b27e4aeaacf0b479bb9170
+FE0829I CPC MVSCE in /home/ferrite/.local/share/ferrite/cpcs/MVSCE, from the template 3033-mvsce with the system mvsce (MVS/CE 4.1.2) as its image MVS1: 16 bases in /home/ferrite/.local/share/ferrite/media/mvsce-4.1.2, 16 placed now and 0 there already; IOCDS A0 built

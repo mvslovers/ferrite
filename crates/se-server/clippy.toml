@@ -1,0 +1,7 @@
+# A process that the SE starts inherits a cloned socket on Windows, and the
+# CPC process outlives the SE: src/socket.rs.
+disallowed-methods = [
+    { path = "std::net::TcpStream::try_clone", reason = "a process started later inherits it on Windows: clone a `Socket` (src/socket.rs)" },
+    { path = "std::net::TcpListener::try_clone", reason = "a process started later inherits it on Windows: share it in an `Arc`" },
+    { path = "socket2::Socket::try_clone", reason = "a process started later inherits it on Windows: share it in an `Arc`" },
+]

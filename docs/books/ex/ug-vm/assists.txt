@@ -1,0 +1,30 @@
+19:24:17 PRT  00E DRAINED   SYSTEM   CLASS = A      SEP
+19:24:17 PRT  00F DRAINED   SYSTEM   CLASS = A      SEP
+19:24:17 AUTO LOGON   ***   CMSBATCH USERS = 004  BY  AUTOLOG1
+19:24:17 AUTO LOGON   ***   WAKEUP   USERS = 005  BY  AUTOLOG1
+19:24:17
+FE0503I 009: audible alarm
+ WNG FROM AUTOLOG1:  AUTOLOG1 DONE - LOGGING OFF
+19:24:17 USER DSC LOGOFF AS AUTOLOG1 USERS = 004
+19:25:39 GRAF 0C0 LOGON  AS CMSUSER  USERS = 005
+FE0502I 009: REQUEST pressed, the line goes to the next read
+19:25:47
+19:25:47 CP
+FE0502I 009: REQUEST pressed, the line goes to the next read
+19:25:48 query names
+19:25:48 WAKEUP   - DSC, CMSBATCH - DSC, CPWATCH  - DSC, CMSUSER  - 0C0
+19:25:48 OPERATOR - 009
+FE0502I 009: REQUEST pressed, the line goes to the next read
+19:25:50
+19:25:50 CP
+FE0502I 009: REQUEST pressed, the line goes to the next read
+19:25:52 query sassist
+19:25:52 SASSIST ON
+FE0502I 009: REQUEST pressed, the line goes to the next read
+19:25:53
+19:25:53 CP
+FE0502I 009: REQUEST pressed, the line goes to the next read
+19:25:55 query cpassist
+19:25:55 CPASSIST ON
+ Ferrite  VM370CE  |  operating
+==>

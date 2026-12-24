@@ -1,0 +1,182 @@
+# The system MVS/CE 4.1.2: what Ferrite needs of the release, by name,
+# size and SHA-256, and nothing of it, and what the system needs of the
+# CPC's hardware. The release is the publisher's, under the publisher's
+# terms: get it from the page below and unpack it with your own tools,
+# then `ferrite cpc new <name> --from mvsce <directory>`, the directory
+# the archive unpacks to.
+system = "mvsce"
+title = "MVS/CE"
+version = "4.1.2"
+publisher = "MVS-sysgen"
+page = "https://github.com/MVS-sysgen/sysgen/releases/tag/v4.1.2"
+archive = "MVSCE.release.v4.1.2.tar"
+archive_sha256 = "70e394d441f441f3ba90dd1c90fb3fa706f79e4dc484d643a7860033b549678a"
+# Where `ferrite systems fetch mvsce` gets it, at the user's word.
+url = "https://github.com/MVS-sysgen/sysgen/releases/download/v4.1.2/MVSCE.release.v4.1.2.tar"
+archive_size = 239288320
+archive_dir = "MVSCE"
+unpacks_to = "MVSCE"
+# The hardware template the system was accepted on, which `ferrite cpc
+# new --from mvsce` takes unless `--template` names another, and the
+# image's name offered by default.
+template = "3033-mvsce"
+image = "MVS1"
+# The release's volumes: each on its device, of the device type the
+# system was generated with, from its release file (`file` below).
+volume = [
+    { device = "150", type = "3350", file = "DASD/mvsres.3350" },
+    { device = "151", type = "3350", file = "DASD/mvs000.3350" },
+    { device = "152", type = "3350", file = "DASD/page00.3350" },
+    { device = "153", type = "3350", file = "DASD/spool1.3350" },
+    # PUB000 on a 3880, PUB001 on a 3990 (the release's cu=3880 of 190
+    # is not Ferrite's: it attaches the 3390 to a 3990 only).
+    { device = "180", type = "3380", file = "DASD/pub000.3380" },
+    { device = "190", type = "3390", file = "DASD/pub001.3390" },
+    # The 2314s of sort work, SORTW1 to SORTW6.
+    { device = "220", type = "2314", file = "DASD/sortw1.2314" },
+    { device = "221", type = "2314", file = "DASD/sortw2.2314" },
+    { device = "222", type = "2314", file = "DASD/sortw3.2314" },
+    { device = "223", type = "2314", file = "DASD/sortw4.2314" },
+    { device = "224", type = "2314", file = "DASD/sortw5.2314" },
+    { device = "225", type = "2314", file = "DASD/sortw6.2314" },
+    { device = "250", type = "3350", file = "DASD/smp000.3350" },
+    { device = "251", type = "3350", file = "DASD/work00.3350" },
+    { device = "252", type = "3350", file = "DASD/work01.3350" },
+    { device = "253", type = "3350", file = "DASD/syscpk.3350" },
+]
+# The other devices of the system's generation, by device number, type
+# (the IOCP's UNIT, with its MODEL) and, where the system depends on it,
+# the model of the control unit in cpc.toml.
+device = [
+    { device = "009", type = "3215" },
+    { device = "00C", type = "3505" },
+    { device = "00D", type = "3525" },
+    { device = "00E", type = "1403" },
+    { device = "00F", type = "3211" },
+    { device = "010", type = "3278-2", cu = "41D" },
+    { device = "015", type = "1403" },
+    { device = "01A", type = "3505" },
+    { device = "01C", type = "3505" },
+    { device = "01D", type = "3525" },
+    { device = "100", count = 4, type = "3420" },
+    { device = "310", count = 4, type = "3420" },
+    { device = "400", count = 32, type = "3278-2", cu = "41D" },
+    { device = "602", type = "2703" },
+]
+
+# What the system needs of the CPC's hardware: the check refuses a CPC
+# without it. `cpus`: at least `min`; more than `max`, the most the
+# system was accepted with, is a warning. `storage` in MiB.
+# `facilities`: what the functions in the README use, FTPD X'75' and the
+# shutdown DIAGNOSE X'008'.
+[requires]
+architecture = "S/370"
+cpus = { min = 1, max = 2 }
+storage = { min = 16 }
+facilities = ["tcpip", "diag8"]
+
+# What the release's configuration has beyond that: the check warns of
+# a CPC without it.
+[wants]
+facilities = []
+
+# The release's files the CPC uses, relative to the directory the
+# archive unpacks to; each becomes a read-only base of the shared media
+# library, `media/mvsce-4.1.2/<path>`. `form` is the file's format as
+# released: `cckd` (compressed CKD) is the base as it is.
+
+[[file]]
+path = "DASD/mvsres.3350"
+size = 26288472
+sha256 = "f603a78d72923f8c050c954de515ac08c1c95e9205e7c91906839161ed46f456"
+form = "cckd"
+
+[[file]]
+path = "DASD/mvs000.3350"
+size = 7139084
+sha256 = "b6faa79b11e174bf5dec410986c4b5ba7bd9331092be4c783ade7aa0ba188dbb"
+form = "cckd"
+
+[[file]]
+path = "DASD/page00.3350"
+size = 16544558
+sha256 = "96ffe511325f7fe113e5e6d717183bd17351be9d74c5700389e14198d3c2d295"
+form = "cckd"
+
+[[file]]
+path = "DASD/spool1.3350"
+size = 5202001
+sha256 = "3c09b333537980d41fb00921e92b001d887f7d43d0eff5fcf00106a5571c7f74"
+form = "cckd"
+
+[[file]]
+path = "DASD/pub000.3380"
+size = 3070053
+sha256 = "24c1a500c80916df4bfc059daf658be9a269835a68bc1cc2b62337b07a954118"
+form = "cckd"
+
+[[file]]
+path = "DASD/pub001.3390"
+size = 4152506
+sha256 = "d3930db019478643a4b3cc4b127e84c03bc3fddc72de69d595b0567af363e1dd"
+form = "cckd"
+
+[[file]]
+path = "DASD/sortw1.2314"
+size = 205015
+sha256 = "bceb42e42811095c84376ae05f21589ff8ed28691c8bf27d1140ef945aa5d2c5"
+form = "cckd"
+
+[[file]]
+path = "DASD/sortw2.2314"
+size = 126897
+sha256 = "3e7cee57ac504b0ee82c40a29627c647a1736ac39d15c28f63372495d079d404"
+form = "cckd"
+
+[[file]]
+path = "DASD/sortw3.2314"
+size = 209142
+sha256 = "40f1d4dc16c81569cc2bd3d5509c8ff448e61d3e2261a78968328951ef646c62"
+form = "cckd"
+
+[[file]]
+path = "DASD/sortw4.2314"
+size = 350901
+sha256 = "8473da3c46e0c99d374326bfb6da1906d6921cd5b8b21a340c0f71c51fed0fc6"
+form = "cckd"
+
+[[file]]
+path = "DASD/sortw5.2314"
+size = 280591
+sha256 = "05783f5a66569463b6167be305a3c0d3b9770f3f489bb626b97aea0c3eb3995f"
+form = "cckd"
+
+[[file]]
+path = "DASD/sortw6.2314"
+size = 66379
+sha256 = "e4186078a7da8f53a1f6d7cb471bcb7a35a1c521285aca9cbb1f8fd0e56f0fc4"
+form = "cckd"
+
+[[file]]
+path = "DASD/smp000.3350"
+size = 63668937
+sha256 = "9784fdc773409f212be5c04752bedd7b71c8bd50b38f431c33a41df09a4dc02f"
+form = "cckd"
+
+[[file]]
+path = "DASD/work00.3350"
+size = 6556461
+sha256 = "31d2b73f3049bf456e2687e67b5e5d42174f002631bf34ff693b8a28586ce6e3"
+form = "cckd"
+
+[[file]]
+path = "DASD/work01.3350"
+size = 24393295
+sha256 = "ba8482dc9a8d5a37af7a6a0fce06b4bc3db090d23bd20b9efa167fb9ff0f0fee"
+form = "cckd"
+
+[[file]]
+path = "DASD/syscpk.3350"
+size = 32707807
+sha256 = "567e800eed575dca8bbe888a47e1470cf3caffc5c1b27e4aeaacf0b479bb9170"
+form = "cckd"

@@ -1,0 +1,80 @@
+# The template 3033-tk5, the hardware MVS 3.8j TK5 update 6 runs on in
+# its release (conf/tk5.cnf): one S/370 CPU, 16 MiB, the CPU
+# identification of CPUSERIAL 000611 / CPUMODEL 3033 with Hercules'
+# version code FD. `ferrite cpc new` puts the name it is given here.
+name = "{name}"
+model = "3033"
+storage = 16
+cpus = 1
+cpu_id = "FD00061130330000"
+# X'75', Hercules' TCP/IP instruction (HERC_TCPIP_EXTENSION of the
+# release's conf/tk5_updates/03), for HTTPD, FTPD and mvsMF, bound to
+# this host only. DIAGNOSE X'008' for TSO's SHUTDOWN (the release's
+# DIAG8CMD ENABLE), which starts scripts/shutdown. The instructions
+# beyond S/370 that the release's Hercules has by `facility enable
+# HERC_370_EXTENSION`, as far as Ferrite has them (in stages; the
+# power-on reset names what is still missing, FE0109W and FE0107I), and
+# IPM and DXR, which Hercules has without that: PDS 8.6 and IMON/370's
+# function R need them.
+facilities = ["tcpip", "diag8", "hercules-370-extension", "hercules-ipm-dxr"]
+
+[tn3270]
+port = 3270
+bind = "127.0.0.1"
+
+[tcpip]
+bind = "127.0.0.1"
+
+# The 3274s of the console (010) and of the local 3270s of VTAM and TCAM
+# are D units (structured fields): TK5's TSO logon asks the display with
+# Write Structured Field, which a B unit rejects (as on Hercules, where
+# every 3270 takes it).
+[control-unit."004"]
+model = "41D"
+
+[control-unit."005"]
+model = "41D"
+
+[control-unit."032"]
+model = "41D"
+
+# The 2703 (062) has the 2741 Break feature: TCAM breaks into a 2741
+# line with Break (X'0D') when TSO has output for it.
+[control-unit."062"]
+features = ["2741-break"]
+
+# The 2703 lines of conf/tk5_default.cnf, all switched (dial=in): the
+# RJE lines of JES2, TWX for TSO through TCAM, the 2741s of
+# correspondence and of EBCD code.
+[device."670"]
+terminal_control = "bsc"
+[device."671"]
+terminal_control = "bsc"
+[device."672"]
+terminal_control = "bsc"
+[device."673"]
+terminal_control = "bsc"
+[device."680"]
+terminal_control = "twx"
+[device."681"]
+terminal_control = "twx"
+[device."682"]
+terminal_control = "twx"
+[device."683"]
+terminal_control = "twx"
+[device."688"]
+terminal_control = "ibm1"
+[device."689"]
+terminal_control = "ibm1"
+[device."68A"]
+terminal_control = "ibm1"
+[device."68B"]
+terminal_control = "ibm1"
+[device."68C"]
+terminal_control = "ibm1"
+[device."68D"]
+terminal_control = "ibm1"
+[device."68E"]
+terminal_control = "ibm1"
+[device."68F"]
+terminal_control = "ibm1"

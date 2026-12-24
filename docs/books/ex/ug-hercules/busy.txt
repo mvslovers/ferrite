@@ -1,0 +1,4 @@
+$ ferrite run MYTK5
+FE0004I ferrite 1.0.0-rc.4 (a794989, x86_64-unknown-linux-musl, rustc 1.100.0)
+FE0845I CPC MYTK5: /home/ferrite/.local/share/ferrite/cpcs/MYTK5, by its name in $FERRITE_HOME/cpcs/
+FE0001E /home/ferrite/.local/share/ferrite/cpcs/MYTK5/printers/prt002.txt: in use by another process (an exclusive lock wanted)

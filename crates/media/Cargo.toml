@@ -1,0 +1,17 @@
+[package]
+name = "ferrite-media"
+description = "Ferrite: media formats and code pages"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bzip2.workspace = true
+ferrite-arch.workspace = true
+flate2.workspace = true

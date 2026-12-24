@@ -1,0 +1,8 @@
+$ cd ~/.local/share/ferrite
+$ ls cpcs/MVSCE
+README.md   cpc.toml    images      printers    punchcards
+SCRIPTS     emio.toml   iocds       profiles
+$ ls cpcs/MVSCE/images/MVS1
+README.md   dasd        image.toml
+$ ls media/mvsce-4.1.2
+DASD

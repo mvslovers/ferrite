@@ -1,0 +1,2 @@
+$ ferrite run NOSUCH
+FE0001E NOSUCH: no such directory here, and no CPC of that name in /home/ferrite/.local/share/ferrite/cpcs

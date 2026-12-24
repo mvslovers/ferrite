@@ -1,0 +1,15 @@
+# The Ferrite oracle with 48 MiB of main storage, for the lockstep
+# program of extended real addressing: page frames above 16 MiB
+# are in the storage, those from 48 MiB on are not. Hercules' S/370 has
+# extended real addressing and 31-bit IDAWs.
+ARCHLVL   S/370
+MAINSIZE  48
+NUMCPU    1
+MAXCPU    1
+# CPU identification stored by STIDP, as in oracle.cnf
+CPUVERID  FD
+CPUSERIAL 000001
+CPUMODEL  0586
+LDMOD     oracle
+# The 1403 printer at X'20E', for the sense through a 31-bit IDAW
+020E      1403   print-era.txt

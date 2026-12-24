@@ -1,0 +1,5 @@
+$ ferrite se MVSCE
+FE0004I ferrite 1.0.0-rc.4 (a794989, x86_64-unknown-linux-musl, rustc 1.100.0)
+FE0845I CPC MVSCE: /home/ferrite/.local/share/ferrite/cpcs/MVSCE, by its name in $FERRITE_HOME/cpcs/
+FE0801I the SE listens on 127.0.0.1:9950: a client presents its token
+FE0840I the SE API's token is in /home/ferrite/.local/share/ferrite/cpcs/MVSCE/se.token

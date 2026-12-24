@@ -1,0 +1,43 @@
+$ tail -n 40 printers/prt00e.txt
+************************************************************************************************************************************
+IEF375I  JOB /HELLO   / START 26356.1407
+IEF376I  JOB /HELLO   / STOP  26356.1407 CPU    0MIN 00.02SEC SRB    0MIN 00.00SEC
+
+DATA SET UTILITY - GENERATE                                                                       PAGE 0001
+
+
+IEB352I WARNING : OUTPUT RECFM/LRECL/BLKSIZE COPIED FROM INPUT
+
+PROCESSING ENDED AT EOD
+                       HELLO FROM SYSTEM/370
+
+                                      HH        HH  EEEEEEEEEEEE  LL            LL            OOOOOOOOOOOO
+                                     HH        HH  EEEEEEEEEEEE  LL            LL            OOOOOOOOOOOO
+                                    HH        HH  EE            LL            LL            OO        OO
+                                   HH        HH  EE            LL            LL            OO        OO
+                                  HH        HH  EE            LL            LL            OO        OO
+                                 HHHHHHHHHHHH  EEEEEEEE      LL            LL            OO        OO
+                                HHHHHHHHHHHH  EEEEEEEE      LL            LL            OO        OO
+                               HH        HH  EE            LL            LL            OO        OO
+                              HH        HH  EE            LL            LL            OO        OO
+                             HH        HH  EE            LL            LL            OO        OO
+                            HH        HH  EEEEEEEEEEEE  LLLLLLLLLLLL  LLLLLLLLLLLL  OOOOOOOOOOOO
+                           HH        HH  EEEEEEEEEEEE  LLLLLLLLLLLL  LLLLLLLLLLLL  OOOOOOOOOOOO
+
+
+
+                    JJJJJJJJJJ   2222222222                                                            AAAAAAAAAA
+                    JJJJJJJJJJ  222222222222                                                          AAAAAAAAAAAA
+                        JJ      22        22                                                          AA        AA
+                        JJ                22                                                          AA        AA
+                        JJ                22                                                          AA        AA
+                        JJ               22                                                           AAAAAAAAAAAA
+                        JJ             22                                                             AAAAAAAAAAAA
+                        JJ           22                                                               AA        AA
+                  JJ    JJ         22                                                                 AA        AA
+                  JJ    JJ       22                                                                   AA        AA
+                  JJJJJJJJ      222222222222                                                          AA        AA
+                   JJJJJJ       222222222222                                                          AA        AA
+
+
+****A   END   JOB    2  HELLO     FIRST JOB             ROOM        2.07.33 PM 22 DEC 26  PRINTER1  SYS MVSC  JOB    2   END   A****

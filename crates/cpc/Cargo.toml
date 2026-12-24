@@ -1,0 +1,23 @@
+[package]
+name = "ferrite-cpc"
+description = "Ferrite: the CPC, its machine and run loop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ferrite-arch-s370.workspace = true
+ferrite-ccw.workspace = true
+ferrite-control.workspace = true
+ferrite-devices.workspace = true
+ferrite-host.workspace = true
+ferrite-mem.workspace = true
+
+[dev-dependencies]
+ferrite-media.workspace = true

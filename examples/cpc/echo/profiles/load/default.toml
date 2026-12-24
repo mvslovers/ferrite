@@ -1,0 +1,2 @@
+# Load the interactive bare-metal program "echo" by list-directed IPL.
+ldipl = "../../../tests/baremetal/s370/interactive/ipl/echo/echo.txt"

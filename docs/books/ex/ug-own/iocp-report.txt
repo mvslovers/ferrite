@@ -1,0 +1,238 @@
+$ ferrite iocp report .
+TIME 19.14 DATE 26.356   FERRITE IOCP 1.0.0-rc.4   CHPID SUMMARY REPORT   PAGE 001
+REPORT SOURCE IS IOCDS A0   MODIFIED BY SCREEN INPUT=NO   ACTIVE=NA   UPDATED=NA
+ID1= MVS/CE 4.1.2                                                       WRITTEN ON: TIME 19.14 DATE 26.356
+ID2=
+
+CHPID CHANNEL CHANNEL MODE  SIDE
+      NUMBER  SET
+
+00    0       0       BYTE  A
+01    1       0       BLOCK A
+02    2       0       BLOCK A
+03    3       0       BLOCK A
+04    4       0       BLOCK A
+05    5       0       BLOCK A
+06    6       0       BLOCK A
+
+TOTAL CHANNEL PATHS: 0007
+
+TIME 19.14 DATE 26.356   FERRITE IOCP 1.0.0-rc.4   I/O DEVICE REPORT   PAGE 001
+REPORT SOURCE IS IOCDS A0   MODIFIED BY SCREEN INPUT=NO   ACTIVE=NA   UPDATED=NA
+ID1= MVS/CE 4.1.2                                                       WRITTEN ON: TIME 19.14 DATE 26.356
+ID2=
+
+DEVICE UNIT DEVICE MODEL TIMEOUT CNTL UNIT PROTOCOL CHPID SIDE 370 CHAN 370 CHAN 370 SUB-CHAN
+NUMBER ADDR TYPE                 NUMBER                        SET      ADDR     ASSIGNED
+
+009    09   3215         YES     001       D        00    A    0        009      UNSHARED
+00C    0C   3505         YES     000       D        00    A    0        00C      UNSHARED
+00D    0D   3525         YES     000       D        00    A    0        00D      UNSHARED
+00E    0E   1403         YES     000       D        00    A    0        00E      UNSHARED
+00F    0F   3211         YES     006       D        00    A    0        00F      UNSHARED
+010    10   3278   2     YES     002       D        00    A    0        010      UNSHARED
+015    15   1403         YES     003       D        00    A    0        015      UNSHARED
+01A    1A   3505         YES     004       D        00    A    0        01A      UNSHARED
+01C    1C   3505         YES     005       D        00    A    0        01C      UNSHARED
+01D    1D   3525         YES     005       D        00    A    0        01D      UNSHARED
+100    00   3420         YES     010       D        01    A    0        100      UNSHARED
+101    01   3420         YES     010       D        01    A    0        101      UNSHARED
+102    02   3420         YES     010       D        01    A    0        102      UNSHARED
+103    03   3420         YES     010       D        01    A    0        103      UNSHARED
+150    50   3350         YES     011       D        01    A    0        150      UNSHARED
+151    51   3350         YES     011       D        01    A    0        151      UNSHARED
+152    52   3350         YES     011       D        01    A    0        152      UNSHARED
+153    53   3350         YES     011       D        01    A    0        153      UNSHARED
+154    54   3350         YES     014       D        01    A    0        154      UNSHARED
+180    80   3380         YES     012       D        01    A    0        180      UNSHARED
+190    90   3390         YES     013       D        01    A    0        190      UNSHARED
+220    20   2314         YES     020       D        02    A    0        220      UNSHARED
+221    21   2314         YES     020       D        02    A    0        221      UNSHARED
+222    22   2314         YES     020       D        02    A    0        222      UNSHARED
+223    23   2314         YES     020       D        02    A    0        223      UNSHARED
+224    24   2314         YES     020       D        02    A    0        224      UNSHARED
+225    25   2314         YES     020       D        02    A    0        225      UNSHARED
+250    50   3350         YES     021       D        02    A    0        250      UNSHARED
+251    51   3350         YES     021       D        02    A    0        251      UNSHARED
+252    52   3350         YES     021       D        02    A    0        252      UNSHARED
+253    53   3350         YES     021       D        02    A    0        253      UNSHARED
+310    10   3420         YES     030       D        03    A    0        310      UNSHARED
+311    11   3420         YES     030       D        03    A    0        311      UNSHARED
+312    12   3420         YES     030       D        03    A    0        312      UNSHARED
+313    13   3420         YES     030       D        03    A    0        313      UNSHARED
+400    00   3278   2     YES     040       D        04    A    0        400      UNSHARED
+401    01   3278   2     YES     040       D        04    A    0        401      UNSHARED
+402    02   3278   2     YES     040       D        04    A    0        402      UNSHARED
+403    03   3278   2     YES     040       D        04    A    0        403      UNSHARED
+404    04   3278   2     YES     040       D        04    A    0        404      UNSHARED
+405    05   3278   2     YES     040       D        04    A    0        405      UNSHARED
+406    06   3278   2     YES     040       D        04    A    0        406      UNSHARED
+407    07   3278   2     YES     040       D        04    A    0        407      UNSHARED
+408    08   3278   2     YES     040       D        04    A    0        408      UNSHARED
+409    09   3278   2     YES     040       D        04    A    0        409      UNSHARED
+40A    0A   3278   2     YES     040       D        04    A    0        40A      UNSHARED
+40B    0B   3278   2     YES     040       D        04    A    0        40B      UNSHARED
+
+TIME 19.14 DATE 26.356   FERRITE IOCP 1.0.0-rc.4   I/O DEVICE REPORT   PAGE 002
+
+DEVICE UNIT DEVICE MODEL TIMEOUT CNTL UNIT PROTOCOL CHPID SIDE 370 CHAN 370 CHAN 370 SUB-CHAN
+NUMBER ADDR TYPE                 NUMBER                        SET      ADDR     ASSIGNED
+
+40C    0C   3278   2     YES     040       D        04    A    0        40C      UNSHARED
+40D    0D   3278   2     YES     040       D        04    A    0        40D      UNSHARED
+40E    0E   3278   2     YES     040       D        04    A    0        40E      UNSHARED
+40F    0F   3278   2     YES     040       D        04    A    0        40F      UNSHARED
+410    10   3278   2     YES     040       D        04    A    0        410      UNSHARED
+411    11   3278   2     YES     040       D        04    A    0        411      UNSHARED
+412    12   3278   2     YES     040       D        04    A    0        412      UNSHARED
+413    13   3278   2     YES     040       D        04    A    0        413      UNSHARED
+414    14   3278   2     YES     040       D        04    A    0        414      UNSHARED
+415    15   3278   2     YES     040       D        04    A    0        415      UNSHARED
+416    16   3278   2     YES     040       D        04    A    0        416      UNSHARED
+417    17   3278   2     YES     040       D        04    A    0        417      UNSHARED
+418    18   3278   2     YES     040       D        04    A    0        418      UNSHARED
+419    19   3278   2     YES     040       D        04    A    0        419      UNSHARED
+41A    1A   3278   2     YES     040       D        04    A    0        41A      UNSHARED
+41B    1B   3278   2     YES     040       D        04    A    0        41B      UNSHARED
+41C    1C   3278   2     YES     040       D        04    A    0        41C      UNSHARED
+41D    1D   3278   2     YES     040       D        04    A    0        41D      UNSHARED
+41E    1E   3278   2     YES     040       D        04    A    0        41E      UNSHARED
+41F    1F   3278   2     YES     040       D        04    A    0        41F      UNSHARED
+602    02   2703         YES     060       D        06    A    0        602      UNSHARED
+
+TOTALS FOR DEVICES AND CONTROL UNITS:
+370 MODE--CHANNEL SET 0: 0068 DEVICES
+370 MODE--CHANNEL SET 1: 0000 DEVICES
+0068 DEVICES, 0017 CONTROL UNITS
+
+TIME 19.14 DATE 26.356   FERRITE IOCP 1.0.0-rc.4   CHPID REPORT   PAGE 001
+REPORT SOURCE IS IOCDS A0   MODIFIED BY SCREEN INPUT=NO   ACTIVE=NA   UPDATED=NA
+ID1= MVS/CE 4.1.2                                                       WRITTEN ON: TIME 19.14 DATE 26.356
+ID2=
+
+CHPID 370  370  SIDE MODE  CNTL UNIT CNTL UNIT PROTOCOL           UNIT ADDR DEVICE UNIT DEVICE
+      CHAN SET             NUMBER    TYPE                         RANGE     NUMBER ADDR TYPE-MODEL
+
+00    0    0    A    BYTE
+                           000       2821      D.C. INTERLOCK
+                                                                  0C-0E
+                                                                            00C    0C   3505
+                                                                            00D    0D   3525
+                                                                            00E    0E   1403
+                           001       3215      D.C. INTERLOCK
+                                                                  09-09
+                                                                            009    09   3215
+                           002       3274      D.C. INTERLOCK
+                                                                  10-10
+                                                                            010    10   3278-2
+                           003       2821      D.C. INTERLOCK
+                                                                  15-15
+                                                                            015    15   1403
+                           004       3505      D.C. INTERLOCK
+                                                                  1A-1A
+                                                                            01A    1A   3505
+                           005       3505      D.C. INTERLOCK
+                                                                  1C-1D
+                                                                            01C    1C   3505
+                                                                            01D    1D   3525
+                           006       3811      D.C. INTERLOCK
+                                                                  0F-0F
+                                                                            00F    0F   3211
+01    1    0    A    BLOCK
+                           010       3803      D.C. INTERLOCK
+                                                                  00-03
+                                                                            100    00   3420
+                                                                            101    01   3420
+                                                                            102    02   3420
+                                                                            103    03   3420
+                           011       3880      D.C. INTERLOCK
+                                                                  50-53
+                                                                            150    50   3350
+                                                                            151    51   3350
+                                                                            152    52   3350
+                                                                            153    53   3350
+                           012       3880      D.C. INTERLOCK
+                                                                  80-80
+                                                                            180    80   3380
+                           013       3990      D.C. INTERLOCK
+                                                                  90-90
+                                                                            190    90   3390
+                           014       3880      D.C. INTERLOCK
+                                                                  54-57
+                                                                            154    54   3350
+
+TIME 19.14 DATE 26.356   FERRITE IOCP 1.0.0-rc.4   CHPID REPORT   PAGE 002
+
+CHPID 370  370  SIDE MODE  CNTL UNIT CNTL UNIT PROTOCOL           UNIT ADDR DEVICE UNIT DEVICE
+      CHAN SET             NUMBER    TYPE                         RANGE     NUMBER ADDR TYPE-MODEL
+
+02    2    0    A    BLOCK
+                           020       2314      D.C. INTERLOCK
+                                                                  20-25
+                                                                            220    20   2314
+                                                                            221    21   2314
+                                                                            222    22   2314
+                                                                            223    23   2314
+                                                                            224    24   2314
+                                                                            225    25   2314
+                           021       3880      D.C. INTERLOCK
+                                                                  50-53
+                                                                            250    50   3350
+                                                                            251    51   3350
+                                                                            252    52   3350
+                                                                            253    53   3350
+03    3    0    A    BLOCK
+                           030       3803      D.C. INTERLOCK
+                                                                  10-13
+                                                                            310    10   3420
+                                                                            311    11   3420
+                                                                            312    12   3420
+                                                                            313    13   3420
+04    4    0    A    BLOCK
+                           040       3274      D.C. INTERLOCK
+                                                                  00-1F
+                                                                            400    00   3278-2
+                                                                            401    01   3278-2
+                                                                            402    02   3278-2
+                                                                            403    03   3278-2
+                                                                            404    04   3278-2
+                                                                            405    05   3278-2
+                                                                            406    06   3278-2
+                                                                            407    07   3278-2
+                                                                            408    08   3278-2
+                                                                            409    09   3278-2
+                                                                            40A    0A   3278-2
+                                                                            40B    0B   3278-2
+                                                                            40C    0C   3278-2
+                                                                            40D    0D   3278-2
+                                                                            40E    0E   3278-2
+                                                                            40F    0F   3278-2
+                                                                            410    10   3278-2
+                                                                            411    11   3278-2
+                                                                            412    12   3278-2
+                                                                            413    13   3278-2
+                                                                            414    14   3278-2
+                                                                            415    15   3278-2
+                                                                            416    16   3278-2
+                                                                            417    17   3278-2
+                                                                            418    18   3278-2
+
+TIME 19.14 DATE 26.356   FERRITE IOCP 1.0.0-rc.4   CHPID REPORT   PAGE 003
+
+CHPID 370  370  SIDE MODE  CNTL UNIT CNTL UNIT PROTOCOL           UNIT ADDR DEVICE UNIT DEVICE
+      CHAN SET             NUMBER    TYPE                         RANGE     NUMBER ADDR TYPE-MODEL
+
+                                                                            419    19   3278-2
+                                                                            41A    1A   3278-2
+                                                                            41B    1B   3278-2
+                                                                            41C    1C   3278-2
+                                                                            41D    1D   3278-2
+                                                                            41E    1E   3278-2
+                                                                            41F    1F   3278-2
+05    5    0    A    BLOCK
+06    6    0    A    BLOCK
+                           060       2703      D.C. INTERLOCK
+                                                                  02-02
+                                                                            602    02   2703
+
+TOTAL CHANNEL PATHS: 0007   CONTROL UNITS: 0017   DEVICES: 0068

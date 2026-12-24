@@ -1,0 +1,1019 @@
+# S/370 facility catalogue (D56)
+#
+# The facilities of Ferrite's S/370: the base, the facilities that
+# GA22-7000-10 names for its instructions (Appendix B; each described in
+# Appendix D, pp. D-1 to D-5), and those of the assists of GA22-7079-1.
+# Every facility of Appendix D is listed, also those without
+# instructions of their own (extended real addressing and the 31-bit
+# IDAWs, D137; the others, D115): each with what Ferrite does of it, and
+# an absent one with the reason. Block multiplexing (a channel type and
+# bit 0 of control register 0) and data streaming (GA22-6974) are no
+# facilities of Appendix D. Each instruction of catalog/s370.toml names
+# its facility by `id`; build.rs refuses an id that is not here. An
+# instruction of a facility that is not installed is an operation
+# exception (GA22-7000-10, "Operation Exception", p. 6-21).
+# Facts only; no text from the manuals is reproduced.
+#
+# Field notes
+#   id         the facility's name in catalog/s370.toml (`facility`) and in
+#              `facilities` of cpc.toml
+#   name       its name on docs/reference/facilities.md, the manual's in short
+#   source     the manual and its pages
+#   state      "standard": installed unless cpc.toml removes it ("-id"),
+#              which only a `removable` one allows
+#              "optional": installed only when cpc.toml names it; no
+#              model installs it by default
+#              "absent": not modelled, cannot be installed
+#   removable  cpc.toml may remove it: Ferrite models a machine without
+#              it (no standard facility so far)
+#   requires   the facilities it needs installed; an optional one is
+#              installed with it, and the power-on reset says so (FE0108I)
+#   limits     what of the facility Ferrite does not do as its manual says,
+#              by decision, in one sentence; the power-on reset shows it
+#              (FE0107I) when the configuration installs the facility
+
+[[facility]]
+id = "base"
+name = "Commercial instruction set and basic facilities"
+source = "GA22-7000-10, Appendix D, p. D-1"
+state = "standard"
+
+[[facility]]
+id = "branch-and-save"
+name = "Branch and save"
+source = "GA22-7000-10, Appendix D"
+state = "standard"
+
+# The IDA flag of a CCW (bit 37) and the lists of IDAWs, one for each 2K
+# block of data (pp. 13-38, 13-45, 13-46; D115); the IDAW's format is the
+# 31-bit IDAWs' (below).
+[[facility]]
+id = "channel-indirect-data-addressing"
+name = "Channel indirect data addressing"
+source = "GA22-7000-10, pp. 1-1, 13-6, 13-38, 13-45, 13-46, D-2"
+state = "standard"
+
+[[facility]]
+id = "channel-set-switching"
+name = "Channel-set switching"
+source = "GA22-7000-10, Appendix D"
+state = "standard"
+
+# CLEAR I/O performs the CLRIO function when the block-multiplexing-control
+# bit, bit 0 of control register 0, is one, and the TIO function when it
+# is zero (pp. 13-17 to 13-19; D161, D164, D115).
+[[facility]]
+id = "clear-io"
+name = "Clear I/O"
+source = "GA22-7000-10, pp. 13-17 to 13-19, 13-59, D-2"
+state = "standard"
+
+# A channel that cannot retry a command suppresses the retry (pp. 13-53,
+# 13-54). No device of Ferrite asks for one: none presents channel end,
+# unit check and status modifier together (D115). The disks' storage
+# directors retry inside the drive, unseen, and after a correctable data
+# check end the command oriented to its first CCW, as a retried command
+# ended with unit check leaves the CSW (D199 Q6; DataTransfer::orient).
+[[facility]]
+id = "command-retry"
+name = "Command retry"
+source = "GA22-7000-10, pp. 1-4, 13-53, 13-54, D-2"
+state = "absent"
+
+[[facility]]
+id = "conditional-swapping"
+name = "Conditional swapping"
+source = "GA22-7000-10, Appendix D"
+state = "standard"
+
+[[facility]]
+id = "cpu-timer-and-clock-comparator"
+name = "CPU timer and clock comparator"
+source = "GA22-7000-10, Appendix D"
+state = "standard"
+
+# The read-write-direct facility (READ DIRECT and WRITE DIRECT, an
+# operation exception, as on the oracle) and the external signals, which
+# are absent too (pp. 4-23, D-2; D115).
+[[facility]]
+id = "direct-control"
+name = "Direct control"
+source = "GA22-7000-10, Appendix D"
+state = "absent"
+
+[[facility]]
+id = "dual-address-space"
+name = "Dual address space"
+source = "GA22-7000-10, Appendix D, pp. D-2, D-3"
+state = "standard"
+
+# IPTE, TPROT, the common segment and low-address protection. Appendix
+# D (p. D-3) counts the twelve MVS-dependent instructions in it too; in
+# Ferrite they are the facility mvs-assists, which a configuration has
+# only when it names it.
+[[facility]]
+id = "extended-facility"
+name = "Extended facility"
+source = "GA22-7000-10, Appendix D, p. D-3"
+state = "standard"
+
+# The 4K-byte page-table entry's bits 13 and 14 as bits 6 and 7 of a
+# 26-bit page-frame real address, and storage up to 64 MiB (D137). The
+# manual names it the extended-real-addressing facility (pp. 1-1, 3-3) and
+# also the extended-real-address facility (pp. 3-44, 11-26). Standard, as
+# on the oracle and on the 3090 in S/370 mode (SA22-7121-6, p. 7-3);
+# removed, the bits are a translation-specification exception (p. 6-27)
+# and the storage is 16 MiB at most.
+[[facility]]
+id = "extended-real-addressing"
+name = "Extended real addressing"
+source = "GA22-7000-10, pp. 1-1, 1-2, 3-3, 3-26, 3-31, 6-27, D-3; SA22-7121-6, pp. 7-3, 7-10, 7-18"
+state = "standard"
+removable = true
+
+[[facility]]
+id = "extended-precision-floating-point"
+name = "Extended-precision floating point"
+source = "GA22-7000-10, Appendix D"
+state = "standard"
+
+# No signal-in lines, and no unit that would drive them: the codes X'0020'
+# to X'0001' never occur, and bit 26 of control register 0 keeps what is
+# loaded (pp. 4-23, 6-12; D115). Some models have them without direct
+# control (p. 4-23). MVS 3.8j's external FLIH ignores their codes
+# (IEAVEEXT); VM/370 R6 and VM/SP R5 simulate them for their guests only
+# (DMKDSP), CP's own CR0 leaves bit 26 off.
+[[facility]]
+id = "external-signals"
+name = "External signals"
+source = "GA22-7000-10, pp. 4-10, 4-23, 6-4, 6-12, D-3"
+state = "absent"
+
+# START I/O FAST RELEASE performs the SIO function: the channel program
+# runs within the instruction (D35, D85; pp. 13-6, 13-27; D115).
+[[facility]]
+id = "fast-release"
+name = "Fast release"
+source = "GA22-7000-10, pp. 13-6, 13-27, D-3"
+state = "absent"
+
+[[facility]]
+id = "floating-point"
+name = "Floating point"
+source = "GA22-7000-10, Appendix D"
+state = "standard"
+
+# HALT DEVICE performs the HDV function (pp. 13-19 to 13-25; D161, D165,
+# D115). Where it and the HIO function differ, for an operation pending or
+# suspended at the subchannel, a burst on a byte multiplexer, a shared
+# subchannel and a selector channel working with another device (pp.
+# 13-11, 13-20 to 13-22, 13-57), Ferrite's channels have no such state:
+# there is no SIOF function and no suspension, a channel program runs
+# within its start instruction (D85), each device has a subchannel of its
+# own (D161), and a channel is a block or a byte multiplexer (ICP128I).
+[[facility]]
+id = "halt-device"
+name = "Halt device"
+source = "GA22-7000-10, pp. 13-11, 13-19 to 13-25, 13-57, 13-58, D-4"
+state = "standard"
+
+# No full channel logout: STORE CHANNEL ID stores a maximum logout length
+# of zero, as on the oracle (X'20000000' for a block multiplexer), and
+# bit 2 of control register 14 keeps what is loaded (pp. 13-80, 13-81;
+# D115).
+[[facility]]
+id = "io-extended-logout"
+name = "I/O extended logout"
+source = "GA22-7000-10, pp. 13-80, 13-81, D-4"
+state = "absent"
+
+# No channel stores locations 176-179: none indicates channel-control,
+# interface-control or channel-data check (pp. 13-80 to 13-82; D115).
+[[facility]]
+id = "limited-channel-logout"
+name = "Limited channel logout"
+source = "GA22-7000-10, pp. 13-80 to 13-82, D-4"
+state = "absent"
+
+[[facility]]
+id = "move-inverse"
+name = "Move inverse"
+source = "GA22-7000-10, Appendix D"
+state = "standard"
+
+[[facility]]
+id = "multiprocessing"
+name = "Multiprocessing"
+source = "GA22-7000-10, Appendix D, p. D-4"
+state = "standard"
+
+[[facility]]
+id = "psw-key-handling"
+name = "PSW-key handling"
+source = "GA22-7000-10, Appendix D"
+state = "standard"
+
+# CLEAR CHANNEL performs the CLRCH function, an I/O-system reset of the
+# channel (p. 13-16). The rest of the facility, the external-damage code
+# at 244-247 and the limited channel logout's bits 15 and 27, belongs to
+# machine checks and channel logouts that Ferrite's channels do not cause
+# (D115).
+[[facility]]
+id = "recovery-extension"
+name = "Recovery extensions"
+source = "GA22-7000-10, pp. 13-12, 13-16, 13-82, D-4"
+state = "standard"
+
+# Bit 29 of a segment-table entry: a store into the segment with DAT on is
+# a protection exception (pp. 3-9, 3-25, 3-30, 6-23, 6-34), and TEST
+# PROTECTION takes it into account: condition code 1 where only it
+# refuses the store (p. 10-53). As on the oracle (D115). The channels'
+# accesses are not translated, so they are not subject to it. MVS/SP
+# 1.3.4 maps the bit (IHASGTE SGTREAD), whether it sets it is not known
+# from its macros; MVS 3.8j, VM/370 R6 and VM/SP R5 do not use it.
+[[facility]]
+id = "segment-protection"
+name = "Segment protection"
+source = "GA22-7000-10, pp. 1-1, 3-9, 3-25, 3-30, 6-23, 6-34, 10-53, D-4"
+state = "standard"
+
+# No service-call logical processor: X'B220' is an operation exception, as
+# on the oracle, the code X'2401' never occurs, and bit 22 of control
+# register 0 keeps what is loaded (pp. 6-13; D115).
+[[facility]]
+id = "service-signal"
+name = "Service signal"
+source = "GA22-7000-10, pp. 4-10, 6-4, 6-10, 6-13, D-4"
+state = "absent"
+
+# Not a facility of Appendix D: the remote-TOD-clock-synchronization
+# RPQ, whose X'B217' stores and X'B216' sets the TOD-clock
+# synchronization-selection (SS) register. VM/SP HPO 4.2's CP issues both
+# at its IPL (DMKTOD) and on the attached processor before that one
+# synchronises its clock (DMKAPI, in HPO 5 too), behind a program-new PSW
+# that skips them, and goes on without them (HPO 4.2's source). Ferrite
+# does not have the RPQ: both are operation exceptions, as on the oracle.
+# In ESA/390, X'B217' is STORE ETR.
+
+# It needs the SIOF function, which Ferrite's channels do not perform
+# (fast release, above); the measurement byte at 185 stays zero
+# (pp. 1-2, 13-28, 13-61; D115).
+[[facility]]
+id = "start-io-fast-queuing"
+name = "Start-I/O-fast queuing"
+source = "GA22-7000-10, pp. 1-2, 13-28, 13-61, D-4"
+state = "absent"
+
+[[facility]]
+id = "storage-key-instruction-extension"
+name = "Storage-key-instruction extensions"
+source = "GA22-7000-10, Appendix D"
+state = "standard"
+
+# One storage key for each 4K block, and bit 7 of control register 0, the
+# storage-key-exception control (pp. 3-7, 4-10, 6-25, 10-9, 10-37, 10-45;
+# D189). Without it, as on the oracle and by default, a key for each 2K
+# block and the bit ignored; ISKE, RRBE and SSKE work on the two keys of a
+# 4K block (D115). Installed, Ferrite keeps the 4K key as the two 2K keys
+# alike, set and reset in one access: ISK, SSK and RRB act on it with the
+# bit one and are special-operation exceptions with it zero, as after
+# every reset. The VM assist leaves ISK, SSK and RRB to CP then (D189).
+# A 3090 in S/370 mode had the facility (SA22-7121-6); a configuration
+# that models one names it. MTS D6.0's System/370 system needs the 2K
+# keys: its CONFIG checks for them with ISK at real 0 and the bit zero.
+# With the facility, VM/ESA 370 runs in its single-key mode, and MVS 3.8j
+# as its guest, which leaves the bit zero, stops with wait 064-09 there,
+# as the manual's facility makes it.
+[[facility]]
+id = "storage-key-4k-byte-block"
+name = "Storage-key 4K-byte block"
+source = "GA22-7000-10, pp. 3-7, 4-10, 4-38, 5-28, 6-25, 6-26, 6-30 to 6-32, 10-8 to 10-11, 10-36 to 10-38, 10-45, 10-51, D-5"
+state = "optional"
+
+# RESUME I/O is not decoded: without the facility, bits 8-14 of 9C are not
+# part of its opcode (GA22-7000-10, p. 6-21 and programming note 3,
+# p. 6-22; `Tables::lookup`).
+[[facility]]
+id = "suspend-and-resume"
+name = "Suspend and resume"
+source = "GA22-7000-10, Appendix D (channel functions); p. 6-21"
+state = "absent"
+
+[[facility]]
+id = "test-block"
+name = "Test block"
+source = "GA22-7000-10, Appendix D"
+state = "standard"
+
+[[facility]]
+id = "translation"
+name = "Translation"
+source = "GA22-7000-10, Appendix D, p. D-5"
+state = "standard"
+
+# Neither the vector registers nor the instructions of SA22-7125 (D115).
+[[facility]]
+id = "vector"
+name = "Vector"
+source = "GA22-7000-10, p. D-5; SA22-7125"
+state = "absent"
+
+# The IDAW's bits 1-31 as the data address, bit 0 reserved; without it, the
+# 24-bit IDAW with bits 0-7 reserved (pp. 13-45, 13-46, 13-71; D137).
+# Standard, as on the oracle and on the 3090 in S/370 mode (SA22-7121-6,
+# p. 7-4). CCWs and IDAW lists stay in the first 16 MiB (pp. 13-38, 13-45).
+[[facility]]
+id = "31-bit-idaws"
+name = "31-bit IDAWs"
+source = "GA22-7000-10, pp. 3-3, 13-45, 13-46, 13-71, D-5; SA22-7121-6, pp. 7-4, 7-20"
+state = "standard"
+removable = true
+requires = ["channel-indirect-data-addressing"]
+
+# The twelve assist instructions E502-E50D of GA22-7079-1, which come with
+# the System/370 extended facility (GA22-7072; GA22-7000-10, p. D-3) and
+# with ECPS:MVS. With them comes the virtual-machine extended-facility
+# assist, a part of the extended facility (GA22-7072-0, pp. 5, 12; D119):
+# with CR6 bit 1 zero and bit 29 one they are executed in the problem
+# state as in the supervisor state; TEST PROTECTION and INVALIDATE PAGE
+# TABLE ENTRY are not assisted. The assist is separate from the VM assist
+# and needs neither CR6 bit 0 nor `vm-assist` (p. 12; GA22-7074-0, p. 1),
+# as on the oracle. VM/SP's CP sets bit 29 for a virtual machine with 370E
+# on (LY20-0892-4, pp. 418, 429-430). It was an entry of its own,
+# `vm-extended-facility-assist`, absent, until D119. FIX PAGE's and SVC
+# ASSIST's complete forms have run with MVS/SP 1.3.4 on one CPU and on
+# two, so the entry has no limits.
+[[facility]]
+id = "mvs-assists"
+name = "Assists for MVS"
+source = "GA22-7079-1, pp. iii, 3; GA22-7072-0, pp. 5, 12; GA22-7074-0, p. 1"
+state = "optional"
+
+# The 3033 extension feature: ADD FRR (B242), the page-fault assist, and
+# FIX PAGE and SVC ASSIST in their forms for dual address space, which
+# their complete forms have.
+[[facility]]
+id = "mvs-assists-3033x"
+name = "Assists for MVS, 3033 extension"
+source = "GA22-7079-1, pp. iii, 1, 2, 8, 9"
+state = "optional"
+requires = ["mvs-assists", "dual-address-space"]
+limits = "the page-fault assist, which belongs to it, is not done: MVS resolves every page fault itself"
+
+# The VM/370 assists of GA22-7074-0 (p. 1), as the manual names them:
+# absent until implemented. The VM assist is done
+# (crates/arch-s370/src/vma.rs), optional, and so are the CP assist
+# (crates/arch-s370/src/cpa.rs) and the timer assist (vma.rs), which the
+# CP assist requires, and the expanded VM assist
+# (crates/arch-s370/src/cpa/evma.rs). The VM-extended-facility assist is
+# part of `mvs-assists` (above; GA22-7072-0, pp. 5, 12; D119).
+[[facility]]
+id = "vm-assist"
+name = "Virtual-machine assist"
+source = "GA22-7074-0, pp. 1, 4-28"
+state = "optional"
+
+# For V=R virtual machines only (GA22-7074-0, p. 31). The manual makes it
+# independent of the VM assist (p. 32); it requires it here, as its
+# fallbacks are the VM assist's functions and every CP turns it on with the
+# VM assist on (D123). Built by the manual's steps (D123).
+[[facility]]
+id = "shadow-table-bypass-assist"
+name = "Shadow-table-bypass assist"
+source = "GA22-7074-0, pp. 1, 4-6, 31-41"
+state = "optional"
+requires = ["vm-assist"]
+
+# The E6xx instructions of ECPS:VM/370 with STECPSVM (E612): once it
+# answers, CP uses all of them (SY20-0886-1, pp. 1-415 to 1-419). Each is
+# the functional equivalent of CP's own code of VM/370 Release 6 with VM/370
+# CE V1R1.2's updates: not for the CPs of the VM/SP line, whose control
+# blocks differ; they take `cp-assist-vmsp`. All are done, optional.
+[[facility]]
+id = "cp-assist"
+name = "CP assist"
+source = "GA22-7074-0, p. 1; SY20-0886-1, pp. 1-36 to 1-38, 1-415 to 1-419; VM/370 R6's CP"
+state = "optional"
+requires = ["vm-timer-assist"]
+limits = "it takes page frames below 16 MiB only; VM/370 uses no others"
+
+# The CP assist for the CPs of the VM/SP line (D121): the operation codes
+# of `cp-assist`, each to be the functional equivalent of VM/SP Release
+# 5's CP code that follows it (R5's source; VM/ESA 370 1.11 issues the
+# same set). STECPSVM answers level 20, which R5 and VM/ESA 370 take
+# whole (DMKCPI's ECPS step: 18 and 19 patched back, 20 to 22 as
+# shipped). An instruction not yet built is a no-op, which is CP's own
+# path, as where CP makes it one itself. The configuration chooses it:
+# both CPs ask the same level, and nothing in the machine tells them
+# apart. VM/SP HPO is another family.
+[[facility]]
+id = "cp-assist-vmsp"
+name = "CP assist for the VM/SP line"
+source = "GA22-7074-0, p. 1; VM/SP R5's CP, DMKCPI"
+state = "optional"
+requires = ["vm-timer-assist"]
+excludes = ["cp-assist"]
+limits = "FREE, FRET and ZAPSEGS do nothing, so that CP does the work itself, and a CP generated for more than one CPU does not get the assist"
+
+# EVMA: one facility, installable once all ten of its functions were
+# done: the complete instructions PTLB, STPT and TCH
+# (crates/arch-s370/src/cpa/evma.rs), LPSW, SSM/STNSM/STOSM, SCKC/SPT and
+# SIO/SIOF in part. Each is CP's own simulation in VM/370 R6 with CE
+# V1R1.2's updates, as the CP assist.
+[[facility]]
+id = "expanded-vm-assist"
+name = "Expanded virtual-machine assist"
+source = "GA22-7074-0, p. 1; SY20-0886-1, pp. 1-419, 1-420; VM/370 R6's CP"
+state = "optional"
+requires = ["vm-assist", "cp-assist"]
+
+[[facility]]
+id = "vm-timer-assist"
+name = "Virtual-interval-timer assist"
+source = "GA22-7074-0, p. 1; SY20-0886-1, pp. 1-37, 1-420, 1-421"
+state = "optional"
+requires = ["vm-assist"]
+
+# X'75' (D68): Hercules' TCP/IP instruction, with no IBM manual; the
+# interface of Hercules' tcpip.c and x75.c (read as the specification by
+# the maintainer's leave) with the maintainer's fixes, for libc370's
+# socket provider. One facility for the supervisor and the problem
+# state: with it, every guest program can use the host's network.
+[[facility]]
+id = "tcpip"
+name = "TCP/IP instruction X'75' (Hercules)"
+source = "Hercules' tcpip.c and x75.c (SDL Hyperion with hyperion#864, hyperion#870, hyperion#875, hyperion#885 and hyperion#895)"
+state = "optional"
+limits = "IPv4 only; a host's name is found by its address only in the host's own file of hosts"
+
+# DIAGNOSE X'008' (D71): Ferrite's operator commands from the program,
+# by VM's register convention for its virtual console function, as
+# Hercules offers its own commands (DIAG8CMD ENABLE). Without it,
+# DIAGNOSE is a specification exception, whatever its code (as
+# Hercules' DIAG8CMD DISABLE).
+[[facility]]
+id = "diag8"
+name = "DIAGNOSE X'008', operator's commands from a program"
+source = "VM/SP System Programmer's Guide SC19-6203-3, pp. 279-284; Hercules User Reference V4.00, 5.27 and Appendix D"
+state = "optional"
+
+# Instructions beyond S/370 that Hercules offers in S/370 mode (D101). The
+# machine stays an S/370; these are instructions of later architectures
+# that work on its registers and its storage, each as the manual of its
+# architecture defines it, with the addressing mode fixed at 24 bits. They
+# are bound to facilities cut as IBM cuts them, all optional. What is
+# IBM's keeps IBM's name; what is Hercules' arrangement has `hercules-` in
+# front.
+
+# IBM's facility of ESA/390 (SA22-7209-02 lists its thirteen
+# instructions as ones a model may not have). BRXH and BRXLE take X'84'
+# and X'85', WRITE DIRECT and READ DIRECT of an S/370's direct control.
+[[facility]]
+id = "immediate-and-relative"
+name = "Immediate-and-relative-instruction facility"
+source = "SA22-7209-02, preface (the facility's instructions); SA22-7832-12, chapters 5 and 7 (their definitions)"
+state = "optional"
+excludes = ["direct-control"]
+
+# INSERT PROGRAM MASK and DIVIDE (extended) are basic instructions of
+# 370-XA and of no facility there. Hercules has them in S/370 mode
+# without any option. MTS D6.0's System/370 supervisor simulates DXR
+# when it causes a program interruption, so its programs run either
+# way.
+[[facility]]
+id = "hercules-ipm-dxr"
+name = "IPM and DXR of 370-XA in S/370 mode (Hercules)"
+source = "SA22-7085-1, pp. 7-27 and 9-9"
+state = "optional"
+
+# The instructions that z/Architecture added and ESA/390 got with them,
+# marked N3 in the instruction summaries of SA22-7832 and installed
+# together (STFLE bit 0): 21 general instructions. An S/370 has one
+# addressing mode, of 24 bits, and its PSW has no place for another
+# (GA22-7000-10, p. 4-7): TAM always finds it, and SAM31 changes
+# nothing, which is Hercules' definition where IBM has none. EXTRACT
+# PSW gives the first word of the System/370 PSW, and for its second
+# operand what ESA/390 defines: bit 32 of the PSW and zeros. The
+# instructions of X'E3' and X'EB' take bits 32-39 as the high part of
+# their displacement when the long-displacement facility is installed
+# (below).
+[[facility]]
+id = "n3-instructions"
+name = "Further general instructions (N3)"
+source = "SA22-7832-12, Figure 7-1 (the instructions marked N3) and p. 4-99 (STFLE bit 0); pp. 7-377 and 7-399 (SAM24, SAM31, TAM); the others as ESA/390 defines them, SA22-7201-08, chapter 7"
+state = "optional"
+
+# BRANCH AND SET MODE and BRANCH AND SAVE AND SET MODE are general
+# instructions of 370-XA and of no facility there (SA22-7085-1, p. 7-5:
+# with CFC, IPM and UPT the general instructions that 370-XA adds). In
+# S/370 mode Hercules has them with its option. The mode stays the
+# 24-bit one whatever bit 0 of the second operand asks for (Hercules'
+# definition where IBM has none).
+[[facility]]
+id = "hercules-bsm-bassm"
+name = "BSM and BASSM of 370-XA in S/370 mode (Hercules)"
+source = "SA22-7085-1, pp. 7-11 and 7-12; p. 4-14 (PER)"
+state = "optional"
+
+# COMPARE AND FORM CODEWORD and UPDATE TREE, the sort instructions, are
+# general instructions of 370-XA and of no facility there (SA22-7085-1,
+# p. 7-5, as BSM and BASSM). In S/370 mode Hercules has them with its
+# option. Defined as in ESA/390 (SA22-7201-08), whose UPDATE TREE has
+# one of the two methods that 370-XA allows.
+[[facility]]
+id = "hercules-cfc-upt"
+name = "CFC and UPT of 370-XA in S/370 mode (Hercules)"
+source = "SA22-7201-08, pp. 7-36 to 7-39 (CFC) and 7-141 to 7-143 (UPT); SA22-7085-1, pp. 7-15 and 7-49"
+state = "optional"
+
+# COMPARE UNTIL SUBSTRING EQUAL is a general instruction of ESA/390 and
+# of no facility there. In S/370 mode Hercules has it with its option.
+[[facility]]
+id = "hercules-cuse"
+name = "CUSE in S/370 mode (Hercules)"
+source = "SA22-7201-08, pp. 7-51 to 7-54"
+state = "optional"
+
+# The eight instructions of X'A5' that insert, AND, OR and load an
+# immediate operand of 16 bits in a half of a register of 32 bits:
+# IILH, IILL, NILH, NILL, OILH, OILL, LLILH and LLILL. They are basic
+# instructions of z/Architecture and of no facility there. In S/370
+# mode Hercules has them with its option; the eight for the halves of
+# a register's left 32 bits it has not.
+[[facility]]
+id = "hercules-halfword-immediates"
+name = "The halfword immediates in S/370 mode (Hercules)"
+source = "SA22-7832-12, pp. 7-34, 7-262, 7-280 and 7-313"
+state = "optional"
+
+# IBM's facilities of ESA/390 with the instructions that work through
+# storage operands of any length: each execution ends with a
+# condition code, and with condition code 3 when the CPU chooses to.
+# How much one execution processes, and what else the manuals leave
+# to the model, is as on Hercules (model choices).
+[[facility]]
+id = "compare-and-move-extended"
+name = "Compare-and-move-extended facility"
+source = "SA22-7209-02, preface; SA22-7832-12, pp. 7-159 to 7-162 (CLCLE) and 7-293 to 7-296 (MVCLE)"
+state = "optional"
+
+[[facility]]
+id = "string-instruction"
+name = "String-instruction facility"
+source = "SA22-7209-02, preface; SA22-7832-12, pp. 7-165 (CLST), 7-301 (MVST) and 7-372 (SRST)"
+state = "optional"
+
+[[facility]]
+id = "checksum"
+name = "Checksum facility"
+source = "SA22-7209-02, preface; SA22-7832-12, pp. 7-49 and 7-50 (CKSM)"
+state = "optional"
+
+# TRANSLATE EXTENDED and the two conversions between Unicode and UTF-8,
+# as ESA/390 defines them: CUUTF and CUTFU are RRE there, and the M3
+# field that z/Architecture's CU21 and CU12 have, with its
+# well-formedness checking, belongs to a facility of z/Architecture alone
+# (ETF3 enhancement) and is ignored.
+[[facility]]
+id = "extended-translation-1"
+name = "Extended-translation facility 1"
+source = "SA22-7209-02, preface; SA22-7832-12, pp. 7-415 to 7-417 (TRE); SA22-7201-06, pp. 7-40 to 7-44 (CUUTF, CUTFU)"
+state = "optional"
+
+# Extended-translation facility 2 of ESA/390: the four translates
+# between characters of one and two bytes, the long move and comparison
+# of two-byte characters, the conversions between packed decimal and
+# ASCII or Unicode digits, and TEST DECIMAL. How much one execution of
+# the translates, MVCLU and CLCLU processes, and what else the manual
+# leaves to the model, is as on Hercules (model choices).
+[[facility]]
+id = "extended-translation-2"
+name = "Extended-translation facility 2"
+source = "SA22-7201-08, pp. 7-47 (CLCLU), 7-90 (MVCLU), 7-101 to 7-103 (PKA, PKU), 7-134 to 7-138 (TROO, TROT, TRTO, TRTT), 7-139 to 7-141 (UNPKA, UNPKU) and 8-14 (TP)"
+state = "optional"
+
+# z/Architecture's ETF2-enhancement facility (STFLE bit 24): the four
+# translates of facility 2 get an M3 field whose C bit, bit 19 of the
+# instruction, bypasses the comparison with the test character, and the
+# tables of TRTO and TRTT are on a doubleword boundary instead of one of
+# 4K bytes. "When the ETF2-enhancement facility is not installed, the M3
+# field is ignored" (SA22-7832-12, p. 7-419). Hercules' option has it.
+[[facility]]
+id = "etf2-enhancement"
+name = "ETF2-enhancement facility"
+source = "SA22-7832-12, p. 1-11 and pp. 7-418 to 7-422"
+state = "optional"
+requires = ["extended-translation-2"]
+
+# z/Architecture's extended-translation facility 3 (STFLE bit 22): the
+# four conversions between UTF-8, UTF-16 and UTF-32, SEARCH STRING
+# UNICODE and TRANSLATE AND TEST REVERSE. The ETF3-enhancement facility
+# (STFLE bit 30), which would give CU24 and CU14 a check of
+# well-formedness by their M3 field, is another facility and not in
+# this catalogue: Hercules has not got it in S/370 mode (measured), and
+# without it "the M3 field is ignored" (SA22-7832-12, pp. 7-232, 7-248).
+[[facility]]
+id = "extended-translation-3"
+name = "Extended-translation facility 3"
+source = "SA22-7832-12, p. 1-13 (the facility), pp. 7-230 to 7-251 (CU24, CU42, CU41, CU14), 7-374 and 7-375 (SRSTU) and 7-415 (TRTR)"
+state = "optional"
+
+# z/Architecture's parsing-enhancement facility (STFLE bit 26):
+# TRANSLATE AND TEST EXTENDED and its reverse form.
+[[facility]]
+id = "parsing-enhancement"
+name = "Parsing-enhancement facility"
+source = "SA22-7832-12, p. 1-25 (the facility), pp. 7-410 to 7-414 (TRTE, TRTRE)"
+state = "optional"
+
+# ESA/390's square-root facility: SQUARE ROOT of a long and of a short
+# HFP number in a register, with the HFP-square-root exception (the
+# program-interruption code X'1D', which S/370 does not assign). The
+# first of the floating point that the option adds. The forms with an
+# operand in storage (SQD, SQE) and the extended one (SQXR) are of the
+# HFP-extensions facility.
+[[facility]]
+id = "square-root"
+name = "Square-root facility"
+source = "SA22-7201-08, pp. 18-21 and 18-22 (SQDR, SQER) and p. 6-24 (the HFP-square-root exception)"
+state = "optional"
+
+# ESA/390's basic floating-point extensions: twelve additional
+# floating-point registers (1, 3, 5, 7 and 8 to 15) beside S/370's
+# four, and the AFP-register-control bit, bit 13 of control register 0,
+# which allows a program to use them (SA22-7201-08, pp. 9-2 and 9-3).
+# An instruction that names one of them while the bit is zero is a
+# data exception with the data-exception code 1; with the facility the
+# code of every data exception is stored at location 147 (p. 6-21). An
+# extended operand is in the registers n and n + 2, for n of 0, 1, 4,
+# 5, 8, 9, 12 or 13. The facility has no instructions of its own: it is
+# the ground of the floating point beyond S/370's. The
+# floating-point-control register comes with the binary floating point
+# (p. 9-3).
+[[facility]]
+id = "basic-floating-point-extensions"
+name = "Basic floating-point extensions"
+source = "SA22-7201-08, pp. 9-2 and 9-3 (the registers, their designations, the AFP-register-control bit), pp. 6-15, 6-16 and 6-21 (the data-exception code and its storing), pp. 4-38 to 4-41 (the resets), pp. 4-47 to 4-49 (store extended status at address)"
+state = "optional"
+limits = "store status and the machine-check logout save the four registers of an S/370 only; SIGNAL PROCESSOR's order to store the extended status saves all sixteen"
+
+# z/Architecture's floating-point-support sign-handling facility: four
+# instructions that load a floating-point register with its sign set to
+# zero, set to one, inverted, or taken from another register (LPDFR,
+# LNDFR, LCDFR, CPSDR; SA22-7832-12, pp. 9-30 to 9-34). They work on the
+# 64 bits of a register whatever the radix of the number in it, change
+# no condition code, and have no exception of their own. The facility
+# is defined for a CPU with sixteen floating-point registers: its only
+# exception for a register is the data exception with the
+# data-exception code 1, so it requires the basic floating-point
+# extensions.
+[[facility]]
+id = "fps-sign-handling"
+name = "Floating-point-support sign-handling facility"
+source = "SA22-7832-12, pp. 9-30, 9-31 and 9-34 (CPSDR, LCDFR, LNDFR, LPDFR)"
+state = "optional"
+requires = ["basic-floating-point-extensions"]
+
+# ESA/390's HFP multiply-add/subtract facility: MULTIPLY AND ADD and
+# MULTIPLY AND SUBTRACT of short and long hexadecimal floating-point
+# numbers, with registers and with the second operand in storage (MAER,
+# MADR, MAE, MAD; MSER, MSDR, MSE, MSD; SA22-7201-08, p. 18-20). The
+# product is kept exactly, the first operand is added to it or
+# subtracted from it, and the result alone is normalized, truncated and
+# judged for its exponent. The condition code stays. The manual gives
+# the instructions the data exception with the data-exception code 1
+# for a register, and no specification exception, so the facility
+# requires the basic floating-point extensions.
+[[facility]]
+id = "hfp-multiply-add-subtract"
+name = "HFP multiply-add/subtract facility"
+source = "SA22-7201-08, p. 18-20; SA22-7832-12, pp. 18-19 and 18-20 (MAER, MADR, MAE, MAD, MSER, MSDR, MSE, MSD)"
+state = "optional"
+requires = ["basic-floating-point-extensions"]
+
+# z/Architecture's HFP-unnormalized-extensions facility: MULTIPLY
+# UNNORMALIZED and MULTIPLY AND ADD UNNORMALIZED of long hexadecimal
+# floating-point numbers to an extended result of 28 digits that is not
+# normalized, placed whole in a register pair or as its high-order or
+# its low-order part alone (MYR, MYHR, MYLR, MY, MYH, MYL; MAYR, MAYHR,
+# MAYLR, MAY, MAYH, MAYL; SA22-7832-12, pp. 18-20 to 18-23). The
+# characteristics wrap modulo 128 without an exception, and the
+# condition code stays. ESA/390 does not have the facility. The manual
+# gives the instructions the data exception with the data-exception
+# code 1 for a register, and MAY and MAYR either register of a pair, so
+# the facility requires the basic floating-point extensions.
+[[facility]]
+id = "hfp-unnormalized-extensions"
+name = "HFP-unnormalized-extensions facility"
+source = "SA22-7832-12, pp. 18-20 to 18-23 (MAYR, MAYHR, MAYLR, MAY, MAYH, MAYL, MYR, MYHR, MYLR, MY, MYH, MYL)"
+state = "optional"
+requires = ["basic-floating-point-extensions"]
+
+# ESA/390's HFP-extensions facility: the instructions that complete the
+# hexadecimal floating point (SA22-7201-08, chapter 18; SA22-7832-12,
+# pp. 18-10 to 18-24). For the extended format: LOAD POSITIVE, LOAD
+# NEGATIVE, LOAD AND TEST and LOAD COMPLEMENT (LPXR, LNXR, LTXR, LCXR),
+# COMPARE (CXR), SQUARE ROOT (SQXR), LOAD LENGTHENED to it (LXDR, LXER,
+# LXD, LXE) and LOAD ROUNDED from it to short (LEXR). LOAD LENGTHENED
+# from short to long (LDER, LDE), LOAD FP INTEGER (FIER, FIDR, FIXR),
+# MULTIPLY of short numbers to a short product (MEER, MEE), SQUARE ROOT
+# with the operand in storage (SQE, SQD), and the conversions between
+# a binary integer of 32 bits and the three formats (CEFR, CDFR, CXFR;
+# CFER, CFDR, CFXR with a rounding modifier). The manual gives them the
+# data exception with the data-exception code 1 for a register, so the
+# facility requires the basic floating-point extensions.
+[[facility]]
+id = "hfp-extensions"
+name = "HFP-extensions facility"
+source = "SA22-7201-08, chapter 18; SA22-7832-12, pp. 18-10 to 18-24 (26 instructions)"
+state = "optional"
+requires = ["basic-floating-point-extensions"]
+
+# z/Architecture's long-displacement facility: a signed displacement of
+# 20 bits in the instructions of the formats RXY and RSY, its high part
+# in bits 32-39 (SA22-7832-12, p. 5-11: "When the long-displacement
+# facility is not installed, ... the contents of the DH2 field are
+# ignored"). ESA/390 has the instructions of X'E3' and X'EB' in the
+# formats RXE and RSE, with those bits not assigned (SA22-7201-08,
+# p. 5-5), so without this facility they are ignored by both manuals.
+# Hercules' option has the facility: the displacement, and nineteen of
+# the facility's own instructions (LY, STY and the others in the format
+# RXY, and LOAD BYTE). Its other instructions (LAY, ICY, STCY, STHY,
+# LMY, STMY, CSY, MVIY and the rest) are operation exceptions on
+# Hercules in S/370 mode, measured, and so they are here.
+[[facility]]
+id = "long-displacement"
+name = "Long-displacement facility"
+source = "SA22-7832-12, pp. 5-11 and 7-9 (the displacement of 20 bits) and Figure 7-1 (the instructions marked LD)"
+state = "optional"
+limits = "nineteen of its instructions, as on Hercules; its others are operation exceptions"
+
+# z/Architecture's extended-immediate facility (STFLE bit 21): immediate
+# operands of 32 bits, and loads of a byte or a halfword with and
+# without their signs. It names no facility that it requires
+# (SA22-7832-12, p. 1-12). Hercules has its seventeen forms of 32 bits
+# in S/370 mode, measured; its forms of 64 bits and FIND LEFTMOST ONE
+# are operation exceptions there, and so they are here.
+[[facility]]
+id = "extended-immediate"
+name = "Extended-immediate facility"
+source = "SA22-7832-12, p. 1-12 (the facility) and STFLE's list of facilities (bit 21); each instruction on its page of chapter 7"
+state = "optional"
+limits = "seventeen of its instructions, as on Hercules; those for registers of 64 bits and FIND LEFTMOST ONE are operation exceptions"
+
+# z/Architecture's general-instructions-extension facility: compare and
+# branch, compare and trap, storage operands relative to the
+# instruction, and immediate operands for storage. Hercules has
+# thirty-nine of its instructions in S/370 mode, measured; its forms for
+# registers of 64 bits, the rotate-then instructions, ECAG and LAEY are
+# operation exceptions there, and so they are here.
+[[facility]]
+id = "general-instructions-extension"
+name = "General-instructions-extension facility"
+source = "SA22-7832-12: each instruction on its page of chapter 7 (the pages are in the instruction catalogue)"
+state = "optional"
+limits = "thirty-nine of its instructions, as on Hercules; its others, among them those for registers of 64 bits, are operation exceptions"
+
+# z/Architecture's execute-extensions facility (STFLE bit 35): EXECUTE
+# RELATIVE LONG, and nothing else. It names no facility that it requires
+# (SA22-7832-12, p. 1-12). Hercules has the instruction in S/370 mode
+# with the option, though it is not among the 333 of the first probing
+# (measured: the census of operation codes).
+[[facility]]
+id = "execute-extensions"
+name = "Execute-extensions facility"
+source = "SA22-7832-12, p. 1-12 (the facility) and pp. 7-255 and 7-256 (EXECUTE RELATIVE LONG)"
+state = "optional"
+
+# z/Architecture's distinct-operands facility (STFLE bit 45, which it
+# shares with other facilities): forms of the additions, the
+# subtractions, AND, OR, EXCLUSIVE OR and the single shifts whose result
+# has a register of its own. It names no facility that it requires
+# (SA22-7832-12, p. 1-9). Hercules has in S/370 mode the thirteen for
+# registers of 32 bits (measured); the nine for registers of 64 bits
+# (AGRK, SGRK, ALGRK, SLGRK, NGRK, OGRK, XGRK, AGHIK, ALGHSIK) are
+# operation exceptions there, and so they are here.
+[[facility]]
+id = "distinct-operands"
+name = "Distinct-operands facility"
+source = "SA22-7832-12, p. 1-9 (the facility); each instruction on its page of chapter 7 (the pages are in the instruction catalogue)"
+state = "optional"
+limits = "its thirteen instructions for registers of 32 bits, as on Hercules; the nine for registers of 64 bits are operation exceptions"
+
+# z/Architecture's load/store-on-condition facility 1 (STFLE bit 45,
+# which it shares with other facilities): a load and a store that are
+# performed only when a mask selects the condition code. It names no
+# facility that it requires (SA22-7832-12, p. 1-18). Hercules has in
+# S/370 mode the three for registers of 32 bits (measured); LOCGR, LOCG
+# and STOCG, and the instructions of facility 2, are operation
+# exceptions there, and so they are here.
+[[facility]]
+id = "load-store-on-condition-1"
+name = "Load/store-on-condition facility 1"
+source = "SA22-7832-12, p. 1-18 (the facility), pp. 7-283 and 7-284 (LOAD ON CONDITION), pp. 7-392 and 7-393 (STORE ON CONDITION)"
+state = "optional"
+limits = "its three instructions for registers of 32 bits, as on Hercules; the three for registers of 64 bits are operation exceptions"
+
+# z/Architecture's interlocked-access facility 1 (STFLE bit 45, which
+# it shares with other facilities): a load, an update and a store as one
+# interlocked update in a single instruction, and a load from two
+# locations that tells whether it was an interlocked fetch. With it the
+# sums in storage of the general-instructions extension (ASI, ALSI, AGSI,
+# ALGSI) are interlocked updates when their operand is on its boundary.
+# It names no facility that it requires (SA22-7832-12, p. 1-17).
+# Hercules has in S/370 mode the six for registers of 32 bits (measured);
+# LAAG, LAALG, LANG, LAXG, LAOG and LPDG are operation exceptions there,
+# and so they are here.
+[[facility]]
+id = "interlocked-access-1"
+name = "Interlocked-access facility 1"
+source = "SA22-7832-12, p. 1-17 (the facility), pp. 7-267 to 7-269 (the five that load and update), pp. 7-284 and 7-285 (LOAD PAIR DISJOINT), pp. 5-123 and 5-124 (interlocked references)"
+state = "optional"
+limits = "its six instructions for registers of 32 bits, as on Hercules; the six for registers of 64 bits are operation exceptions"
+
+# z/Architecture's compare-and-swap-and-store facility (STFLE bit 32):
+# COMPARE AND SWAP AND STORE compares and swaps a word as COMPARE AND
+# SWAP does and, when the swap is made, stores a value at a second
+# location, in one unit of operation. It names no facility that it
+# requires (SA22-7832-12, p. 1-8). Its function code 1 compares a
+# doubleword with "bits 0-63 of general register R3", a register that
+# an S/370 has not; Hercules executes it in S/370 mode with a left half
+# of the register that no S/370 instruction shows (measured). Here the
+# function code 1 is a specification exception, as an unassigned one.
+# Function code 2 is facility 2's, which Hercules has not in S/370 mode
+# either.
+[[facility]]
+id = "compare-and-swap-and-store"
+name = "Compare-and-swap-and-store facility"
+source = "SA22-7832-12, p. 1-8 (the facility), pp. 7-145 to 7-148 (COMPARE AND SWAP AND STORE)"
+state = "optional"
+limits = "the function code 0, with operands of 32 bits, only; the function code 1 is a specification exception"
+
+# ESA/390's binary floating point: the floating-point-control register
+# (the IEEE masks and flags, the data-exception code and the rounding
+# mode) with EFPC, SFPC, LFPC, STFPC and SRNM, and the instructions on
+# numbers of IEEE's binary formats, short, long and extended. All of
+# them need the AFP-register-control bit, bit 13 of control register 0
+# (the data-exception code 2 without it), so the facility requires the
+# basic floating-point extensions. The register has the form of
+# SA22-7201-08: the bits that the floating-point extension added later
+# are not assigned.
+[[facility]]
+id = "binary-floating-point"
+name = "Binary-floating-point facility"
+source = "SA22-7201-08, chapter 19 (87 instructions)"
+state = "optional"
+requires = ["basic-floating-point-extensions"]
+
+# z/Architecture's IEEE-exception-simulation facility: LOAD FPC AND
+# SIGNAL and SET FPC AND SIGNAL, with which a program that simulates an
+# IEEE operation hands the caller its masks, flags and rounding mode
+# back and has the exceptions that the caller's masks enable. The two
+# work on the floating-point-control register, which the binary floating
+# point brings. STFLE's bit 41 names the facility together with three
+# others; it is one of its own here, as the manual's chapter 1 has it.
+[[facility]]
+id = "ieee-exception-simulation"
+name = "IEEE-exception-simulation facility"
+source = "SA22-7832-12, pp. 9-32 and 9-48 (LFAS, SFASR)"
+state = "optional"
+requires = ["binary-floating-point"]
+
+# z/Architecture's floating-point extension, as far as it is the binary
+# floating point's: SET BFP ROUNDING MODE with a mode of three bits
+# (SRNMB), the conversions between an unsigned integer of 32 bits and the
+# three formats (CELFBR, CDLFBR, CXLFBR; CLFEBR, CLFDBR, CLFXBR), the
+# rounding to prepare for a shorter precision as the rounding mode 7 and
+# the modifier 3, a rounding modifier for CONVERT FROM FIXED and LOAD
+# ROUNDED, the IEEE-inexact-exception control of the instructions with a
+# modifier field, and in the floating-point-control register the quantum
+# mask and flag. The manual words each changed instruction by whether the
+# facility is installed, and so the instructions of the binary floating
+# point ask at execution. IBM has the facility on models with the decimal
+# floating point only; here it stands on the binary floating point, as
+# Hercules has it in its S/370 mode.
+[[facility]]
+id = "floating-point-extension"
+name = "Floating-point extension facility"
+source = "SA22-7832-12, pp. 1-14 and 1-15 (what it adds), 9-9 to 9-17 (the register, the rounding), 9-23 (the IEEE-inexact-exception control), 9-47 (SRNM, SRNMB), 9-52 and 9-53 (what it changes in ESA/390's instructions), 19-8 and 19-9 (Figure 19-8), 19-19 to 19-26 (the conversions), 19-28, 19-32 and 19-35 (the modifiers)"
+state = "optional"
+requires = ["binary-floating-point"]
+limits = "the conversions from and to integers of 64 bits are operation exceptions, as on Hercules, and there is no decimal floating point"
+
+# The message-security assist, cut by IBM's facilities: the base, with
+# the five queries of KM, KMC, KMAC, KIMD and KLMD and SHA-1 (the code 1
+# of KIMD and KLMD), and the DEA facility, with DEA, TDEA-128 and
+# TDEA-192 (the codes 1 to 3 of KM, KMC and KMAC), which ESA/390 names
+# apart: "Also included are five query functions and two functions for
+# generating a message digest based on the secure-hash algorithm
+# (SHA-1)", the DEA facility being among "the additional installed MSA
+# facilities" that the queries show (SA22-7201-08, chapter 1). Without
+# `msa-dea` its codes are specification exceptions, as an uninstalled
+# function code is. How much one execution processes, and the order of
+# the accesses, are as on the oracle (model choices).
+[[facility]]
+id = "message-security-assist"
+name = "Message-security assist"
+source = "SA22-7201-08, pp. 7-26 to 7-35 (KM, KMC) and 7-55 to 7-66 (KIMD, KLMD, KMAC)"
+state = "optional"
+
+[[facility]]
+id = "msa-dea"
+name = "MSA data-encryption-algorithm (DEA) facility"
+source = "SA22-7201-08, pp. 7-29 to 7-35 and 7-63 to 7-66 (the codes 1 to 3 of KM, KMC and KMAC)"
+state = "optional"
+requires = ["message-security-assist"]
+
+# The assist's extension 1, as z/Architecture defines it:
+# SA22-7832-12's MSA SHA-256, AES-128 and PRNG facilities together,
+# which only the queries tell apart: SHA-256 of KIMD and KLMD (the code
+# 2), AES-128 of KM and KMC (18), and KMC's pseudo-random-number
+# generator (67). The manual marks the first two "also defined in the
+# ESA/390 architectural mode", not the generator, which Ferrite has
+# with them all the same (N21).
+[[facility]]
+id = "msa-extension-1"
+name = "Message-security-assist extension 1"
+source = "SA22-7832-12, chapter 1 (the extension) and chapter 7 (the codes 18 and 67 of KM and KMC, 2 of KIMD and KLMD)"
+state = "optional"
+requires = ["message-security-assist"]
+
+# The assist's extension 2, as z/Architecture defines it: SA22-7832-12's
+# MSA AES-192, AES-256 and SHA-512 facilities together, which only the
+# queries tell apart: AES-192 and AES-256 of KM and KMC (the codes 19 and
+# 20), SHA-512 of KIMD and KLMD (3), all marked "also defined in the
+# ESA/390 architectural mode".
+[[facility]]
+id = "msa-extension-2"
+name = "Message-security-assist extension 2"
+source = "SA22-7832-12, chapter 1 (the extension) and chapter 7 (the codes 19 and 20 of KM and KMC, 3 of KIMD and KLMD)"
+state = "optional"
+requires = ["message-security-assist"]
+
+# The assist's extension 3, as z/Architecture defines it (SA22-7832-12),
+# which marks none of its functions "also defined in the ESA/390
+# architectural mode": offered on an S/370 as the oracle offers it
+# (N21). The configuration's wrapping keys are made at the power-on
+# reset and at each clear reset (`crate::mp`).
+
+[[facility]]
+id = "msa-extension-3"
+name = "Message-security-assist extension 3"
+source = "SA22-7832-12, chapter 1 (the extension), pp. 7-431 to 7-436 (the wrapping keys), chapter 7 (the codes 9 to 11 of KM, KMC and KMAC, 26 to 28 of KM and KMC) and pp. 10-75 to 10-79 (PCKMO, X'B928')"
+state = "optional"
+requires = ["message-security-assist"]
+
+# The assist's extension 4, as z/Architecture defines it (SA22-7832-12),
+# which marks none of its functions "also defined in the ESA/390
+# architectural mode": offered on an S/370 as the oracle offers it
+# (N21). It requires extension 3, whose wrapping keys its functions with
+# an encrypted key use.
+[[facility]]
+id = "msa-extension-4"
+name = "Message-security-assist extension 4"
+source = "SA22-7832-12, chapter 1 (the extension) and chapter 7 (KMF, KMO, PCC and KMCTR, X'B92A' to X'B92D'; the codes 50, 52, 58 and 60 of KM, 65 of KIMD, 18 to 20 and 26 to 28 of KMAC)"
+state = "optional"
+requires = ["msa-extension-3"]
+
+# IBM's facility with instructions of the option that is not
+# built: the option's name warns of it (FE0109W).
+
+# The assist's extensions 5 and 7, as z/Architecture defines them
+# (SA22-7832-12), which marks none of PRNO "also defined in the ESA/390
+# architectural mode": offered on an S/370 as the oracle offers them
+# (N21). Extension 5 requires extension 2's SHA-512; the manual names no
+# facility bit for extension 7, which requires 5.
+[[facility]]
+id = "msa-extension-5"
+name = "Message-security-assist extension 5"
+source = "SA22-7832-12, chapter 1 (the extension) and pp. 7-352 to 7-365 (PRNO, X'B93C', the query and SHA-512-DRNG, the codes 0 and 3)"
+state = "optional"
+requires = ["msa-extension-2"]
+
+[[facility]]
+id = "msa-extension-7"
+name = "Message-security-assist extension 7"
+source = "SA22-7832-12, chapter 1 (the extension) and pp. 7-362, 7-363 (PRNO's TRNG-Query-Raw-to-Conditioned-Ratio and TRNG, the codes 112 and 114)"
+state = "optional"
+requires = ["msa-extension-5"]
+
+[[facility]]
+id = "compression"
+name = "Compression facility"
+source = "SA22-7208-01, 1.2 and 1.2.1 (COMPRESSION CALL, X'B263')"
+state = "optional"
+
+# One name for all of Hercules' S/370 instruction extension
+# (HERC_370_EXTENSION), as Hercules has one switch. It installs its
+# members that are built; the power-on reset names the others (FE0109W).
+# INSERT PROGRAM MASK and DIVIDE (extended) are no part of it: Hercules
+# has them without the option. EXECUTE RELATIVE LONG is part of it:
+# Hercules has it with the option, beside the 333 found by the first
+# probing; the later census of operation codes found it.
+[[facility]]
+id = "hercules-370-extension"
+name = "S/370 instruction extension (Hercules' HERC_370_EXTENSION)"
+source = "Hercules' readme/README.S37X.md (the option); SDL Hercules 4.9.1, probed with it (the 333 instructions)"
+state = "optional"
+members = ["immediate-and-relative", "n3-instructions", "long-displacement", "hercules-bsm-bassm", "hercules-cfc-upt", "hercules-cuse", "hercules-halfword-immediates", "extended-immediate", "general-instructions-extension", "execute-extensions", "distinct-operands", "load-store-on-condition-1", "interlocked-access-1", "compare-and-swap-and-store", "compare-and-move-extended", "string-instruction", "checksum", "extended-translation-1", "extended-translation-2", "etf2-enhancement", "extended-translation-3", "parsing-enhancement", "square-root", "basic-floating-point-extensions", "fps-sign-handling", "hfp-multiply-add-subtract", "hfp-unnormalized-extensions", "hfp-extensions", "binary-floating-point", "ieee-exception-simulation", "floating-point-extension", "message-security-assist", "msa-dea", "msa-extension-1", "msa-extension-2", "msa-extension-3", "msa-extension-4", "msa-extension-5", "msa-extension-7", "compression"]
+limits = "IUCV and MVCRL are not there, and only a part of some of the facilities it includes"

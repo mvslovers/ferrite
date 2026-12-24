@@ -1,0 +1,30 @@
+FE0301I start CPU 0, start CPU 1
+FE0236I CPU 1 stopped by compare 1: instruction 00C998 logical, PSW 040C0000 0000C998
+FE0236I CPU 0 stopped by compare 1: instruction 00C998 logical, PSW 040C0000 0000C998
+FE0502I 009: REQUEST pressed, the line goes to the next read
+==> status
+FE0304I CPU 0 Stopped, PSW 040C0000 0000C998, rate process, test; CPU 1 Stopped, PSW 040C0000 0000C9
+98, rate process, test; 234917886 steps
+==> compare
+FE0317I compare 1: instruction 00C998 logical, stop; 2 matches
+==> compare off
+FE0317I every compare ended
+==> start
+FE0301I start CPU 0, start CPU 1
+D T
+ IEE136I LOCAL: TIME=16.08.37 DATE=2026.356  UTC: TIME=21.08.37 DATE=2026.356
+==> dump hang
+FE0308I dump to hang: 16777216 bytes of storage, hang.keys, hang.txt
+FE0502I 009: REQUEST pressed, the line goes to the next read
+D T
+ IEE136I LOCAL: TIME=16.08.43 DATE=2026.356  UTC: TIME=21.08.43 DATE=2026.356
+==> mount 100 backup.aws
+FE0402I /home/ferrite/.local/share/ferrite/cpcs/MVSCE/backup.aws mounted on 100
+==> unmount 100
+FE0402I tape on 100 unloaded
+==> mount 100 backup.aws ro
+FE0402I /home/ferrite/.local/share/ferrite/cpcs/MVSCE/backup.aws mounted on 100
+==> unmount 100
+FE0402I tape on 100 unloaded
+ Ferrite  MVSCE  |  CPU0 operating, CPU1 operating  |  0.0 million/s
+==>

@@ -1,0 +1,3 @@
+$ ferritectl list
+CPC    STATE     EXCEPTIONS  MESSAGES  SE
+MVSCE  no-power  -           0         127.0.0.1:9950

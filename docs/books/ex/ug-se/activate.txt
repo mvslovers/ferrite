@@ -1,0 +1,2 @@
+$ ferritectl activate MVSCE
+job 1 succeeded: activate /api/v1/cpcs/MVSCE (request id c87977733f132a0fcf553a56d28746a5)

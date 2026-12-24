@@ -1,0 +1,148 @@
+# The host side of the template's devices that carry no medium, after
+# MVS/CE 4.1.2's conf/local.cnf: the consoles, the readers, printers and
+# punches, TSO's displays and NJE38's line. A DASD device has no entry
+# here: it is not attached until a system puts its volume on it
+# (`ferrite cpc new --from`), and the tapes have none either. The master
+# console, a 3270 on the TN3270 server, LU CONSOLE.
+[device."010"]
+backend = "tn3270"
+lu = "CONSOLE"
+# The alternate console, the 3215 at 009: lines of `ferrite run` that
+# begin with / go to it, what it prints goes to standard output.
+[device."009"]
+backend = "integrated"
+# The readers of JES2 take decks from sockets, as the release's
+# sockdev readers: READER1 (00C) text on port 3505, READER2 (01A)
+# EBCDIC on 3506.
+[device."00C"]
+backend = "socket-reader"
+port = 3505
+[device."01A"]
+backend = "socket-reader"
+port = 3506
+format = "binary"
+[device."00D"]
+backend = "punch-file"
+path = "punchcards/pch00d.bin"
+format = "binary"
+[device."01D"]
+backend = "punch-file"
+path = "punchcards/pch01d.txt"
+[device."00E"]
+backend = "print-file"
+path = "printers/prt00e.txt"
+[device."00F"]
+backend = "print-file"
+path = "printers/prt00f.txt"
+# The hardcopy of the master console.
+[device."015"]
+backend = "print-file"
+path = "printers/mvslog.txt"
+[device."400"]
+backend = "tn3270"
+group = "TSO"
+[device."401"]
+backend = "tn3270"
+group = "TSO"
+[device."402"]
+backend = "tn3270"
+group = "TSO"
+[device."403"]
+backend = "tn3270"
+group = "TSO"
+[device."404"]
+backend = "tn3270"
+group = "TSO"
+[device."405"]
+backend = "tn3270"
+group = "TSO"
+[device."406"]
+backend = "tn3270"
+group = "TSO"
+[device."407"]
+backend = "tn3270"
+group = "TSO"
+[device."408"]
+backend = "tn3270"
+group = "TSO"
+[device."409"]
+backend = "tn3270"
+group = "TSO"
+[device."40A"]
+backend = "tn3270"
+group = "TSO"
+[device."40B"]
+backend = "tn3270"
+group = "TSO"
+[device."40C"]
+backend = "tn3270"
+group = "TSO"
+[device."40D"]
+backend = "tn3270"
+group = "TSO"
+[device."40E"]
+backend = "tn3270"
+group = "TSO"
+[device."40F"]
+backend = "tn3270"
+group = "TSO"
+[device."410"]
+backend = "tn3270"
+group = "TSO"
+[device."411"]
+backend = "tn3270"
+group = "TSO"
+[device."412"]
+backend = "tn3270"
+group = "TSO"
+[device."413"]
+backend = "tn3270"
+group = "TSO"
+[device."414"]
+backend = "tn3270"
+group = "TSO"
+[device."415"]
+backend = "tn3270"
+group = "TSO"
+[device."416"]
+backend = "tn3270"
+group = "TSO"
+[device."417"]
+backend = "tn3270"
+group = "TSO"
+[device."418"]
+backend = "tn3270"
+group = "TSO"
+[device."419"]
+backend = "tn3270"
+group = "TSO"
+[device."41A"]
+backend = "tn3270"
+group = "TSO"
+[device."41B"]
+backend = "tn3270"
+group = "TSO"
+[device."41C"]
+backend = "tn3270"
+group = "TSO"
+[device."41D"]
+backend = "tn3270"
+group = "TSO"
+[device."41E"]
+backend = "tn3270"
+group = "TSO"
+[device."41F"]
+backend = "tn3270"
+group = "TSO"
+# NJE38's line 602 over TCP, as the release's conf/local/nje38.cnf,
+# whose settings the release marks for the user to change: rnode, rhost
+# and rport are the partner's. The line listens on 127.0.0.1:1175 (this
+# host only; `bind` for a partner on another host) and connects to the
+# partner when NJE38 begins the link.
+[device."602"]
+backend = "tcpnje"
+lnode = "SYSA"
+rnode = "SYSB"
+lport = 1175
+rhost = "10.10.10.10"
+rport = 1175

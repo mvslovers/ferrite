@@ -1,0 +1,660 @@
+//! Shared DASD between two CPCs (D135): CPC A serves its drive
+//! with `[device-server]`, CPC B reaches it with the backend `ckd-remote`
+//! (a 3370 with `fba-remote`, D213),
+//! both in this process.
+
+#[path = "common/scratch.rs"]
+mod scratch;
+
+use scratch::Scratch;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use ferrite::{load, power_on_reset};
+use ferrite_ccw::{Device, Start, resume, start, unit};
+use ferrite_media::ckd::{CkdImage, Compression, Format, Header, Record, Track};
+use ferrite_mem::MainStorage;
+use ferrite_se::config::{CpcDirectory, LoadProfile};
+
+/// A card of the IOCP, the continuation in column 72.
+fn card(text: &str, more: bool) -> String {
+    if more {
+        format!("         {text:<62}X\n")
+    } else {
+        format!("         {text}\n")
+    }
+}
+
+/// A CPC directory at `d`: `cpc.toml` with `extra`, an IOCP of a reader
+/// and the 3880s 040 and 050, with `unit` at 140 and a 3350 at 150, and
+/// `emio.toml`.
+fn cpc(d: &Path, name: &str, extra: &str, unit: &str, emio: &str) {
+    std::fs::create_dir_all(d.join("iocds")).unwrap();
+    std::fs::create_dir_all(d.join("profiles/load")).unwrap();
+    std::fs::write(
+        d.join("cpc.toml"),
+        format!("name = \"{name}\"\nmodel = \"3033\"\nstorage = 1\n\n[tn3270]\nport = 0\n{extra}"),
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("profiles/load/default.toml"),
+        "ldipl = \"prog.txt\"\n",
+    )
+    .unwrap();
+    let iocp = card("ID    MSG1='SHARED'", false)
+        + &card("CHPID PATH=((00,0,0)),TYPE=BY", false)
+        + &card("CHPID PATH=((01,1,0)),TYPE=BL", false)
+        + &card("CNTLUNIT CUNUMBR=000,PATH=00,SHARED=N,UNIT=2821,", true)
+        + "               UNITADD=((0C,1))\n"
+        + &card("IODEVICE ADDRESS=00C,UNIT=2540R,CUNUMBR=000", false)
+        + &card("CNTLUNIT CUNUMBR=040,PATH=01,SHARED=N,UNIT=3880,", true)
+        + "               UNITADD=((40,8))\n"
+        + &card(
+            &format!("IODEVICE ADDRESS=(140,1),UNIT={unit},CUNUMBR=040"),
+            false,
+        )
+        + &card("CNTLUNIT CUNUMBR=050,PATH=01,SHARED=N,UNIT=3880,", true)
+        + "               UNITADD=((50,8))\n"
+        + &card("IODEVICE ADDRESS=(150,1),UNIT=3350,CUNUMBR=050", false);
+    std::fs::write(d.join("iocds/A0.iocp"), iocp).unwrap();
+    std::fs::write(d.join("emio.toml"), emio).unwrap();
+}
+
+/// A 3350 volume of three cylinders.
+fn volume(path: &Path) {
+    let header = Header {
+        heads: 30,
+        track_size: 19456,
+        device_type: 0x50,
+        serial: *b"000000000001",
+    };
+    let file = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .unwrap();
+    drop(
+        CkdImage::create_compressed(file, header, 3, Format::Compressed, Compression::None)
+            .unwrap(),
+    );
+}
+
+fn ccw(command: u8, address: u32, flags: u8, count: u16) -> [u8; 8] {
+    let [_, a1, a2, a3] = address.to_be_bytes();
+    let [c0, c1] = count.to_be_bytes();
+    [command, a1, a2, a3, flags, 0, c0, c1]
+}
+
+/// Runs the CCWs at X'100' on `device` to the program's end, as a channel
+/// does; the outcome and the storage.
+fn program(
+    device: &mut dyn Device,
+    ccws: &[[u8; 8]],
+    data: &[(u64, &[u8])],
+) -> (Start, MainStorage) {
+    let mem = MainStorage::new(64 * 1024);
+    mem.write(0x100, &ccws.concat()).unwrap();
+    for (a, b) in data {
+        mem.write(*a, b).unwrap();
+    }
+    let mut s = start(&mem, 0x100, device);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        assert!(Instant::now() < deadline, "the program does not end");
+        match s {
+            Start::Waiting(w) if !device.waiting() => s = resume(&mem, w, device),
+            Start::Owed(mut c) => match device.committed() {
+                Some(failed) => {
+                    c.unit |= failed.unwrap_or(0);
+                    return (Start::Completed(c), mem);
+                }
+                None => std::thread::sleep(Duration::from_millis(1)),
+            },
+            Start::Waiting(_) => std::thread::sleep(Duration::from_millis(1)),
+            other => return (other, mem),
+        }
+    }
+}
+
+const END: u8 = unit::CHANNEL_END | unit::DEVICE_END;
+
+fn ended(s: Start) -> u8 {
+    match s {
+        Start::Completed(c) => c.unit,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn busy(s: &Start) -> bool {
+    matches!(
+        s,
+        Start::Rejected {
+            unit: unit::BUSY,
+            ..
+        }
+    )
+}
+
+/// A port free on this host.
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// CPC A serves its drive 140, whose 3880 has a channel-switch feature,
+/// and not 150, whose 3880 has none (FE0111I); CPC B reaches 140 through
+/// the server: Sense ID through the server; B's reservation makes the
+/// drive busy to A, whose device end follows B's release; A's makes it
+/// busy to B, and B's device end follows. B's system reset (by its load,
+/// or `reset normal|clear`) releases B's reservation. A device not served, and a device of another type than
+/// the IOCP's, are refused at B's power-on reset.
+#[test]
+fn shared_dasd_between_two_cpcs() {
+    let base = Scratch::new("shared");
+    let (a, b) = (base.join("a"), base.join("b"));
+    let port = free_port();
+    cpc(
+        &a,
+        "TA",
+        &format!(
+            "\n[device-server]\nport = {port}\n\n[control-unit.\"040\"]\nfeatures = [\"two-channel-switch-pair\"]\n"
+        ),
+        "3350",
+        "[device.\"140\"]\nbackend = \"ckd\"\npath = \"v140.cckd\"\n\n\
+         [device.\"150\"]\nbackend = \"ckd\"\npath = \"v150.cckd\"\n",
+    );
+    volume(&a.join("v140.cckd"));
+    volume(&a.join("v150.cckd"));
+    let on_a = power_on_reset(
+        &CpcDirectory::open(&a).unwrap(),
+        "default",
+        std::sync::mpsc::channel().0,
+    )
+    .unwrap();
+    let served: Vec<String> = on_a.notes.iter().map(ToString::to_string).collect();
+    assert!(
+        served
+            .iter()
+            .any(|n| n.starts_with("FE0111I")
+                && n.ends_with(&format!("127.0.0.1:{port}: drives 140"))),
+        "{served:?}"
+    );
+    let remote = |device: &str| {
+        format!(
+            "[device.\"140\"]\nbackend = \"ckd-remote\"\nserver = \"127.0.0.1:{port}\"\ndevice = \"{device}\"\n"
+        )
+    };
+    cpc(&b, "TB", "", "3350", &remote("140"));
+    let on_b = power_on_reset(
+        &CpcDirectory::open(&b).unwrap(),
+        "default",
+        std::sync::mpsc::channel().0,
+    )
+    .unwrap();
+    let on_a_io = on_a.machine.io();
+    let on_b_io = on_b.machine.io();
+    // Sense ID through the server: the 3350 on the 3880.
+    let id = on_b_io
+        .with_device(0x140, |d| {
+            let (s, mem) = program(d, &[ccw(0xE4, 0x2000, 0, 7)], &[]);
+            assert_eq!(ended(s), END);
+            let mut id = [0u8; 7];
+            mem.read(0x2000, &mut id).unwrap();
+            id
+        })
+        .unwrap();
+    assert_eq!(id, [0xFF, 0x38, 0x80, 0x01, 0x33, 0x50, 0x00]);
+    let seek: [u8; 6] = [0, 0, 0, 0, 0, 1];
+    let reserve = [ccw(0xB4, 0x2000, 0, 24)];
+    let release = [ccw(0x94, 0x2000, 0, 24)];
+    let seek_ccw = [ccw(0x07, 0x1000, 0, 6)];
+    // B reserves: busy to A until B releases; A's device end then.
+    on_b_io
+        .with_device(0x140, |d| {
+            assert_eq!(ended(program(d, &reserve, &[]).0), END)
+        })
+        .unwrap();
+    on_a_io
+        .with_device(0x140, |d| {
+            assert!(busy(&program(d, &seek_ccw, &[(0x1000, &seek)]).0));
+            assert_eq!(d.status(), None);
+        })
+        .unwrap();
+    on_b_io
+        .with_device(0x140, |d| {
+            assert_eq!(ended(program(d, &release, &[]).0), END)
+        })
+        .unwrap();
+    on_a_io
+        .with_device(0x140, |d| assert_eq!(d.status(), Some(unit::DEVICE_END)))
+        .unwrap();
+    // A reserves: busy to B, TEST I/O's question too; B's device end
+    // follows A's release.
+    on_a_io
+        .with_device(0x140, |d| {
+            assert_eq!(ended(program(d, &reserve, &[]).0), END)
+        })
+        .unwrap();
+    on_b_io
+        .with_device(0x140, |d| {
+            assert!(busy(&program(d, &seek_ccw, &[(0x1000, &seek)]).0));
+            assert_eq!(d.busy_elsewhere(), unit::BUSY);
+        })
+        .unwrap();
+    on_a_io
+        .with_device(0x140, |d| {
+            assert_eq!(ended(program(d, &release, &[]).0), END)
+        })
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while on_b_io.with_device(0x140, |d| d.status()).unwrap() != Some(unit::DEVICE_END) {
+        assert!(Instant::now() < deadline, "B's device end");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // B's system reset, as by its load or `reset normal|clear`, releases
+    // B's reservation.
+    on_b_io
+        .with_device(0x140, |d| {
+            assert_eq!(ended(program(d, &reserve, &[]).0), END)
+        })
+        .unwrap();
+    on_a_io
+        .with_device(0x140, |d| {
+            assert!(busy(&program(d, &seek_ccw, &[(0x1000, &seek)]).0))
+        })
+        .unwrap();
+    on_b_io.reset();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while on_a_io
+        .with_device(0x140, |d| {
+            busy(&program(d, &seek_ccw, &[(0x1000, &seek)]).0)
+        })
+        .unwrap()
+    {
+        assert!(Instant::now() < deadline, "the release of B's reset");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // Refused: a device not served; a device of another type.
+    let c = base.join("c");
+    cpc(&c, "TC", "", "3350", &remote("150"));
+    let e = power_on_reset(
+        &CpcDirectory::open(&c).unwrap(),
+        "default",
+        std::sync::mpsc::channel().0,
+    )
+    .err()
+    .unwrap();
+    assert!(e.contains("device 150 is not served"), "{e}");
+    let d3 = base.join("d");
+    cpc(&d3, "TD", "", "3330", &remote("140"));
+    let e = power_on_reset(
+        &CpcDirectory::open(&d3).unwrap(),
+        "default",
+        std::sync::mpsc::channel().0,
+    )
+    .err()
+    .unwrap();
+    assert!(e.contains("is no 3330"), "{e}");
+    drop((on_a, on_b));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// CPC B loads from A's drive 140 through the server (N50):
+/// the load's Read IPL is answered at once, the Read Data it chains to and
+/// the program's ending come through the channel's path of a device that
+/// waits. The PSW comes from location 0 with the I/O address in its bytes
+/// 2-3 (BC mode), also stored at 2-3, and R2 is in storage. Before N50
+/// the load failed as from a device that waits (FE0300E "Waits").
+#[test]
+fn a_load_from_a_served_drive() {
+    let base = Scratch::new("shared-load");
+    let (a, b) = (base.join("a"), base.join("b"));
+    let port = free_port();
+    cpc(
+        &a,
+        "LA",
+        &format!(
+            "\n[device-server]\nport = {port}\n\n[control-unit.\"040\"]\nfeatures = [\"two-channel-switch-pair\"]\n"
+        ),
+        "3350",
+        "[device.\"140\"]\nbackend = \"ckd\"\npath = \"v140.cckd\"\n\n\
+         [device.\"150\"]\nbackend = \"ckd\"\npath = \"v150.cckd\"\n",
+    );
+    volume(&a.join("v140.cckd"));
+    volume(&a.join("v150.cckd"));
+    // Track 0 of 140: R1, the IPL record (a BC-mode PSW of a disabled
+    // wait, and a Read Data of R2 into X'400'), and R2.
+    let text: Vec<u8> = (0..80u8).collect();
+    {
+        let file = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .open(a.join("v140.cckd"))
+            .unwrap();
+        let mut image = CkdImage::open(file).unwrap();
+        let size = image.header().track_size as usize;
+        let mut ipl1 = vec![0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x12, 0x34];
+        ipl1.extend(ccw(0x06, 0x400, 0x20, 80));
+        ipl1.extend([0; 8]);
+        let record = |record, data| Record {
+            overflow: false,
+            cylinder: 0,
+            head: 0,
+            record,
+            key: Vec::new(),
+            data,
+        };
+        let mut track = Track::empty(0, 0);
+        track.records.push(record(1, ipl1));
+        track.records.push(record(2, text.clone()));
+        image
+            .write_track(0, 0, &track.to_bytes(size).unwrap())
+            .unwrap();
+        image.flush().unwrap();
+    }
+    let on_a = power_on_reset(
+        &CpcDirectory::open(&a).unwrap(),
+        "default",
+        std::sync::mpsc::channel().0,
+    )
+    .unwrap();
+    cpc(
+        &b,
+        "LB",
+        "",
+        "3350",
+        &format!("[device.\"140\"]\nbackend = \"ckd-remote\"\nserver = \"127.0.0.1:{port}\"\n"),
+    );
+    let dir_b = CpcDirectory::open(&b).unwrap();
+    let mut on_b = power_on_reset(&dir_b, "default", std::sync::mpsc::channel().0).unwrap();
+    let profile = LoadProfile {
+        description: None,
+        address: Some("140".into()),
+        ldipl: None,
+        clear: false,
+        stop: false,
+        script: None,
+    };
+    load(&mut on_b, &dir_b, &profile).unwrap();
+    let psw = on_b.machine.with_cpu(0, |c, _| c.psw.to_bytes());
+    assert_eq!(psw, [0x00, 0x02, 0x01, 0x40, 0x00, 0x00, 0x12, 0x34]);
+    let mut stored = [0u8; 80];
+    on_b.machine.mem.read(0x400, &mut stored).unwrap();
+    assert_eq!(stored.to_vec(), text);
+    let mut at2 = [0u8; 2];
+    on_b.machine.mem.read(2, &mut at2).unwrap();
+    assert_eq!(at2, [0x01, 0x40]);
+    drop((on_a, on_b));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A 3370 served to another CPC (D213 Q6): CPC A serves its 3370 at 140,
+/// whose 3880 has a channel-switch feature; CPC B reaches it with
+/// `fba-remote` (FE0217I names the image's blocks). B writes a block that
+/// A reads; B's reservation makes the drive busy to A, whose device end
+/// follows B's release. A 3370 with `ckd-remote`, and another FBA drive
+/// with `fba-remote`, are refused at B's power-on reset.
+#[test]
+fn a_3370_shared_between_two_cpcs() {
+    let base = Scratch::new("shared-3370");
+    let (a, b) = (base.join("a"), base.join("b"));
+    let port = free_port();
+    cpc(
+        &a,
+        "TA",
+        &format!(
+            "\n[device-server]\nport = {port}\n\n[control-unit.\"040\"]\nfeatures = [\"two-channel-switch-pair\"]\n"
+        ),
+        "3370",
+        "[device.\"140\"]\nbackend = \"fba\"\npath = \"f140.fba\"\n\n\
+         [device.\"150\"]\nbackend = \"ckd\"\npath = \"v150.cckd\"\n",
+    );
+    std::fs::write(a.join("f140.fba"), vec![0u8; 1000 * 512]).unwrap();
+    volume(&a.join("v150.cckd"));
+    let on_a = power_on_reset(
+        &CpcDirectory::open(&a).unwrap(),
+        "default",
+        std::sync::mpsc::channel().0,
+    )
+    .unwrap();
+    let served: Vec<String> = on_a.notes.iter().map(ToString::to_string).collect();
+    assert!(
+        served
+            .iter()
+            .any(|n| n.starts_with("FE0111I")
+                && n.ends_with(&format!("127.0.0.1:{port}: drives 140"))),
+        "{served:?}"
+    );
+    let remote = |backend: &str| {
+        format!("[device.\"140\"]\nbackend = \"{backend}\"\nserver = \"127.0.0.1:{port}\"\n")
+    };
+    cpc(&b, "TB", "", "3370", &remote("fba-remote"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let on_b = power_on_reset(&CpcDirectory::open(&b).unwrap(), "default", tx).unwrap();
+    let told: Vec<String> = rx
+        .try_iter()
+        .filter_map(|i| match i {
+            ferrite_cpc::Input::Connection { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        told.iter().any(|t| t.ends_with(&format!(
+            "device 140 of the device server 127.0.0.1:{port}, its image of 1000 blocks"
+        ))),
+        "{told:?}"
+    );
+    let on_a_io = on_a.machine.io();
+    let on_b_io = on_b.machine.io();
+    // B's control unit of the drive is shared: TEST I/O and HALT I/O ask
+    // the server whether another interface holds the drive, and a load
+    // waits for the server's answers (D135).
+    assert!(
+        on_b_io
+            .control_units()
+            .iter()
+            .any(|c| c.number() == Some(0x040) && c.shared())
+    );
+    // Sense ID through the server: the 3370 on the 3880.
+    let id = on_b_io
+        .with_device(0x140, |d| {
+            let (s, mem) = program(d, &[ccw(0xE4, 0x2000, 0, 7)], &[]);
+            assert_eq!(ended(s), END);
+            let mut id = [0u8; 7];
+            mem.read(0x2000, &mut id).unwrap();
+            id
+        })
+        .unwrap();
+    assert_eq!(id, [0xFF, 0x38, 0x80, 0x01, 0x33, 0x70, 0x00]);
+    // B writes block 7, A reads it.
+    let extent = |mask: u8| {
+        let mut p = [0u8; 16];
+        p[0] = mask;
+        p[2..4].copy_from_slice(&512u16.to_be_bytes());
+        p[12..16].copy_from_slice(&999u32.to_be_bytes());
+        p
+    };
+    let block = |command: u8| {
+        [
+            ccw(0x63, 0x1000, 0x40, 16),
+            ccw(0x43, 0x1010, 0x40, 8),
+            ccw(command, 0x2000, 0, 512),
+        ]
+    };
+    let (dx, loc) = (extent(0xC0), [0x01, 0, 0, 1, 0, 0, 0, 7]);
+    on_b_io
+        .with_device(0x140, |d| {
+            let (s, _) = program(
+                d,
+                &block(0x41),
+                &[(0x1000, &dx), (0x1010, &loc), (0x2000, &[0x5A; 512])],
+            );
+            assert_eq!(ended(s), END);
+        })
+        .unwrap();
+    let (dx, loc) = (extent(0x40), [0x06, 0, 0, 1, 0, 0, 0, 7]);
+    on_a_io
+        .with_device(0x140, |d| {
+            let (s, mem) = program(d, &block(0x42), &[(0x1000, &dx), (0x1010, &loc)]);
+            assert_eq!(ended(s), END);
+            let mut b = [0u8; 512];
+            mem.read(0x2000, &mut b).unwrap();
+            assert_eq!(b, [0x5A; 512]);
+        })
+        .unwrap();
+    // B reserves: busy to A until B releases; A's device end then.
+    let reserve = [ccw(0xB4, 0x2000, 0, 24)];
+    let release = [ccw(0x94, 0x2000, 0, 24)];
+    let noop = [ccw(0x03, 0, 0, 1)];
+    on_b_io
+        .with_device(0x140, |d| {
+            assert_eq!(ended(program(d, &reserve, &[]).0), END)
+        })
+        .unwrap();
+    on_a_io
+        .with_device(0x140, |d| {
+            assert!(busy(&program(d, &noop, &[]).0));
+            assert_eq!(d.status(), None);
+        })
+        .unwrap();
+    on_b_io
+        .with_device(0x140, |d| {
+            assert_eq!(ended(program(d, &release, &[]).0), END)
+        })
+        .unwrap();
+    on_a_io
+        .with_device(0x140, |d| assert_eq!(d.status(), Some(unit::DEVICE_END)))
+        .unwrap();
+    // `offload` refuses a drive of another CPC (D197).
+    assert_eq!(ferrite::offload(&on_b, 0x140).number, 230);
+    // Refused: a 3370 with ckd-remote; an 0671 with fba-remote.
+    let c = base.join("c");
+    cpc(&c, "TC", "", "3370", &remote("ckd-remote"));
+    let e = power_on_reset(
+        &CpcDirectory::open(&c).unwrap(),
+        "default",
+        std::sync::mpsc::channel().0,
+    )
+    .err()
+    .unwrap();
+    assert!(
+        e.contains(
+            "device 140: ckd-remote is for a CKD drive; a 3370 of another CPC is fba-remote"
+        ),
+        "{e}"
+    );
+    let d4 = base.join("d");
+    cpc(&d4, "TD", "", "0671", &remote("fba-remote"));
+    let e = power_on_reset(
+        &CpcDirectory::open(&d4).unwrap(),
+        "default",
+        std::sync::mpsc::channel().0,
+    )
+    .err()
+    .unwrap();
+    assert!(
+        e.contains("device 140: fba-remote is for a 3370; the 0671 has one path"),
+        "{e}"
+    );
+    let e5 = base.join("e");
+    cpc(&e5, "TE", "", "3350", &remote("fba-remote"));
+    let e = power_on_reset(
+        &CpcDirectory::open(&e5).unwrap(),
+        "default",
+        std::sync::mpsc::channel().0,
+    )
+    .err()
+    .unwrap();
+    assert!(
+        e.contains("device 140: fba-remote is for a 3370; a 3350 of another CPC is ckd-remote"),
+        "{e}"
+    );
+    drop((on_a, on_b));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A client's unit check holds the server's storage director (D217 Q1):
+/// CPC B's command rejected at 140, through the server, makes CPC A's 141
+/// on the same 3880 busy with status modifier; B's Sense ends the
+/// connection, and A's 141 has its control-unit end. The 3350 and the
+/// 3370.
+#[test]
+fn a_clients_unit_check_holds_the_servers_director() {
+    for (unit, backend, reject) in [("3350", "ckd", 0xFF), ("3370", "fba", 0x5A)] {
+        let base = Scratch::new(&format!("cubusy-{unit}"));
+        let (a, b) = (base.join("a"), base.join("b"));
+        let port = free_port();
+        cpc(
+            &a,
+            "TA",
+            &format!(
+                "\n[device-server]\nport = {port}\n\n[control-unit.\"040\"]\nfeatures = [\"two-channel-switch-pair\"]\n"
+            ),
+            unit,
+            &format!(
+                "[device.\"140\"]\nbackend = \"{backend}\"\npath = \"d140\"\n\n\
+                 [device.\"141\"]\nbackend = \"{backend}\"\npath = \"d141\"\n\n\
+                 [device.\"150\"]\nbackend = \"ckd\"\npath = \"v150.cckd\"\n"
+            ),
+        );
+        // Two drives on the 3880 040.
+        let iocp = std::fs::read_to_string(a.join("iocds/A0.iocp")).unwrap();
+        std::fs::write(a.join("iocds/A0.iocp"), iocp.replace("(140,1)", "(140,2)")).unwrap();
+        for n in ["d140", "d141"] {
+            if backend == "ckd" {
+                volume(&a.join(n));
+            } else {
+                std::fs::write(a.join(n), vec![0u8; 1000 * 512]).unwrap();
+            }
+        }
+        volume(&a.join("v150.cckd"));
+        let on_a = power_on_reset(
+            &CpcDirectory::open(&a).unwrap(),
+            "default",
+            std::sync::mpsc::channel().0,
+        )
+        .unwrap();
+        let remote = if backend == "ckd" {
+            format!(
+                "[device.\"140\"]\nbackend = \"ckd-remote\"\nserver = \"127.0.0.1:{port}\"\ndevice = \"140\"\n"
+            )
+        } else {
+            format!("[device.\"140\"]\nbackend = \"fba-remote\"\nserver = \"127.0.0.1:{port}\"\n")
+        };
+        cpc(&b, "TB", "", unit, &remote);
+        let on_b = power_on_reset(
+            &CpcDirectory::open(&b).unwrap(),
+            "default",
+            std::sync::mpsc::channel().0,
+        )
+        .unwrap();
+        let (on_a_io, on_b_io) = (on_a.machine.io(), on_b.machine.io());
+        // The unit status of the program `ccws` at `address`.
+        let unit_of = |io: &ferrite_arch_s370::Io, address: u16, ccws: &[[u8; 8]]| {
+            io.with_device(address, |d| match program(d, ccws, &[]).0 {
+                Start::Completed(c) => c.unit,
+                Start::Rejected { unit, .. } | Start::Immediate { unit, .. } => unit,
+                other => panic!("{other:?}"),
+            })
+            .unwrap()
+        };
+        let noop = [ccw(0x03, 0, 0, 1)];
+        let s = unit_of(on_b_io, 0x140, &[ccw(reject, 0x2000, 0x20, 16)]);
+        assert_eq!(s & unit::UNIT_CHECK, unit::UNIT_CHECK, "{unit}");
+        let busy = unit::BUSY | unit::STATUS_MODIFIER;
+        assert_eq!(unit_of(on_a_io, 0x141, &noop), busy, "{unit}");
+        assert_eq!(on_a_io.with_device(0x141, |d| d.status()), Some(None));
+        let sense = [ccw(0x04, 0x2000, 0, 24)];
+        assert_eq!(unit_of(on_b_io, 0x140, &sense), END, "{unit}");
+        assert_eq!(
+            on_a_io.with_device(0x141, |d| d.status()),
+            Some(Some(unit::CONTROL_UNIT_END)),
+            "{unit}"
+        );
+        assert_eq!(unit_of(on_a_io, 0x141, &noop), END, "{unit}");
+    }
+}

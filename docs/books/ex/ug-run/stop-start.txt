@@ -1,0 +1,30 @@
+==> status
+FE0304I CPU 0 Operating, PSW 070E0000 00000000, rate process; CPU 1 Operating, PSW 070E0000 00000000
+, rate process; 214771431 steps
+==> mount 00C hello.jcl
+FE0401I 8 cards in the hopper of 00C, End of File
+ $HASP100 HELLO    ON READER1     FIRST JOB
+ RAKF0011I JOB          STARTED USING DEFAULT PROD ACCOUNT
+ $HASP373 HELLO    STARTED - INIT  1 - CLASS A - SYS MVSC
+ IEF403I HELLO - STARTED - TIME=14.09.15
+ IEFACTRT STEP1   /IEBGENER/00:00:00.02/00:00:00.02/00000/HELLO
+ IEF404I HELLO - ENDED - TIME=14.09.15
+ $HASP395 HELLO    ENDED
+ $HASP309    INIT  1 INACTIVE ******** C=A
+ $HASP150 HELLO    ON PRINTER1        44 LINES
+ $HASP160 PRINTER1 INACTIVE - CLASS=A
+ $HASP250 HELLO    IS PURGED
+==> stop
+FE0301I stop
+FE0211I CPU 0 stopped
+FE0211I CPU 1 stopped
+==> status
+FE0304I CPU 0 Stopped, PSW 070E0000 00000000, rate process; CPU 1 Stopped, PSW 070E0000 00000000, ra
+te process; 216777567 steps
+==> start
+FE0301I start CPU 0, start CPU 1
+==> status
+FE0304I CPU 0 Operating, PSW 070E0000 00000000, rate process; CPU 1 Operating, PSW 070E0000 00000000
+, rate process; 217148271 steps
+ Ferrite  MVSCE  |  CPU0 operating, CPU1 operating  |  0.0 million/s
+==>

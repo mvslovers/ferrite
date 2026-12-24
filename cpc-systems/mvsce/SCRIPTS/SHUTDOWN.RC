@@ -1,0 +1,76 @@
+# MVS/CE's shutdown (SCRIPTS/SHUTDOWN.RC of the release, the same in
+# 4.1.0 and 4.1.2) in Ferrite's script syntax. The system starts it
+# itself: S SHUTDOWN (or S SHUTDOWN,TYPE='SHUTFAST') runs a BREXX exec
+# that gives `CP SCRIPT SCRIPTS/SHUTDOWN.RC` by DIAGNOSE X'008', and
+# Ferrite runs the file from the CPC directory. The release's file is in
+# Hercules' syntax; its automated replies (hao) are waits here, in the
+# order the system asks, and its poweroff is Ferrite's stop, reset and
+# quit. The release types its six $P lines in a row. Ferrite's
+# integrated console keeps lines typed ahead in order, each read in
+# turn; on Hercules the later one replaces the earlier, so that there
+# only the last of them, $P RDR2, reaches the system. Here each waits
+# for JES2's answer, which keeps the script at the system's pace on any
+# build.
+
+# Cancel the automatic commands; switch SMF; no more TSO logons.
+/$CA,ALL
+pause 2
+/SWITCH SMF
+pause 2
+/MODIFY TSO,USERMAX=0
+pause 2
+# The release's servers, which its own script does not end: JES2 does not
+# say HASP099 while one of them runs. MVS answers IEE341I for one that is
+# not active. UFSD, whose files HTTPD serves, is the last.
+/P NJE38
+pause 2
+/P FTPD
+pause 2
+/P HTTPD
+pause 3
+/P UFSD
+pause 3
+# JES2's initiators and devices.
+/$PI
+pause 2
+/$P PRT1
+wait HASP000 30
+/$P PRT2
+wait HASP000 30
+/$P PRT3
+wait HASP000 30
+/$P PUNCH1
+wait HASP000 30
+/$P RDR1
+wait HASP000 30
+/$P RDR2
+wait HASP000 30
+pause 3
+# TSO and VTAM. With a user still logged on, TCAS asks IKT010D, and TSO
+# and VTAM wait for the answer: FSTOP ends the sessions.
+# hao ([0-9]{2}) IKT010D  -> /R $1,FSTOP
+reply IKT010D FSTOP
+/STOP TSO
+pause 3
+/HALT net,quick
+# hao HASP099 -> SCRIPTS/pjes2
+wait HASP099 300
+pause 3
+/$PJES2
+# hao HASP085 -> SCRIPTS/zeod
+wait HASP085 300
+pause 2
+/Z EOD
+# hao IEE334I -> SCRIPTS/quiesce
+wait IEE334I 300
+pause 2
+/QUIESCE
+# hao HHC00814I SIGP Stop -> SCRIPTS/poweroff: the CPUs stop in the
+# disabled wait X'CCC'.
+wait "disabled wait" 120
+pause 5
+stop
+pause 5
+reset clear
+pause 5
+quit

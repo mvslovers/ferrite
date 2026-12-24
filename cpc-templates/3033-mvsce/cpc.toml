@@ -1,0 +1,48 @@
+# The template 3033-mvsce, the hardware MVS/CE 4.1.2 runs on in its
+# release (conf/local.cnf): two S/370 CPUs, as the release runs on
+# Hercules (CPU 0 has the channels), 16 MiB, the CPU identification of
+# CPUSERIAL 134001 / CPUMODEL 0148 with Hercules' version code FD.
+# `ferrite cpc new` puts the name it is given here.
+name = "{name}"
+model = "3033"
+storage = 16
+cpus = 2
+cpu_id = "FD13400101480000"
+# X'75', Hercules' TCP/IP instruction, which FTPD uses, as the release's
+# mvsce.rc enables it (HERC_TCPIP_EXTENSION). DIAGNOSE X'008', as the
+# release's DIAG8CMD ENABLE: BREXX's ADDRESS COMMAND 'CP ...', and the
+# shutdown's `CP SCRIPT SCRIPTS/SHUTDOWN.RC`.
+facilities = ["tcpip", "diag8"]
+
+# The TN3270 server: the console (LU CONSOLE) and the TSO displays
+# (group TSO), on this host only.
+[tn3270]
+port = 3270
+bind = "127.0.0.1"
+
+# The TSO displays at 400-41F and the console at 010 are on 3274 D units
+# (structured fields), as MVS/CE's TSO queries the display.
+[control-unit."040"]
+model = "41D"
+
+[control-unit."002"]
+model = "41D"
+
+# NJE38's line 602, as the release's conf/local/nje38.cnf: a leased BSC
+# line, whose far station is the backend `tcpnje` of emio.toml.
+[device."602"]
+terminal_control = "bsc"
+switched = false
+
+# A guest's BIND to INADDR_ANY binds 127.0.0.1: FTPD (port 2121) for
+# this host only.
+[tcpip]
+bind = "127.0.0.1"
+
+# The release's SHCMDOPT ENABLE DIAG8 lets a guest program run any host
+# command as the user of `ferrite run`; MVP, the release's package
+# manager, uses it. The template leaves it off (Ferrite's default), and
+# a system cannot turn it on: turn it on here, `shell = true`, only for
+# a system you trust, and see MVS/CE's README for MVP.
+[diag8]
+shell = false

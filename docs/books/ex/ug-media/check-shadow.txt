@@ -1,0 +1,6 @@
+$ ferrite dasd check ../../media/mvsce-4.1.2/DASD/mvsres.3350 --shadow "images/MVS1/dasd/mvsres_*.3350"
+../../media/mvsce-4.1.2/DASD/mvsres.3350: with 1 shadow files (images/MVS1/dasd/mvsres_*.3350)
+../../media/mvsce-4.1.2/DASD/mvsres.3350: CCKD image of a 3350, 560 cylinders of 30 tracks, 19456 bytes a track image
+../../media/mvsce-4.1.2/DASD/mvsres.3350: 4254 tracks with records after R0
+../../media/mvsce-4.1.2/DASD/mvsres.3350: volume MVSRES, VTOC at 0/1 record 1
+../../media/mvsce-4.1.2/DASD/mvsres.3350: VTOC 0/1 to 0/29: 47 DSCBs a track, 34 data sets (format 1), 1326 format 0

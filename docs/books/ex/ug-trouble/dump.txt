@@ -1,0 +1,8 @@
+==> dump hang
+FE0308I dump to hang: 16777216 bytes of storage, hang.keys, hang.txt
+
+[second terminal, in the CPC directory]
+$ ls -l hang*
+-rw-r--r--    1 ferrite  ferrite   16777216 Dec 22 21:08 hang
+-rw-r--r--    1 ferrite  ferrite       8192 Dec 22 21:08 hang.keys
+-rw-r--r--    1 ferrite  ferrite       1294 Dec 22 21:08 hang.txt

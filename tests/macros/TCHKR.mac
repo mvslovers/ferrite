@@ -1,0 +1,17 @@
+         MACRO
+&LABEL   TCHKR &R,&V
+.*
+.* TCHKR - check that general register &R contains the fullword &V
+.* (any expression valid in an A-type constant). Changes the
+.* condition code.
+.*
+.* Copyright (c) 2026 The Ferrite authors. MIT license.
+.*
+&LABEL   XC    TREXP,TREXP
+         XC    TRACT,TRACT
+         ST    &R,TRACT+4
+         MVC   TREXP+4(4),=A(&V)
+         CLC   TRACT+4(4),TREXP+4
+         BE    *+8
+         BAL   14,TFAIL
+         MEND

@@ -1,0 +1,10 @@
+         MACRO
+&LABEL   TCASE &N
+.*
+.* TCASE - begin test number &N (1 to 65535).
+.*
+.* Copyright (c) 2026 The Ferrite authors. MIT license.
+.*
+&LABEL   MVC   TRCASE,=F'&N'
+         MVC   TRRUN,=F'&N'
+         MEND

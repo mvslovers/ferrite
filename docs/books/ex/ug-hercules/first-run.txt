@@ -1,0 +1,30 @@
+FE0203I integrated console 009: lines that begin with / go to it
+FE0202I card reader 00C takes decks on 127.0.0.1:3505
+FE0202I card reader 10C takes decks on 127.0.0.1:3506
+FE0205I 2703 lines 688 take calls by telnet on 127.0.0.1:27411
+FE0205I 2703 lines 689 take calls by telnet on 127.0.0.1:27412
+FE0205I 2703 lines 68A take calls by telnet on 127.0.0.1:27413
+FE0205I 2703 lines 68B take calls by telnet on 127.0.0.1:27414
+FE0205I 2703 lines 68C take calls by telnet on 127.0.0.1:27415
+FE0205I 2703 lines 68D take calls by telnet on 127.0.0.1:27416
+FE0205I 2703 lines 68E take calls by telnet on 127.0.0.1:27417
+FE0205I 2703 lines 68F take calls by telnet on 127.0.0.1:27418
+FE0205I 2703 lines 680 take calls by telnet on 127.0.0.1:33351
+FE0205I 2703 lines 681 take calls by telnet on 127.0.0.1:33352
+FE0205I 2703 lines 682 take calls by telnet on 127.0.0.1:33353
+FE0205I 2703 lines 683 take calls by telnet on 127.0.0.1:33354
+FE0206I 2703 BSC line 670 takes calls on 127.0.0.1:37801, makes the calls of its Dials
+FE0206I 2703 BSC line 671 takes calls on 127.0.0.1:37802, makes the calls of its Dials
+FE0206I 2703 BSC line 672 takes calls on 127.0.0.1:37803, makes the calls of its Dials
+FE0206I 2703 BSC line 673 takes calls on 127.0.0.1:37804, makes the calls of its Dials
+FE0217I device 611: CTCT connect to 127.0.0.1:18611 from port 17611 failed (Connection refused (os e
+rror 111)); listening on 127.0.0.1:17611 for 127.0.0.1:18611
+FE0217I device 610: CTCT connect to 127.0.0.1:18610 from port 17610 failed (Connection refused (os e
+rror 111)); listening on 127.0.0.1:17610 for 127.0.0.1:18610
+FE0204I CPC MYTK5 reset, not loaded (reset profile default: load = false): `load [profile]` loads, b
+y default with the load profile default
+==> load
+FE0302I load by profile default
+IEA101A SPECIFY SYSTEM PARAMETERS FOR RELEASE 03.8 .VS2
+ Ferrite  MYTK5  |  operating  |  0.6 million/s  |  009 PROCEED: /<text>
+==>

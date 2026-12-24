@@ -1,0 +1,9 @@
+# The host side of the devices. The displays 240-247 get TN3270
+# sessions; 240 is also reachable as group ECHO.
+[device."240"]
+backend = "tn3270"
+group = "ECHO"
+
+[device."00E"]
+backend = "print-file"
+path = "prt00e.txt"

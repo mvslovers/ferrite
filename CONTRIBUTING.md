@@ -1,0 +1,64 @@
+# Contributing to Ferrite
+
+Thank you for your interest in Ferrite. The [overview](docs/overview.md)
+says how it is built. Reports of a program or a system that does not run as
+on the real machine, and knowledge about the historical machines we model,
+help as much as code.
+
+## Ground rules
+
+### Clean room
+
+Ferrite is a clean-room implementation.
+
+- Implement behaviour from the architecture and hardware manuals
+  (Principles of Operation, IOCP, control unit and device references).
+- Cite the manual and section you implemented in a comment, for example
+  `// PoP S/370 (GA22-7000), "Compare and Swap"`.
+- Do **not** copy, translate or closely paraphrase code from Hercules or other
+  emulators. Hercules may be used as a black-box reference (the oracle), and
+  its *observable* behaviour may be compared against, but its source is not a
+  template.
+- There is one exception, the instruction X'75', by which programs under MVS
+  use the host's TCP/IP. It is Hercules' own, and no manual describes it.
+  Its interface was taken from Hercules' `tcpip.c` and `x75.c` with their
+  headers, which are under a BSD license, read as the specification
+  ([docs/sources.md](docs/sources.md) lists them). The exception extends to
+  nothing else.
+- If you have studied another emulator's source in depth for the area you are
+  working on, say so in the pull request so reviewers can take extra care.
+
+### Language
+
+Code, comments, commit messages and documentation are written in English.
+Discussions in issues may be in English or German.
+
+### Developer Certificate of Origin (DCO)
+
+All commits must be signed off, certifying the
+[Developer Certificate of Origin 1.1](https://developercertificate.org/):
+
+```
+git commit -s
+```
+
+This adds a `Signed-off-by: Your Name <you@example.org>` line. Pull requests
+with unsigned commits cannot be merged.
+
+### License
+
+By contributing you agree that your contribution is licensed under the
+[MIT License](LICENSE). Dependencies must use permissive licenses (MIT,
+Apache-2.0, BSD, ISC, Zlib, Unicode/ICU); copyleft dependencies are not
+accepted.
+
+## Workflow
+
+1. Open an issue for anything larger than a small fix, so the design can be
+   discussed first.
+2. Work on a topic branch; keep pull requests focused.
+3. Every behavioural change needs a test: a unit test, a bare-metal test
+   program, or an oracle comparison (see
+   ["How it is tested"](docs/overview.md#how-it-is-tested) in the overview).
+4. Run `tools/check.sh` before you open the pull request: CI runs the same.
+   A step that lacks a tool on your host is skipped and says what it needs.

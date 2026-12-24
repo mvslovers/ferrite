@@ -1,0 +1,45 @@
+[package]
+name = "ferrite-system"
+description = "Ferrite: hardware templates and systems, and new CPCs made of them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# A new CPC is a host operation of a library that the command line and
+# the Support Element share (D247 H1): the CPC directory's writer and
+# configuration (ferrite-se), the media library's names and SHA-256
+# (ferrite-media), the copy of a plain image to a compressed base
+# (ferrite-dasd), the messages' numbers (ferrite-command), and the CPC
+# process's port file, by which an image's commands tell a CPC that is
+# operating (ferrite-control, D247 Q4), and the places of $FERRITE_HOME and
+# ferrite.toml (ferrite-se-api, D251 M3). The download of a release (Q8):
+# ureq over rustls, whose crypto provider is named here, zip and tar.
+[dependencies]
+ferrite-command.workspace = true
+ferrite-control.workspace = true
+ferrite-dasd.workspace = true
+ferrite-media.workspace = true
+ferrite-se.workspace = true
+ferrite-se-api.workspace = true
+rustls.workspace = true
+serde.workspace = true
+socket2.workspace = true
+tar.workspace = true
+toml.workspace = true
+ureq.workspace = true
+zip.workspace = true
+
+# The free space before a release is fetched and its bases are placed, and
+# getHost's (D249 Q5): statvfs of the directory on Unix, sysinfo's volumes
+# on Windows.
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+sysinfo.workspace = true

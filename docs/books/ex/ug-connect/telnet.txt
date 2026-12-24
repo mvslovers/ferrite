@@ -1,0 +1,54 @@
+$ telnet localhost 3270
+Trying 127.0.0.1...
+Connected to localhost.
+Escape character is '^]'.
+FE0219I CPC VM370CE device 00A (1052)
+
+
+
+ VM/370 Online
+
+
+logon cmsuser
+ENTER PASSWORD:
+XXXXXXXX
+CMSUSER
+LOGON AT 19:27:44 GMT TUESDAY 12/22/26
+VM Community Edition V1 R1.2
+
+Y (19E) R/O
+U (19D) R/O
+'19D' REPLACES ' U (19D) '
+U (19D) R/O
+
++-----------------------------------------------------------------------------+
+|          Welcome to VM/370 and VM/380 Community Edition                     |
++-----------------------------------------------------------------------------+
+
+For lists of available commands and facilities, and details about specific
+commands, issue the 'HELP' command.
+
+Other useful documentation and sample programs can be found on MAINT 19D,
+accessed as your U disk.
+
+Ready; T=0.01/0.01 19:27:49
+
+q disk
+Label  CUU M  Stat  Cyl Type Blksize   Files  Blks Used-(%) Blks Left  Blk Total
+CMS191 191 A   R/W  115 3350  800          6        109-00      65422      65531
+CMS192 192 D   R/W  115 3350  800          0          5-00      65526      65531
+CMS193 193 E   R/W  115 3350  800          0          5-00      65526      65531
+CMS194 194 F   R/W  115 3350  800          0          5-00      65526      65531
+CMS195 195 G   R/W   94 3350  800          0          5-00      53575      53580
+CMSDSK 190 S   R/O   59 3350  800        172      19537-58      14093      33630
+MNT29D 19D U/S R/O   30 3350  800        407       6242-37      10858      17100
+MNT19E 19E Y/S R/O   70 3350  800        710      28263-71      11637      39900
+Ready; T=0.01/0.01 19:27:53
+
+logoff
+CONNECT= 00:00:14 VIRTCPU= 000:00.10 TOTCPU= 000:00.24
+LOGOFF AT 19:27:58 GMT TUESDAY 12/22/26
+
+
+
+ VM/370 Online

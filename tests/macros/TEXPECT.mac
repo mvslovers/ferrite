@@ -1,0 +1,15 @@
+         MACRO
+&LABEL   TEXPECT &CODE,&RESUME
+.*
+.* TEXPECT - expect a program interruption with interruption code
+.* &CODE (1 to X'FFFF') before the program reaches &RESUME. The interruption resumes
+.* the program at &RESUME with the old PSW otherwise unchanged; the
+.* old PSW and the interruption parameters stay in low storage for
+.* checks. Another code is a failure. Put TNOTHERE after the
+.* instruction that should cause the interruption.
+.*
+.* Copyright (c) 2026 The Ferrite authors. MIT license.
+.*
+&LABEL   MVC   TRXCODE,=H'&CODE'
+         MVC   TRXRES,=A(&RESUME)
+         MEND

@@ -1,0 +1,108 @@
+//! A TN3270 client's size (D167): the display takes it, and the service
+//! element hears of a client smaller than the IOCP's model and of a
+//! dynamic client whose size the display cannot take; any other client
+//! connects silently.
+
+use std::sync::mpsc::channel;
+
+use ferrite_arch_s370::ChannelType;
+use ferrite_cpc::{Input, Machine, Request, client_size, host_tod};
+use ferrite_devices::display::ControlUnit;
+use ferrite_devices::ds3270::Model;
+use ferrite_host::server::{Client, Event};
+use ferrite_mem::MainStorage;
+
+/// What `next` gives after `client` connects to a display 010 of the
+/// IOCP's `display`, and an operator's line after it.
+fn connect(client: Client, display: Model) -> Option<Request> {
+    let (events, inputs) = channel();
+    let mut m = Machine::new(
+        1,
+        0,
+        ferrite_arch_s370::S370_STANDARD_FACILITIES,
+        host_tod(),
+        MainStorage::new(64 * 1024),
+        events.clone(),
+    );
+    m.attach_display(
+        0x010,
+        ChannelType::BlockMultiplexer,
+        ControlUnit::B,
+        display,
+    );
+    let (outbound, _client) = channel();
+    events
+        .send(Input::Session(Event::Connected {
+            device: 0x010,
+            name: "010".into(),
+            group: None,
+            client,
+            outbound,
+        }))
+        .unwrap();
+    events.send(Input::Operator("status".into())).unwrap();
+    m.next(&inputs, &[false])
+}
+
+#[test]
+fn a_smaller_or_unusable_client_is_reported() {
+    let told = |client, display| {
+        Some(Request::ClientSize {
+            device: 0x010,
+            client,
+            display,
+        })
+    };
+    let silent = Some(Request::Command("status".into()));
+    // Smaller than the IOCP's model: in rows (2 on 4), in columns (4 on
+    // 5), in both (5 on a dynamic size).
+    for (client, display) in [
+        (Client::Model(2), Model::M4),
+        (Client::Model(4), Model::M5),
+        (Client::Model(5), Model::M4),
+        (Client::Dynamic(Some((40, 100))), Model::M4),
+    ] {
+        assert_eq!(
+            connect(client, display),
+            told(client, display),
+            "{client:?}"
+        );
+    }
+    // A dynamic client without a usable size.
+    for client in [
+        Client::Dynamic(None),
+        Client::Dynamic(Some((128, 129))),
+        Client::Dynamic(Some((23, 80))),
+    ] {
+        assert_eq!(connect(client, Model::M2), told(client, Model::M2));
+    }
+    // The same size or a larger one: no report, the operator's line
+    // comes next.
+    for (client, display) in [
+        (Client::Model(4), Model::M4),
+        (Client::Model(4), Model::M2),
+        (Client::Model(5), Model::M2),
+        (Client::Dynamic(Some((62, 160))), Model::M4),
+    ] {
+        assert_eq!(connect(client, display), silent, "{client:?}");
+    }
+}
+
+#[test]
+fn the_size_a_display_takes() {
+    assert_eq!(client_size(Client::Model(3), Model::M2), ((32, 80), false));
+    assert_eq!(client_size(Client::Model(2), Model::M4), ((24, 80), true));
+    assert_eq!(client_size(Client::Model(7), Model::M2), ((24, 80), false));
+    assert_eq!(
+        client_size(Client::Dynamic(Some((62, 160))), Model::M2),
+        ((62, 160), false)
+    );
+    assert_eq!(
+        client_size(Client::Dynamic(None), Model::M4),
+        ((43, 80), true)
+    );
+    assert_eq!(
+        client_size(Client::Dynamic(Some((200, 100))), Model::M5),
+        ((27, 132), true)
+    );
+}

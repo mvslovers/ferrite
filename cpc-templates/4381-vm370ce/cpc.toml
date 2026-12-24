@@ -1,0 +1,31 @@
+# The template 4381-vm370ce, the hardware VM/370 Community Edition
+# V1R1.2 runs on in its release (vm370ce.conf): ARCHMODE S/370, one CPU,
+# 16 MiB, the CPU identification of CPUMODEL 4381 and CPUSERIAL 098052
+# with Hercules' version code FD. `ferrite cpc new` puts the name it is
+# given here. The release's ECPSVM YES is the four facilities of
+# ECPS:VM, as `ferrite import hercules` gives them: CP finds them at its
+# IPL (`CP QUERY SASSIST`, `CP QUERY CPASSIST`).
+name = "{name}"
+model = "4381"
+storage = 16
+cpu_id = "FD09805243810000"
+facilities = ["vm-assist", "vm-timer-assist", "cp-assist", "expanded-vm-assist"]
+
+[tn3270]
+port = 3270
+bind = "127.0.0.1"
+
+# The 3274s are B units, set here as a 3274 without a model is a D unit:
+# VM/370 CE needs B units for its MODEL=DYNAMIC displays (0C0-0DF in
+# DMKRIO) until CP's HDKD8C takes a D unit's separate channel end and
+# device end of Write Structured Field (s390guy/vm370#188). With c3270
+# on a D unit, CP fails with PRG006 in some runs, right after the first
+# display connects (DMKDMP908I).
+[control-unit."002"]
+model = "21B"
+[control-unit."010"]
+model = "21B"
+[control-unit."020"]
+model = "21B"
+[control-unit."030"]
+model = "21B"

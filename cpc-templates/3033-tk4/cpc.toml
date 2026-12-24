@@ -1,0 +1,95 @@
+# The template 3033-tk4, the hardware MVS 3.8j TK4- update 08 runs on in
+# its release (conf/tk4-.cnf): one S/370 CPU, 16 MiB, the CPU
+# identification of CPUSERIAL 000611 / CPUMODEL 3033; the release names
+# no CPUVERID, and Ferrite's version code is 00, not Hercules' FD.
+# `ferrite cpc new` puts the name it is given here. The MVS assists and
+# IPM/DXR, which Hercules' S/370 has without an option, and DIAGNOSE
+# X'008' (the release's DIAG8CMD ENABLE) for TSO's SHUTDOWN, which
+# starts scripts/shutdown.
+name = "{name}"
+model = "3033"
+storage = 16
+cpus = 1
+cpu_id = "0000061130330000"
+facilities = ["mvs-assists", "mvs-assists-3033x", "hercules-ipm-dxr", "diag8"]
+
+[tn3270]
+port = 3270
+bind = "127.0.0.1"
+
+# The 3274s of VTAM's local 3270s (0C0-0C7) and TCAM's (3C0-3C7) are D
+# units, which take Write Structured Field as Hercules' 3270s do.
+[control-unit."003"]
+model = "41D"
+
+[control-unit."031"]
+model = "41D"
+
+# The 2703s: Autocall on the BSC lines 670-673 (the release's DIAL=IN),
+# the 2741 Break feature on the start/stop lines 680-68F.
+[control-unit."063"]
+features = ["autocall"]
+
+[control-unit."064"]
+features = ["2741-break"]
+
+# The 1403s with the UCS feature, as Hercules' 1403 takes the UCS
+# commands.
+[device."00E"]
+ucs = true
+
+[device."00F"]
+ucs = true
+
+[device."30E"]
+ucs = true
+
+# The terminal control of each 2703 line: BSC for RJE (670-673), TWX
+# (680-683) and the 2741 (688-68F).
+[device."670"]
+terminal_control = "bsc"
+
+[device."671"]
+terminal_control = "bsc"
+
+[device."672"]
+terminal_control = "bsc"
+
+[device."673"]
+terminal_control = "bsc"
+
+[device."680"]
+terminal_control = "twx"
+
+[device."681"]
+terminal_control = "twx"
+
+[device."682"]
+terminal_control = "twx"
+
+[device."683"]
+terminal_control = "twx"
+
+[device."688"]
+terminal_control = "ibm1"
+
+[device."689"]
+terminal_control = "ibm1"
+
+[device."68A"]
+terminal_control = "ibm1"
+
+[device."68B"]
+terminal_control = "ibm1"
+
+[device."68C"]
+terminal_control = "ibm1"
+
+[device."68D"]
+terminal_control = "ibm1"
+
+[device."68E"]
+terminal_control = "ibm1"
+
+[device."68F"]
+terminal_control = "ibm1"

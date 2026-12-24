@@ -1,0 +1,19 @@
+$ ferrite image remove TK5 --cpc TEST
+15 shadow files in /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd hold the changes made to its volumes.
+  /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd/int001_1.380
+  /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd/page00_1.248
+  /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd/spool0_1.249
+  /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd/tk5001_1.298
+  /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd/tk5002_1.299
+  /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd/tk5cat_1.391
+  /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd/tk5dlb_1.392
+  /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd/tk5res_1.390
+  /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd/tso001_1.190
+  /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd/tso002_1.191
+  /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd/tso003_1.192
+  /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd/work01_1.290
+  /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd/work02_1.291
+  /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd/work03_1.292
+  /home/ferrite/.local/share/ferrite/cpcs/TEST/images/TK5/dasd/work04_1.293
+remove them with the image? [y/N] yes
+FE0835I image TK5 removed from CPC TEST in /home/ferrite/.local/share/ferrite/cpcs/TEST: 15 entries of emio.toml (devices 190, 191, 192, 248, 249, 290, 291, 292, 293, 298, 299, 380, 390, 391, 392), and images/TK5/ with 15 shadow files; the bases in the shared media library are kept; the system's files at the CPC's level are left: profiles/load/default.toml, scripts/shutdown

@@ -1,0 +1,16 @@
+$ ferritectl jobs MVSCE
+JOB  STATE      OPERATION  TARGET              USER
+1    succeeded  activate   /api/v1/cpcs/MVSCE  ferrite
+$ ferritectl log MVSCE --last 10
+2026-12-22T19:18:04Z  FE0203I integrated console 009: lines that begin with / go to it
+2026-12-22T19:18:04Z  FE0202I card reader 00C takes decks on 127.0.0.1:3505
+2026-12-22T19:18:04Z  FE0202I card reader 01A takes decks on 127.0.0.1:3506
+2026-12-22T19:18:04Z  FE0702I a service element connected from port 48266
+2026-12-22T19:18:04Z  FE0302I load by profile default
+2026-12-22T19:18:04Z  FE0805I the CPC process serves its CPC
+2026-12-22T19:18:04Z  FE0302I load by profile default
+2026-12-22T19:18:06Z  FE0816I POST /api/v1/cpcs/MVSCE/consoles/009/input from 127.0.0.1:58764: 202
+2026-12-22T19:18:25Z  FE0502I 009: REQUEST pressed, the line goes to the next read
+2026-12-22T19:18:25Z  FE0816I POST /api/v1/cpcs/MVSCE/consoles/009/input from 127.0.0.1:47274: 202
+$ ferritectl messages MVSCE
+NUMBER  TIME  MESSAGE  TEXT

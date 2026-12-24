@@ -1,0 +1,189 @@
+# The system VM/370 Community Edition V1R1.2: what Ferrite needs of the
+# release, by name, size and SHA-256, and nothing of it, and what the
+# system needs of the CPC's hardware. The release is its publisher's,
+# under the publisher's terms: get it from the page below and unpack it
+# with your own tools, then `ferrite cpc new <name> --from vm370ce
+# <directory>`, the directory the archive unpacks to.
+system = "vm370ce"
+title = "VM/370 Community Edition"
+version = "V1R1.2"
+publisher = "vm370.org"
+page = "https://www.vm370.org/VM/V1R1.2"
+archive = "VM370CE.V1.R1.2.zip"
+archive_sha256 = "7772e914171409cc50b4e3d28d4fb3970a4d1fb347c43688092b667d35d68c5e"
+# Where `ferrite systems fetch vm370ce` gets it, at the user's word.
+url = "https://www.vm370.org/sites/default/files/software/VM370CE.V1.R1.2.zip"
+archive_size = 238829089
+archive_dir = "VM370CE.V1.R1.2"
+unpacks_to = "VM370CE.V1.R1.2"
+# The hardware template the system was accepted on, which `ferrite cpc
+# new --from vm370ce` takes unless `--template` names another, and the
+# image's name offered by default.
+template = "4381-vm370ce"
+image = "VM1"
+# The release's volumes: each on its device, of the device type the
+# system was generated with, from its release file (`file` below).
+volume = [
+    # The release writes GCCBRX (6A0) in place; here it has shadow files
+    # as the other packs have.
+    { device = "6A0", type = "3350", file = "disks/gccbrx.cckd" },
+    { device = "6A1", type = "3350", file = "disks/vm50-1.cckd" },
+    { device = "6A2", type = "3350", file = "disks/vm50-2.cckd" },
+    { device = "6A3", type = "3350", file = "disks/vm50-3.cckd" },
+    { device = "6A4", type = "3350", file = "disks/vm50-4.cckd" },
+    { device = "6A5", type = "3350", file = "disks/vm50-5.cckd" },
+    { device = "6A6", type = "3350", file = "disks/vm50-6.cckd" },
+    { device = "6A7", type = "3350", file = "disks/vm50-7.cckd" },
+    { device = "6A8", type = "3350", file = "disks/vm50-8.cckd" },
+    { device = "6AC", type = "3350", file = "disks/kicks0.cckd" },
+    { device = "6AD", type = "3350", file = "disks/vsamin.cckd" },
+    { device = "6B0", type = "3350", file = "disks/vm50u0.cckd" },
+    { device = "6B1", type = "3350", file = "disks/vm50u1.cckd" },
+    { device = "6D0", type = "2314", file = "disks/vm14-0.cckd" },
+    { device = "6D1", type = "2314", file = "disks/vm14-1.cckd" },
+    { device = "6D2", type = "2314", file = "disks/vm14-2.cckd" },
+    { device = "6D3", type = "2314", file = "disks/vm14-3.cckd" },
+]
+# The other devices of the system's generation, by device number, type
+# (the IOCP's UNIT, with its MODEL) and, where the system depends on it,
+# the model of the control unit in cpc.toml.
+device = [
+    { device = "009", type = "3215" },
+    { device = "00A", type = "1052" },
+    { device = "00C", type = "3505" },
+    { device = "00D", type = "3525" },
+    { device = "00E", count = 2, type = "1403" },
+    { device = "0C0", count = 32, type = "3278-2", cu = "21B" },
+    { device = "1C0", count = 8, type = "3278-4", cu = "21B" },
+    { device = "1C8", count = 8, type = "3278-2", cu = "21B" },
+    { device = "2C0", count = 8, type = "3278-4", cu = "21B" },
+    { device = "2C8", count = 8, type = "3278-2", cu = "21B" },
+    { device = "3C0", count = 8, type = "3278-4", cu = "21B" },
+    { device = "3C8", count = 8, type = "3278-2", cu = "21B" },
+    { device = "480", count = 2, type = "3420" },
+    { device = "580", count = 2, type = "3420" },
+]
+
+# What the system needs of the CPC's hardware: the check refuses a CPC
+# without it. `cpus`: at least `min`; more than `max`, the most the
+# system was accepted with, is a warning. `storage` in MiB.
+[requires]
+architecture = "S/370"
+cpus = { min = 1, max = 1 }
+storage = { min = 16 }
+facilities = []
+
+# What the release's configuration has beyond that: the check warns of
+# a CPC without it. ECPS:VM (the release's ECPSVM YES): CP runs without
+# it, slower.
+[wants]
+facilities = ["vm-assist", "vm-timer-assist", "cp-assist", "expanded-vm-assist"]
+
+# The packs vm370ce.conf mounts, relative to the directory the archive
+# unpacks to; each becomes a read-only base of the shared media library,
+# `media/vm370ce-V1R1.2/<path>`. `form` is the file's format as
+# released: `cckd` (compressed CKD) is the base as it is. The release's
+# disks/sysres.cckd and disks/mcat01.cckd are not mounted there, and not
+# here either.
+
+[[file]]
+path = "disks/gccbrx.cckd"
+size = 18029650
+sha256 = "a8cee9d8329a60899987296e823b32b329ed8ae403530712191f7c5be3296173"
+form = "cckd"
+
+[[file]]
+path = "disks/vm50-1.cckd"
+size = 27014085
+sha256 = "d85294add15e6d78146186dedaa8a7ba5c1eec970c54a1ef6ed770986a059532"
+form = "cckd"
+
+[[file]]
+path = "disks/vm50-2.cckd"
+size = 19959266
+sha256 = "218277ef0c891625b573a9ad459d8d3771555b9f51701a3dc15893189602be1b"
+form = "cckd"
+
+[[file]]
+path = "disks/vm50-3.cckd"
+size = 21138153
+sha256 = "ce4bbcd94a08cc099004fde1374163e90571a0376160ae01ec0ac49c61cbcd77"
+form = "cckd"
+
+[[file]]
+path = "disks/vm50-4.cckd"
+size = 26843098
+sha256 = "a37d7057b7944423418e3ab3b617e34ed9a4a6f59d7fceef6eb75d87c6262458"
+form = "cckd"
+
+[[file]]
+path = "disks/vm50-5.cckd"
+size = 31585597
+sha256 = "bfc78e18ebcb73ba19303a9662497889f22f6d6b5f9ccbfc5f62d77ee8a9120d"
+form = "cckd"
+
+[[file]]
+path = "disks/vm50-6.cckd"
+size = 6912655
+sha256 = "805ea1f5f5203a08e4a7107778bd8ef5b03621198d5d1c7b13168f7778190d11"
+form = "cckd"
+
+[[file]]
+path = "disks/vm50-7.cckd"
+size = 25708852
+sha256 = "448cc764c37de1b93671be95c03c44ab0d253c396b1e82b9f4b22a3010ed0a3c"
+form = "cckd"
+
+[[file]]
+path = "disks/vm50-8.cckd"
+size = 24619967
+sha256 = "4c85c8b59a2f9c450f240e64d2dd1eeee0a50596aa13b2518f1e9a5ff369c434"
+form = "cckd"
+
+[[file]]
+path = "disks/kicks0.cckd"
+size = 17253786
+sha256 = "e9a800e3558223b7557f32b6ccdd513b54037d00638971ecb737a6a353821e4e"
+form = "cckd"
+
+[[file]]
+path = "disks/vsamin.cckd"
+size = 156410
+sha256 = "25f46c57b7d8c449fe52d87d2e26b08290e9d05a11a0dc4bf89577eeacb2966d"
+form = "cckd"
+
+[[file]]
+path = "disks/vm50u0.cckd"
+size = 8064011
+sha256 = "7bf8de16a3b5b5d18519d8422f9c102058f565bcb41267c538f0b87113d4ee28"
+form = "cckd"
+
+[[file]]
+path = "disks/vm50u1.cckd"
+size = 7143
+sha256 = "c6cd8b0ccf2404b3d2aa34bd6c1f065a6daa28f9c9e6429a1004290067b0dcb2"
+form = "cckd"
+
+[[file]]
+path = "disks/vm14-0.cckd"
+size = 261437
+sha256 = "5b3931ce73d7279b81caabc40d605847a9c06b151dc7bbf7c552724a962d5c65"
+form = "cckd"
+
+[[file]]
+path = "disks/vm14-1.cckd"
+size = 3004502
+sha256 = "ffe45e14e1c3977f6df24e41517d8785088653b2acbd9166d1022415f88f9fb2"
+form = "cckd"
+
+[[file]]
+path = "disks/vm14-2.cckd"
+size = 7311295
+sha256 = "06ef2e643b04cb3e3ff322a9d305ee64cd2f65a966cf465e1a76f50747033258"
+form = "cckd"
+
+[[file]]
+path = "disks/vm14-3.cckd"
+size = 3478
+sha256 = "1113fa9abc5a9e88ab3b50528cc93e145969811d4cc5f8f8655ed18a272ce549"
+form = "cckd"

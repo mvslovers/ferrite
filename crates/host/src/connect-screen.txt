@@ -1,0 +1,39 @@
+@SBA 2,12
+@SF HP
+######  ######  #####   #####   ######  ######  ######
+@SBA 3,13
+##      ##      ##  ##  ##  ##    ##      ##    ##
+@SBA 4,13
+#####   #####   #####   #####     ##      ##    #####
+@SBA 5,13
+##      ##      ## ##   ## ##     ##      ##    ##
+@SBA 6,13
+##      ######  ##  ##  ##  ##  ######    ##    ######
+@SBA 8,0
+@SF P
+@ALIGN CENTER
+a mainframe in Rust
+@ALIGN NONE
+@SBA 11,22
+@SF P
+CPC
+@SBA 11,33
+@SF HP
+$(CPC), a $(MODEL)
+@SBA 12,22
+@SF P
+Display
+@SBA 12,33
+@SF HP
+$(CUU), LU $(LU)
+@SBA 13,22
+@SF P
+Ferrite
+@SBA 13,33
+@SF HP
+$(VERSION)
+@SBA 17,0
+@SF P
+@ALIGN CENTER
+This display is ready.
+The system's first write to it takes the place of this screen.

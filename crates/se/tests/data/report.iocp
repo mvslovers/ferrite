@@ -1,0 +1,23 @@
+* The configuration of the report's golden file (D223): a string
+* switch, 340-343 on control units 070 and 090, and 460-461 on
+* channels 1 and 2, whose S/370 addresses are 160-161 (ICP054I).
+* The 3350s have no timeout. CHPID 40 is on side B.
+         ID    MSG1='GOLDEN REPORT',MSG2='D223'
+         CHPID PATH=((00,0,0)),TYPE=BY
+         CHPID PATH=((03,1,0),(04,2,0),(07,3,0),(12,4,0)),TYPE=BL
+         CHPID PATH=((40,5,0)),TYPE=BL
+         CNTLUNIT CUNUMBR=000,PATH=00,SHARED=N,UNIT=2821,              X
+               UNITADD=((0C,2))
+         CNTLUNIT CUNUMBR=030,PATH=(03,04),SHARED=N,UNIT=3830,         X
+               UNITADD=((60,8))
+         CNTLUNIT CUNUMBR=070,PATH=07,SHARED=N,UNIT=3830,              X
+               UNITADD=((40,16))
+         CNTLUNIT CUNUMBR=090,PATH=12,SHARED=N,UNIT=3830,              X
+               UNITADD=((40,16))
+         CNTLUNIT CUNUMBR=050,PATH=40,SHARED=N,UNIT=3830,              X
+               UNITADD=((50,8))
+         IODEVICE ADDRESS=00C,UNIT=2540R,CUNUMBR=000
+         IODEVICE ADDRESS=00D,UNIT=1403,CUNUMBR=000,TIMEOUT=Y
+         IODEVICE ADDRESS=(460,2),UNIT=3330,CUNUMBR=030
+         IODEVICE ADDRESS=(340,4),UNIT=3350,CUNUMBR=(070,090),TIMEOUT=N
+         IODEVICE ADDRESS=(550,2),UNIT=3330,CUNUMBR=050

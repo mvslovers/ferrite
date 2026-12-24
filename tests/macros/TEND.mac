@@ -1,0 +1,89 @@
+         MACRO
+&LABEL   TEND
+.*
+.* TEND - the end of a Ferrite bare-metal test program (S/370): the
+.* program ends in a disabled wait with code X'AAAAAA'. Defines the
+.* failure routine, the handlers of expected and unexpected
+.* interruptions and the literal pool. The data of the program may
+.* follow, then END.
+.*
+.* Copyright (c) 2026 The Ferrite authors. MIT license.
+.*
+&LABEL   LPSW  TWPASS                  All tests passed
+.*
+.* A check failed; GR14 is the address after its BAL.
+TFAILCC  ST    14,TRACT+4              Condition code in bits 2-3
+TFAIL    LA    14,0(,14)
+         SH    14,=H'4'
+         ST    14,TRADDR
+         MVC   TWFAIL+6(2),TRCASE+2
+         LPSW  TWFAIL
+.*
+.* The program-interruption handler: an interruption is expected
+.* when TEXPECT has set a code. It does not store into locations
+.* 0-511, which may be protected.
+TPGMX    CLC   TRXCODE,=H'0'
+         BE    TUXPGM                  Not expected
+         TM    X'29',X'08'             EC-mode old PSW?
+         BO    TPGMXEC
+         MVC   TRXGOT,X'2A'            BC mode: code in the old PSW
+         B     TPGMXCK
+TPGMXEC  MVC   TRXGOT,X'8E'            EC mode: code at 142
+TPGMXCK  CLC   TRXGOT,TRXCODE
+         BE    TPGMXOK
+         XC    TREXP,TREXP
+         XC    TRACT,TRACT
+         MVC   TREXP+6(2),TRXCODE
+         MVC   TRACT+6(2),TRXGOT
+         MVC   TRXCODE,=H'0'
+         L     14,X'2C'                After the interrupted instruction
+         B     TFAIL
+TPGMXOK  MVC   TRXCODE,=H'0'
+         MVC   TRXPSW,X'28'            Resume with the old PSW
+         MVC   TRXPSW+5(3),TRXRES+1
+         LPSW  TRXPSW
+.*
+.* Unexpected interruptions: record and end with X'FFFFFF'. Each
+.* establishes the base registers again.
+TUXEXT   BALR  12,0
+         USING *,12
+         L     13,=A(TRESULT)
+         MVI   TRINT+3,1
+         MVC   TROPSW,X'18'
+         B     TUX
+TUXSVC   BALR  12,0
+         USING *,12
+         L     13,=A(TRESULT)
+         MVI   TRINT+3,2
+         MVC   TROPSW,X'20'
+         B     TUX
+TUXPGM   BALR  12,0
+         USING *,12
+         L     13,=A(TRESULT)
+         MVI   TRINT+3,3
+         MVC   TROPSW,X'28'
+         B     TUX
+TUXMCK   BALR  12,0
+         USING *,12
+         L     13,=A(TRESULT)
+         MVI   TRINT+3,4
+         MVC   TROPSW,X'30'
+         B     TUX
+TUXIO    BALR  12,0
+         USING *,12
+         L     13,=A(TRESULT)
+         MVI   TRINT+3,5
+         MVC   TROPSW,X'38'
+TUX      MVC   TRLOW,X'80'
+         LPSW  TWUNEX
+         DROP  12
+         USING TSTART+2,12               The program's base again
+         LTORG
+TWPASS   DC    0D'0',X'0002000000AAAAAA'
+TWFAIL   DC    0D'0',X'0002000000EE0000'
+TWUNEX   DC    0D'0',X'0002000000FFFFFF'
+TRXPSW   DC    0D'0',XL8'00'
+TRXCODE  DC    H'0'                    TEXPECT: expected code
+TRXGOT   DC    H'0'                    the code received
+TRXRES   DC    A(0)                    where to resume
+         MEND

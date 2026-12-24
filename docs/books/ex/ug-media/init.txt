@@ -1,0 +1,2 @@
+$ ferrite dasd init work01.cckd 3350 --volser WORK01
+work01.cckd: 3350 volume WORK01, 560 cylinders, a VTOC of 1 track

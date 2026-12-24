@@ -1,0 +1,26 @@
+# Rust build output
+/target/
+**/*.rs.bk
+
+# Editors / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Local copies of manuals (not redistributed)
+/tmp/
+
+# Output of the oracle's printer, its DASD and tape images
+/tools/oracle/print.txt
+/tools/oracle/print-era.txt
+/tools/oracle/dasd.3330
+/tools/oracle/tape.aws
+
+# Written when an example CPC runs
+/examples/cpc/*/iocds/*.iocds
+/examples/cpc/*/iocds/*.report
+/examples/cpc/*/prt*.txt
+
+# The manuals, as docs/books/Makefile builds them
+/docs/books/*.pdf

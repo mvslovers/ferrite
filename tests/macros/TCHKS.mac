@@ -1,0 +1,17 @@
+         MACRO
+&LABEL   TCHKS &A,&L,&LIT
+.*
+.* TCHKS - check that the &L bytes (1 to 8) at &A are equal to the
+.* literal &LIT, for example TCHKS FIELD,4,=F'1'. Changes the
+.* condition code.
+.*
+.* Copyright (c) 2026 The Ferrite authors. MIT license.
+.*
+&LABEL   XC    TREXP,TREXP
+         XC    TRACT,TRACT
+         MVC   TRACT(&L),&A
+         MVC   TREXP(&L),&LIT
+         CLC   TRACT(&L),TREXP
+         BE    *+8
+         BAL   14,TFAIL
+         MEND

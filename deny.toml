@@ -1,0 +1,52 @@
+# cargo-deny configuration: only permissive licenses are accepted
+# (CONTRIBUTING.md).
+
+[graph]
+all-features = true
+# The targets Ferrite is built for (tools/dist.sh; tools/check.sh checks
+# Windows with the gnu target), so that a dependency's crates for others,
+# as Android and WebAssembly, whose licences are not all in the list below
+# (webpki-root-certs, CDLA-Permissive-2.0, for wasm32 alone), are not
+# judged: none of them is in a Ferrite. A new target is added here as
+# well.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-unknown-linux-musl",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-pc-windows-gnu",
+]
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    # The BSD-like license of libbzip2, for the bzip2 compression of HET
+    # tapes.
+    "bzip2-1.0.6",
+    # smoltcp, the TCP/IP stack of the built-in NAT.
+    "0BSD",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[advisories]
+yanked = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

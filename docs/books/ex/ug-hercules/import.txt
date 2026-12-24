@@ -1,0 +1,82 @@
+$ ferrite import hercules ~/tk5-copy/conf/tk5.cnf ~/.local/share/ferrite/cpcs/MYTK5 --load 390
+FE0603I conf/tk5.cnf:10: MSGLEVEL -EMSGLOC
+        Hercules' panel, logging or tuning: nothing of Ferrite's
+FE0603I conf/tk5.cnf:17: HTTP PORT 8038
+        Hercules' panel, logging or tuning: nothing of Ferrite's
+FE0603I conf/tk5.cnf:18: HTTP ROOT hercules/httproot
+        Hercules' panel, logging or tuning: nothing of Ferrite's
+FE0603I conf/tk5.cnf:19: HTTP START
+        Hercules' panel, logging or tuning: nothing of Ferrite's
+FE0603I conf/tk5.cnf:22: TZOFFSET +0000
+        no offset: Ferrite's TOD clock is the host's time
+FE0603I conf/tk5.cnf:24: OSTAILOR QUIET
+        Hercules' panel, logging or tuning: nothing of Ferrite's
+FE0606W conf/tk5.cnf:42: 0248 3350 dasd/page00.248 cu=3830
+        cu=3830: Ferrite's 3350 is on a 3880
+FE0606W conf/tk5.cnf:43: 0249 3350 dasd/spool0.249 cu=3830
+        cu=3830: Ferrite's 3350 is on a 3880
+FE0609I conf/tk5.cnf:62: 000E 1403 prt/prt00e.txt
+        the 1403 with the UCS feature (ucs = true), as Hercules' 1403 takes the UCS commands; until a load the UCS storage prints every code
+FE0609I conf/tk5.cnf:68: 000F 1403 prt/prt00f.txt
+        the 1403 with the UCS feature (ucs = true), as Hercules' 1403 takes the UCS commands; until a load the UCS storage prints every code
+FE0609I conf/tk5.cnf:69: 030E 1403 log/hardcopy.log
+        the 1403 with the UCS feature (ucs = true), as Hercules' 1403 takes the UCS commands; until a load the UCS storage prints every code
+FE0606W conf/tk5.cnf:84: 00C7 3287
+        a TN3270 printer session on Hercules; a print file here, printers/prt0c7.txt: Ferrite has no TN3270E printer session yet
+FE0604W conf/tk5_default.cnf:19: 0660 3705 lport=37051 locncpnm=N07 rmtncpnm=N08 unitsz=252 ackspeed=1000
+        Ferrite does not model the 3705, and none is planned: in the IOCP, not attached (FE0103W at power-on)
+FE0604W conf/tk5_default.cnf:20: 0661 3705 lport=37052 locncpnm=N10 rmtncpnm=N11 idblk=017 idnum=00018 locsuba=10 rmtsuba=11 unitsz=252 ackspeed=1000
+        Ferrite does not model the 3705, and none is planned: in the IOCP, not attached (FE0103W at power-on)
+FE0604W conf/tk5_default.cnf:21: 0662 3705 lport=37053 locncpnm=N12 rmtncpnm=N13 idblk=017 idnum=00019 locsuba=12 rmtsuba=13 unitsz=252 ackspeed=1000
+        Ferrite does not model the 3705, and none is planned: in the IOCP, not attached (FE0103W at power-on)
+FE0604W conf/tk5_default.cnf:22: 0663 3705 lport=37054 locncpnm=N14 rmtncpnm=N15 idblk=017 idnum=0001a locsuba=14 rmtsuba=15 unitsz=252 ackspeed=1000
+        Ferrite does not model the 3705, and none is planned: in the IOCP, not attached (FE0103W at power-on)
+FE0604W conf/tk5_default.cnf:26: 0664 3705 lport=37055 locncpnm=T07 rmtncpnm=T08 unitsz=252
+        Ferrite does not model the 3705, and none is planned: in the IOCP, not attached (FE0103W at power-on)
+FE0604W conf/tk5_default.cnf:27: 0665 3705 lport=37056 locncpnm=T10 rmtncpnm=T11 idblk=017 idnum=00018 locsuba=10 rmtsuba=11 unitsz=252
+        Ferrite does not model the 3705, and none is planned: in the IOCP, not attached (FE0103W at power-on)
+FE0604W conf/tk5_default.cnf:28: 0666 3705 lport=37057 locncpnm=T12 rmtncpnm=T13 idblk=017 idnum=00019 locsuba=12 rmtsuba=13 unitsz=252
+        Ferrite does not model the 3705, and none is planned: in the IOCP, not attached (FE0103W at power-on)
+FE0604W conf/tk5_default.cnf:29: 0667 3705 lport=37058 locncpnm=T14 rmtncpnm=T15 idblk=017 idnum=0001a locsuba=14 rmtsuba=15 unitsz=252
+        Ferrite does not model the 3705, and none is planned: in the IOCP, not attached (FE0103W at power-on)
+FE0604W conf/tk5_default.cnf:33: 0668 3705 emu3791=yes lport=37911 locsuba=3 unitsz=252 ackspeed=1000
+        Ferrite does not model the 3705, and none is planned: in the IOCP, not attached (FE0103W at power-on)
+FE0604W conf/tk5_default.cnf:34: 0669 3705 emu3791=yes lport=37912 locsuba=3 unitsz=252 ackspeed=1000
+        Ferrite does not model the 3705, and none is planned: in the IOCP, not attached (FE0103W at power-on)
+FE0604W conf/tk5_default.cnf:35: 066A 3705 emu3791=yes lport=37913 locsuba=3 unitsz=252 ackspeed=1000
+        Ferrite does not model the 3705, and none is planned: in the IOCP, not attached (FE0103W at power-on)
+FE0604W conf/tk5_default.cnf:36: 066B 3705 emu3791=yes lport=37914 locsuba=3 unitsz=252 ackspeed=1000
+        Ferrite does not model the 3705, and none is planned: in the IOCP, not attached (FE0103W at power-on)
+FE0602W conf/tk5_default.cnf:54: 0688 2703 dial=in lport=27411 lnctl=ibm1 term=2741 skip=5EDE code=corr
+        skip=: Ferrite's skip is a TWX line's; a 2741 line prints what it gets
+FE0602W conf/tk5_default.cnf:55: 0689 2703 dial=in lport=27412 lnctl=ibm1 term=2741 skip=5EDE code=corr
+        skip=: Ferrite's skip is a TWX line's; a 2741 line prints what it gets
+FE0602W conf/tk5_default.cnf:56: 068A 2703 dial=in lport=27413 lnctl=ibm1 term=2741 skip=5EDE code=corr
+        skip=: Ferrite's skip is a TWX line's; a 2741 line prints what it gets
+FE0602W conf/tk5_default.cnf:57: 068B 2703 dial=in lport=27414 lnctl=ibm1 term=2741 skip=5EDE code=corr
+        skip=: Ferrite's skip is a TWX line's; a 2741 line prints what it gets
+FE0602W conf/tk5_default.cnf:61: 068C 2703 dial=in lport=27415 lnctl=ibm1 term=2741 skip=5EDE code=ebcd
+        skip=: Ferrite's skip is a TWX line's; a 2741 line prints what it gets
+FE0602W conf/tk5_default.cnf:62: 068D 2703 dial=in lport=27416 lnctl=ibm1 term=2741 skip=5EDE code=ebcd
+        skip=: Ferrite's skip is a TWX line's; a 2741 line prints what it gets
+FE0602W conf/tk5_default.cnf:63: 068E 2703 dial=in lport=27417 lnctl=ibm1 term=2741 skip=5EDE code=ebcd
+        skip=: Ferrite's skip is a TWX line's; a 2741 line prints what it gets
+FE0602W conf/tk5_default.cnf:64: 068F 2703 dial=in lport=27418 lnctl=ibm1 term=2741 skip=5EDE code=ebcd
+        skip=: Ferrite's skip is a TWX line's; a 2741 line prints what it gets
+FE0603I conf/tk5_updates/01:5: TIMERINT 10000
+        Hercules' panel, logging or tuning: nothing of Ferrite's
+FE0603I conf/tk5_updates/02:4: cckd gcint=10,fsync=0
+        Hercules' panel, logging or tuning: nothing of Ferrite's
+FE0609I no CPUVERID -> 00 (Hercules' default would be FD): FD is Hercules' own; Ferrite is not Hercules
+FE0609I Hercules' S/370 has the MVS assists and IPM/DXR without an option: the facilities mvs-assists, mvs-assists-3033x and hercules-ipm-dxr
+FE0609I DIAGNOSE X'008' (DIAG8CMD ENABLE) gives Ferrite's commands: a program's `script FILE` runs a Ferrite script, relative to the CPC directory; Hercules' scripts, such as those in /home/ferrite/tk5-copy/scripts, are not converted
+FE0609I --load 390: profiles/load/default.toml; `ferrite run` waits for the operator's `load`, as Hercules waits for `ipl` (profiles/reset/default.toml: load = false; --load-at-power-on loads at power-on)
+FE0609I the 3270 displays are 3278 model 2 in the IOCP (MODEL=2): a display takes the size of its TN3270 client, as on Hercules (models 2 to 5 by the terminal type, an IBM-DYNAMIC client by its query reply); MVS/SP's NIP and TK5's TCAM displays need a client of model 4 (c3270 -model 3279-4). The IOCP's model is the size for a dynamic client whose size cannot be taken; a client smaller than it gets FE0504W
+FE0609I the 3274s are D units (model = "41D" in cpc.toml), which take Write Structured Field as Hercules' 3270s do. VM/370 CE needs B units for its MODEL=DYNAMIC displays until its HDKD8C takes a D unit's separate channel end and device end (s390guy/vm370#188): with c3270 on a D unit CP can fail with PRG006 at a write to a display; set its 3274s to model = "21B"
+FE0609I the 2703s with 2741 lines have the 2741 Break feature (2741-break), as Hercules' 2703 takes Break
+FE0609I the 2703s with switched BSC lines have the Autocall feature (autocall), as Hercules' DIAL=IN lines take Dial
+FE0606W print and punch files: Ferrite appends to them, Hercules empties them when it opens them (unless append)
+FE0609I Ferrite listens on 127.0.0.1 where the configuration names no address (Hercules on all of the host's): this host only. Wider: `[tn3270] bind` in cpc.toml for the TN3270 server, `bind` of the device's entry in emio.toml for a socket-reader, telnet-line, bsc-line, ctce, ctct or tcpnje
+FE0601I CPC MYTK5 in /home/ferrite/.local/share/ferrite/cpcs/MYTK5: 71 devices in the IOCP, 51 of them with their host side in emio.toml; 44 messages of 34 statements; relative paths from /home/ferrite/tk5-copy
+$ echo $?
+4

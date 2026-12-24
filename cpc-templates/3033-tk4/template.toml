@@ -1,0 +1,11 @@
+# A hardware template: a CPC without a system. `ferrite cpc new <name>
+# --template 3033-tk4` writes its files into a new CPC directory, the
+# CPC's name in cpc.toml; a system's volumes go onto it by `ferrite cpc
+# new <name> --from <system>`. The README says what it has.
+name = "3033-tk4"
+title = "S/370 3033 for TK4-"
+description = "A 3033 with one CPU and 16 MiB: the hardware of MVS 3.8j TK4- update 08's release"
+architecture = "S/370"
+# The directories made in the CPC directory, of the print and punch files;
+# a system's volumes add dasd/, of their shadow files.
+directories = ["printers", "punchcards"]

@@ -1,0 +1,265 @@
+# The system MVS 3.8j TK4- update 08: what Ferrite needs of the release,
+# by name, size and SHA-256, and nothing of it, and what the system
+# needs of the CPC's hardware. The release is its publisher's, under the
+# publisher's terms: get it from the page below and unpack it with your
+# own tools into a directory of its own (the archive has none), then
+# `ferrite cpc new <name> --from tk4 <directory>`.
+system = "tk4"
+title = "MVS 3.8j TK4-"
+version = "update-08"
+publisher = "Jürgen Winkelmann"
+page = "https://wotho.pebble-beach.ch/tk4-/"
+archive = "tk4-_v1.00_current.zip"
+archive_sha256 = "b38adc4e5f451314e48d5348d9c36070c88da2ea87eb094735feee29ff7d2257"
+# Where `ferrite systems fetch tk4` gets it, at the user's word.
+url = "https://wotho.pebble-beach.ch/tk4-/tk4-_v1.00_current.zip"
+archive_size = 238899125
+unpacks_to = "tk4-"
+# The hardware template the system was accepted on, which `ferrite cpc
+# new --from tk4` takes unless `--template` names another, and the
+# image's name offered by default.
+template = "3033-tk4"
+image = "TK4"
+# The release's volumes: each on its device, of the device type the
+# system was generated with, from its release file (`file` below).
+volume = [
+    { device = "131", type = "2314", file = "dasd/sort01.131" },
+    { device = "132", type = "2314", file = "dasd/sort02.132" },
+    { device = "133", type = "2314", file = "dasd/sort03.133" },
+    { device = "134", type = "2314", file = "dasd/sort04.134" },
+    { device = "135", type = "2314", file = "dasd/sort05.135" },
+    { device = "136", type = "2314", file = "dasd/sort06.136" },
+    { device = "140", type = "3350", file = "dasd/work00.140" },
+    { device = "148", type = "3350", file = "dasd/mvsres.148" },
+    { device = "149", type = "3350", file = "dasd/smp001.149" },
+    { device = "14A", type = "3350", file = "dasd/smp002.14a" },
+    { device = "14B", type = "3350", file = "dasd/smp003.14b" },
+    { device = "14C", type = "3350", file = "dasd/smp004.14c" },
+    { device = "152", type = "3330", file = "dasd/hasp00.152" },
+    { device = "160", type = "3340", file = "dasd/page00.160" },
+    { device = "161", type = "3340", file = "dasd/page01.161" },
+    { device = "170", type = "3375", file = "dasd/work01.170" },
+    { device = "180", type = "3380", file = "dasd/work02.180" },
+    { device = "190", type = "3390", file = "dasd/work03.190" },
+    { device = "191", type = "3390", file = "dasd/mvscat.191" },
+    { device = "240", type = "3350", file = "dasd/pub000.240" },
+    { device = "241", type = "3350", file = "dasd/pub010.241" },
+    { device = "248", type = "3350", file = "dasd/mvsdlb.248" },
+    { device = "270", type = "3375", file = "dasd/pub001.270" },
+    { device = "271", type = "3375", file = "dasd/pub011.271" },
+    { device = "280", type = "3380", file = "dasd/pub002.280" },
+    { device = "281", type = "3380", file = "dasd/pub012.281" },
+    { device = "290", type = "3390", file = "dasd/pub003.290" },
+    { device = "291", type = "3390", file = "dasd/pub013.291" },
+]
+# The other devices of the system's generation, by device number, type
+# (the IOCP's UNIT, with its MODEL) and, where the system depends on it,
+# the model of the control unit in cpc.toml.
+device = [
+    { device = "002", type = "3211" },
+    { device = "009", type = "3215" },
+    { device = "00C", type = "3505" },
+    { device = "00D", type = "3525" },
+    { device = "00E", count = 2, type = "1403" },
+    { device = "0C0", count = 7, type = "3278-2", cu = "41D" },
+    { device = "0C7", type = "3287", cu = "41D" },
+    { device = "10C", type = "3505" },
+    { device = "10D", type = "3525" },
+    { device = "30E", type = "1403" },
+    { device = "3C0", count = 8, type = "3278-2", cu = "41D" },
+    { device = "480", type = "3420" },
+    { device = "610", count = 2, type = "3088" },
+    { device = "660", count = 12, type = "3705" },
+    { device = "670", count = 4, type = "2703" },
+    { device = "680", count = 4, type = "2703" },
+    { device = "688", count = 8, type = "2703" },
+]
+
+# What the system needs of the CPC's hardware: the check refuses a CPC
+# without it. `cpus`: at least `min`; more than `max`, the most the
+# system was accepted with, is a warning. `storage` in MiB.
+[requires]
+architecture = "S/370"
+cpus = { min = 1, max = 1 }
+storage = { min = 16 }
+# `facilities`: what the functions in the README use, TSO's SHUTDOWN
+# DIAGNOSE X'008'.
+facilities = ["diag8"]
+
+# What the release's configuration has beyond that: the check warns of
+# a CPC without it.
+[wants]
+facilities = ["mvs-assists", "mvs-assists-3033x", "hercules-ipm-dxr"]
+
+# The release's volumes, relative to the directory the archive is
+# unpacked in; each becomes a read-only base of the shared media library,
+# `media/tk4-update-08/<path>`. `form` is the file's format as released:
+# `cckd` (compressed CKD) is the base as it is.
+
+[[file]]
+path = "dasd/hasp00.152"
+size = 1339954
+sha256 = "a5b08c77fec27875dd172aec40bde77213446b11c3cf1f8db734bb31f2d7123a"
+form = "cckd"
+
+[[file]]
+path = "dasd/mvscat.191"
+size = 5498139
+sha256 = "ef5163a7a7c1c07d3800e0319a5a199433471bd1b9af289d5b266e804fc683cf"
+form = "cckd"
+
+[[file]]
+path = "dasd/mvsdlb.248"
+size = 18362398
+sha256 = "6ffdb1e4ee0f0f79366c26c722a4e4b685e4ff4266e2323ce0a72b27a115d3eb"
+form = "cckd"
+
+[[file]]
+path = "dasd/mvsres.148"
+size = 17800866
+sha256 = "96323a17451bf0950369c8f54f1bf8caea69ca2ee23bb3b4217f180f2a45787e"
+form = "cckd"
+
+[[file]]
+path = "dasd/page00.160"
+size = 5658291
+sha256 = "1c39f39dafe037845d7d931b261c5c28e19d3134c90c888ffc415a36860282b7"
+form = "cckd"
+
+[[file]]
+path = "dasd/page01.161"
+size = 4962686
+sha256 = "a74ff26435af0294060433572a0d8039ce0bf67fcc143d1da00c7c1ea31054dd"
+form = "cckd"
+
+[[file]]
+path = "dasd/pub000.240"
+size = 13653809
+sha256 = "051153b4765902b90cf4f1e59bed8f877eb5814003fd374285ff64a6eff95f15"
+form = "cckd"
+
+[[file]]
+path = "dasd/pub001.270"
+size = 4467354
+sha256 = "9eb09b83bee370a9f6976027584c33e476665ce2c35cfa20ae8217c12abe634d"
+form = "cckd"
+
+[[file]]
+path = "dasd/pub002.280"
+size = 25640608
+sha256 = "93ed682222e0d2c457bd698a877b9f26739537df5050dc53b8cc3e7d912439b0"
+form = "cckd"
+
+[[file]]
+path = "dasd/pub003.290"
+size = 16620159
+sha256 = "c6d5dd04e66084593935d5141b0db84cec565601d185e2b638941aef2b8cbb04"
+form = "cckd"
+
+[[file]]
+path = "dasd/pub010.241"
+size = 1056071
+sha256 = "9a7e1325411943c3a1adf5b7e8037b456e123f98f154c3bb59864581719f0835"
+form = "cckd"
+
+[[file]]
+path = "dasd/pub011.271"
+size = 287052
+sha256 = "a09119404f07591a50801dd95745194a7ce141ced37790a1deaacc21108f150f"
+form = "cckd"
+
+[[file]]
+path = "dasd/pub012.281"
+size = 17422388
+sha256 = "3335c961bcf6d01c40e3683f5cbe1e72b62e7163674c092aa7a0e8f2f27ed589"
+form = "cckd"
+
+[[file]]
+path = "dasd/pub013.291"
+size = 23660484
+sha256 = "dd0dc90c82401e3d55f834114ac525d33abfd7155e8e86137890b26173787d55"
+form = "cckd"
+
+[[file]]
+path = "dasd/smp001.149"
+size = 503993
+sha256 = "5e2774a66dbac0f219fe5d1c344fe1833a8599154681b7f43c9b163ef51a8dcb"
+form = "cckd"
+
+[[file]]
+path = "dasd/smp002.14a"
+size = 656220
+sha256 = "61c78d574c06787b5754c821a6995cb55714b0b1d8a52379bac92a3357d076e6"
+form = "cckd"
+
+[[file]]
+path = "dasd/smp003.14b"
+size = 178625
+sha256 = "fc158ad6b9de423e96384a0532b4efe49ec3873b945842fcd37da08149a30f1a"
+form = "cckd"
+
+[[file]]
+path = "dasd/smp004.14c"
+size = 3056965
+sha256 = "1f3eb1a2e55a9b99cabc2ca9f5f6090243b6b63b94b717fc1415e95a054df2d0"
+form = "cckd"
+
+[[file]]
+path = "dasd/sort01.131"
+size = 70681
+sha256 = "0c020f44436be7468410b21547309c0e38397f2a0581c7565a1b0d094ca12da4"
+form = "cckd"
+
+[[file]]
+path = "dasd/sort02.132"
+size = 9334
+sha256 = "4fc37c770455f3f9b2c6143ba6155ec4be64d1de6a12322053f5504a09f21a7e"
+form = "cckd"
+
+[[file]]
+path = "dasd/sort03.133"
+size = 45005
+sha256 = "2f1112d400374f9f085ac956ae19ca256776081c80258cee2354fd452b94df86"
+form = "cckd"
+
+[[file]]
+path = "dasd/sort04.134"
+size = 5599
+sha256 = "b323e43a7852522cd5c20676ab6a79c7e309b66c30ec9e8a41d8e9252bdb18e9"
+form = "cckd"
+
+[[file]]
+path = "dasd/sort05.135"
+size = 41727
+sha256 = "de9372bb7ffd11527ff213dbfbd19f8585315c5c8a55a655faf12163f6a1869c"
+form = "cckd"
+
+[[file]]
+path = "dasd/sort06.136"
+size = 5599
+sha256 = "b737c8dc554dbf3f12a1c8efce25202a146128cd4ba6e8f204c4d7830d3d7cdd"
+form = "cckd"
+
+[[file]]
+path = "dasd/work00.140"
+size = 1676929
+sha256 = "f011ddbb4beb87192d387a56419d5296caf47ce6130b9e2daa3c1019204c2f1f"
+form = "cckd"
+
+[[file]]
+path = "dasd/work01.170"
+size = 9741
+sha256 = "f6c2febef2803c1c824352633b62c72892d7a2062129b3a5f8f84bfe4a71eb2d"
+form = "cckd"
+
+[[file]]
+path = "dasd/work02.180"
+size = 90846
+sha256 = "b48b8b108f9900d9dab96d193d0f27483092b279d7789f3b9b90ab8f92c29509"
+form = "cckd"
+
+[[file]]
+path = "dasd/work03.190"
+size = 49477921
+sha256 = "b7845034f6b7bfb73c811b646d303efd2cff5707048f257a580c6aeceab45d76"
+form = "cckd"

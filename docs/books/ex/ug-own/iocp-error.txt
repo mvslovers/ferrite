@@ -1,0 +1,3 @@
+$ ferrite iocp build .
+ICP225I line 60: error: control unit 01F is not defined
+IOCDS A0 not written: the source has errors; the slot is as it was

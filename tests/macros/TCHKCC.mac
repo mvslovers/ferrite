@@ -1,0 +1,25 @@
+         MACRO
+&LABEL   TCHKCC &CC
+.*
+.* TCHKCC - check that the condition code is &CC (0 to 3). On a
+.* failure, the actual value is GR14 after BRANCH AND LINK: in bits
+.* 2-3 of its first byte the condition code.
+.*
+.* Copyright (c) 2026 The Ferrite authors. MIT license.
+.*
+         LCLA  &M
+&M       SETA  8
+         AIF   ('&CC' EQ '0').OK
+&M       SETA  4
+         AIF   ('&CC' EQ '1').OK
+&M       SETA  2
+         AIF   ('&CC' EQ '2').OK
+&M       SETA  1
+         AIF   ('&CC' EQ '3').OK
+         MNOTE 8,'TCHKCC: condition code must be 0 to 3'
+         MEXIT
+.OK      ANOP
+&LABEL   MVI   TREXP+7,&CC
+         BC    &M,*+8
+         BAL   14,TFAILCC
+         MEND

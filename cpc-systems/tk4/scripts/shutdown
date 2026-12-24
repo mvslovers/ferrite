@@ -1,0 +1,27 @@
+# TK4-'s shutdown in Ferrite's script syntax. TSO's SHUTDOWN submits
+# SYS2.JCLLIB(SHUTDOWN), whose program BSPHRCMD gives "script
+# scripts/shutdown" by DIAGNOSE X'008'. The steps are those of the
+# release's Hercules scripts (scripts/shutdown, pjes2, z_eod, quiesce,
+# shutdown_1ix, poweroff), with waits for the messages where Hercules
+# has its hao triggers.
+#
+# Don't hurry: the users log off meanwhile.
+pause 30
+/f bsppilot,shutnow
+wait HASP099 600
+pause 3
+/$PJES2
+wait HASP085 600
+pause 3
+/Z EOD
+wait IEE334I 600
+pause 3
+/QUIESCE
+# MVS stops in a disabled wait; then power off.
+wait "disabled wait" 600
+pause 5
+stop
+pause 5
+reset clear
+pause 5
+quit

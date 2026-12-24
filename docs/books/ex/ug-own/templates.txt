@@ -1,0 +1,5 @@
+$ ferrite templates
+3033-mvsce     S/370 3033 MP for MVS/CE: A 3033 with two CPUs and 16 MiB: the hardware of MVS/CE 4.1.2's release (built in)
+3033-tk4       S/370 3033 for TK4-: A 3033 with one CPU and 16 MiB: the hardware of MVS 3.8j TK4- update 08's release (built in)
+3033-tk5       S/370 3033 for TK5: A 3033 with one CPU and 16 MiB: the hardware of MVS 3.8j TK5 update 6's release (built in)
+4381-vm370ce   S/370 4381 for VM/370 CE: A 4381 with one CPU and 16 MiB and ECPS:VM: the hardware of VM/370 Community Edition V1R1.2's release (built in)

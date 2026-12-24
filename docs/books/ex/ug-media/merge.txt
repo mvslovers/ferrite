@@ -1,0 +1,2 @@
+$ ferrite dasd copy ../../media/mvsce-4.1.2/DASD/mvsres.3350 merged.cckd --shadow "images/MVS1/dasd/mvsres_*.3350"
+../../media/mvsce-4.1.2/DASD/mvsres.3350 copied to merged.cckd

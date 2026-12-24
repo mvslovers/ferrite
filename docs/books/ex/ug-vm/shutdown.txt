@@ -1,0 +1,30 @@
+FE0502I 009: REQUEST pressed, the line goes to the next read
+19:25:57
+19:25:57 CP
+FE0502I 009: REQUEST pressed, the line goes to the next read
+19:25:59 enable all
+19:25:59 COMMAND COMPLETE
+19:26:36 GRAF 0C0 LOGOFF AS CMSUSER  USERS = 004
+FE0502I 009: REQUEST pressed, the line goes to the next read
+19:26:38
+19:26:38 CP
+FE0502I 009: REQUEST pressed, the line goes to the next read
+19:26:40 force cmsuser
+19:26:40 CMSUSER NOT LOGGED ON
+FE0503I 009: audible alarm
+FE0502I 009: REQUEST pressed, the line goes to the next read
+19:27:11
+19:27:11 CP
+FE0502I 009: REQUEST pressed, the line goes to the next read
+19:27:12 shutdown
+FE0503I 009: audible alarm
+
+
+DMKCKP960I System WARM START data saved
+
+DMKCKP961W System Shutdown Complete
+FE0503I 009: audible alarm
+
+FE0210W disabled wait, PSW 000A000000000008
+ Ferrite  VM370CE  |  disabled wait
+==>

@@ -1,0 +1,272 @@
+# The host side of the template's devices that carry no medium, after
+# VM/370 CE V1R1.2's vm370ce.conf. A DASD device has no entry here: it
+# is not attached until a system puts its pack on it (`ferrite cpc new
+# --from`). The operator's console, a 3215-C: the OPERATOR userid logs
+# on here. Lines of ferrite run that begin with / go to it (/enable all,
+# as the release's hercules.rc does after the IPL; /shutdown), what it
+# prints goes to standard output.
+[device."009"]
+backend = "integrated"
+# The typewriter terminal 00A, a 1052 (vm370ce.conf: `000A 1052
+# NOPROMPT`): a telnet client in line mode on the TN3270 port reaches it
+# (terminal type `ansi@00A`, or any that is not a 3270's: 00A is the
+# first free line console). Without a client it is not ready; CP takes
+# it as a terminal once `/enable all` has run.
+[device."00A"]
+backend = "telnet"
+# The reader takes decks from a socket on port 3505, text, this host
+# only (the release's reader reads io/card.txt, which it does not ship).
+[device."00C"]
+backend = "socket-reader"
+port = 3505
+[device."00D"]
+backend = "punch-file"
+path = "punchcards/punch.txt"
+[device."00E"]
+backend = "print-file"
+path = "printers/print1.listing"
+[device."00F"]
+backend = "print-file"
+path = "printers/print2.listing"
+# The displays, all in the group VM: 3277s at 0C0-0DF, 1C8-1CF, 2C8-2CF,
+# 3C8-3CF and 3278-4s at 1C0-1C7, 2C0-2C7, 3C0-3C7 in DMKRIO.
+[device."0C0"]
+backend = "tn3270"
+group = "VM"
+[device."0C1"]
+backend = "tn3270"
+group = "VM"
+[device."0C2"]
+backend = "tn3270"
+group = "VM"
+[device."0C3"]
+backend = "tn3270"
+group = "VM"
+[device."0C4"]
+backend = "tn3270"
+group = "VM"
+[device."0C5"]
+backend = "tn3270"
+group = "VM"
+[device."0C6"]
+backend = "tn3270"
+group = "VM"
+[device."0C7"]
+backend = "tn3270"
+group = "VM"
+[device."0C8"]
+backend = "tn3270"
+group = "VM"
+[device."0C9"]
+backend = "tn3270"
+group = "VM"
+[device."0CA"]
+backend = "tn3270"
+group = "VM"
+[device."0CB"]
+backend = "tn3270"
+group = "VM"
+[device."0CC"]
+backend = "tn3270"
+group = "VM"
+[device."0CD"]
+backend = "tn3270"
+group = "VM"
+[device."0CE"]
+backend = "tn3270"
+group = "VM"
+[device."0CF"]
+backend = "tn3270"
+group = "VM"
+[device."0D0"]
+backend = "tn3270"
+group = "VM"
+[device."0D1"]
+backend = "tn3270"
+group = "VM"
+[device."0D2"]
+backend = "tn3270"
+group = "VM"
+[device."0D3"]
+backend = "tn3270"
+group = "VM"
+[device."0D4"]
+backend = "tn3270"
+group = "VM"
+[device."0D5"]
+backend = "tn3270"
+group = "VM"
+[device."0D6"]
+backend = "tn3270"
+group = "VM"
+[device."0D7"]
+backend = "tn3270"
+group = "VM"
+[device."0D8"]
+backend = "tn3270"
+group = "VM"
+[device."0D9"]
+backend = "tn3270"
+group = "VM"
+[device."0DA"]
+backend = "tn3270"
+group = "VM"
+[device."0DB"]
+backend = "tn3270"
+group = "VM"
+[device."0DC"]
+backend = "tn3270"
+group = "VM"
+[device."0DD"]
+backend = "tn3270"
+group = "VM"
+[device."0DE"]
+backend = "tn3270"
+group = "VM"
+[device."0DF"]
+backend = "tn3270"
+group = "VM"
+[device."1C0"]
+backend = "tn3270"
+group = "VM"
+[device."1C1"]
+backend = "tn3270"
+group = "VM"
+[device."1C2"]
+backend = "tn3270"
+group = "VM"
+[device."1C3"]
+backend = "tn3270"
+group = "VM"
+[device."1C4"]
+backend = "tn3270"
+group = "VM"
+[device."1C5"]
+backend = "tn3270"
+group = "VM"
+[device."1C6"]
+backend = "tn3270"
+group = "VM"
+[device."1C7"]
+backend = "tn3270"
+group = "VM"
+[device."1C8"]
+backend = "tn3270"
+group = "VM"
+[device."1C9"]
+backend = "tn3270"
+group = "VM"
+[device."1CA"]
+backend = "tn3270"
+group = "VM"
+[device."1CB"]
+backend = "tn3270"
+group = "VM"
+[device."1CC"]
+backend = "tn3270"
+group = "VM"
+[device."1CD"]
+backend = "tn3270"
+group = "VM"
+[device."1CE"]
+backend = "tn3270"
+group = "VM"
+[device."1CF"]
+backend = "tn3270"
+group = "VM"
+[device."2C0"]
+backend = "tn3270"
+group = "VM"
+[device."2C1"]
+backend = "tn3270"
+group = "VM"
+[device."2C2"]
+backend = "tn3270"
+group = "VM"
+[device."2C3"]
+backend = "tn3270"
+group = "VM"
+[device."2C4"]
+backend = "tn3270"
+group = "VM"
+[device."2C5"]
+backend = "tn3270"
+group = "VM"
+[device."2C6"]
+backend = "tn3270"
+group = "VM"
+[device."2C7"]
+backend = "tn3270"
+group = "VM"
+[device."2C8"]
+backend = "tn3270"
+group = "VM"
+[device."2C9"]
+backend = "tn3270"
+group = "VM"
+[device."2CA"]
+backend = "tn3270"
+group = "VM"
+[device."2CB"]
+backend = "tn3270"
+group = "VM"
+[device."2CC"]
+backend = "tn3270"
+group = "VM"
+[device."2CD"]
+backend = "tn3270"
+group = "VM"
+[device."2CE"]
+backend = "tn3270"
+group = "VM"
+[device."2CF"]
+backend = "tn3270"
+group = "VM"
+[device."3C0"]
+backend = "tn3270"
+group = "VM"
+[device."3C1"]
+backend = "tn3270"
+group = "VM"
+[device."3C2"]
+backend = "tn3270"
+group = "VM"
+[device."3C3"]
+backend = "tn3270"
+group = "VM"
+[device."3C4"]
+backend = "tn3270"
+group = "VM"
+[device."3C5"]
+backend = "tn3270"
+group = "VM"
+[device."3C6"]
+backend = "tn3270"
+group = "VM"
+[device."3C7"]
+backend = "tn3270"
+group = "VM"
+[device."3C8"]
+backend = "tn3270"
+group = "VM"
+[device."3C9"]
+backend = "tn3270"
+group = "VM"
+[device."3CA"]
+backend = "tn3270"
+group = "VM"
+[device."3CB"]
+backend = "tn3270"
+group = "VM"
+[device."3CC"]
+backend = "tn3270"
+group = "VM"
+[device."3CD"]
+backend = "tn3270"
+group = "VM"
+[device."3CE"]
+backend = "tn3270"
+group = "VM"
+[device."3CF"]
+backend = "tn3270"
+group = "VM"

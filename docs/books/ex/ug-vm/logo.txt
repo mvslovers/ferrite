@@ -1,0 +1,24 @@
+VM/370 Online
+
+
+
+                          VV        VV    MM        MM
+                          VV        VV    MMM      MMM
+                   3333333333     777777777777    MM00000000
+                  333333333333    77777777777MM  MM0000000000
+                  33      VV33    77VV    77  MMMM00MM      00
+                           V33     VV    77M   MM 00MM      00
+                            33    VV    77MM      00MM      00
+                         3333VV  VV    77 MM      00MM      00
+                         3333 VVVV     77 MM      00MM      00
+                            33 VV      77 MM      00MM      00
+                            33         77         00        00
+                  33        33         77         00        00
+                  333333333333         77          0000000000
+                   3333333333          77           00000000
+
+                     VM/370 Community Edition V1 Release 1.2
+
+
+
+                                                            RUNNING   VM370CE

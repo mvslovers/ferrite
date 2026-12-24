@@ -1,0 +1,24 @@
+LOGON CMSUSER
+ENTER PASSWORD:
+
+LOGON AT 19:25:39 GMT TUESDAY 12/22/26
+VM Community Edition V1 R1.2
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                            VM READ   VM370CE

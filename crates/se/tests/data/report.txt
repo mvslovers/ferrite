@@ -1,0 +1,120 @@
+TIME 09.30 DATE 26.346   FERRITE IOCP 0.9.0   STATEMENT LISTING, IGNORE=YES   PAGE 001
+
+LINE   STATEMENT
+
+     1 * The configuration of the report's golden file (D223): a string
+     2 * switch, 340-343 on control units 070 and 090, and 460-461 on
+     3 * channels 1 and 2, whose S/370 addresses are 160-161 (ICP054I).
+     4 * The 3350s have no timeout. CHPID 40 is on side B.
+     5          ID    MSG1='GOLDEN REPORT',MSG2='D223'
+     6          CHPID PATH=((00,0,0)),TYPE=BY
+     7          CHPID PATH=((03,1,0),(04,2,0),(07,3,0),(12,4,0)),TYPE=BL
+     8          CHPID PATH=((40,5,0)),TYPE=BL
+     9          CNTLUNIT CUNUMBR=000,PATH=00,SHARED=N,UNIT=2821,              X
+    10                UNITADD=((0C,2))
+    11          CNTLUNIT CUNUMBR=030,PATH=(03,04),SHARED=N,UNIT=3830,         X
+    12                UNITADD=((60,8))
+    13          CNTLUNIT CUNUMBR=070,PATH=07,SHARED=N,UNIT=3830,              X
+    14                UNITADD=((40,16))
+    15          CNTLUNIT CUNUMBR=090,PATH=12,SHARED=N,UNIT=3830,              X
+    16                UNITADD=((40,16))
+    17          CNTLUNIT CUNUMBR=050,PATH=40,SHARED=N,UNIT=3830,              X
+    18                UNITADD=((50,8))
+    19          IODEVICE ADDRESS=00C,UNIT=2540R,CUNUMBR=000
+    20          IODEVICE ADDRESS=00D,UNIT=1403,CUNUMBR=000,TIMEOUT=Y
+    21          IODEVICE ADDRESS=(460,2),UNIT=3330,CUNUMBR=030
+       ICP054I **WARNING** device 460 is on channel 1: S/370 address 160
+       ICP054I **WARNING** device 461 is on channel 1: S/370 address 161
+    22          IODEVICE ADDRESS=(340,4),UNIT=3350,CUNUMBR=(070,090),TIMEOUT=N
+    23          IODEVICE ADDRESS=(550,2),UNIT=3330,CUNUMBR=050
+
+TOTAL MESSAGES: 0002   WARNING MESSAGES: 0002   ERROR MESSAGES: 0000
+TIME 09.30 DATE 26.346   FERRITE IOCP 0.9.0   CHPID SUMMARY REPORT   PAGE 001
+REPORT SOURCE IS CARD INPUT   MODIFIED BY SCREEN INPUT=NO   ACTIVE=NA   UPDATED=NA
+ID1= GOLDEN REPORT
+ID2= D223
+
+CHPID CHANNEL CHANNEL MODE  SIDE
+      NUMBER  SET
+
+00    0       0       BYTE  A
+03    1       0       BLOCK A
+04    2       0       BLOCK A
+07    3       0       BLOCK A
+12    4       0       BLOCK A
+40    5       0       BLOCK B
+
+TOTAL CHANNEL PATHS: 0006
+TIME 09.30 DATE 26.346   FERRITE IOCP 0.9.0   I/O DEVICE REPORT   PAGE 001
+REPORT SOURCE IS CARD INPUT   MODIFIED BY SCREEN INPUT=NO   ACTIVE=NA   UPDATED=NA
+ID1= GOLDEN REPORT
+ID2= D223
+
+DEVICE UNIT DEVICE MODEL TIMEOUT CNTL UNIT PROTOCOL CHPID SIDE 370 CHAN 370 CHAN 370 SUB-CHAN
+NUMBER ADDR TYPE                 NUMBER                        SET      ADDR     ASSIGNED
+
+00C    0C   2540R        YES     000       D        00    A    0        00C      UNSHARED
+00D    0D   1403         YES     000       D        00    A    0        00D      UNSHARED
+340    40   3350         NO      070       D        07    A    0        340      UNSHARED
+                                 090       D        12    A    0        440      UNSHARED
+341    41   3350         NO      070       D        07    A    0        341      UNSHARED
+                                 090       D        12    A    0        441      UNSHARED
+342    42   3350         NO      070       D        07    A    0        342      UNSHARED
+                                 090       D        12    A    0        442      UNSHARED
+343    43   3350         NO      070       D        07    A    0        343      UNSHARED
+                                 090       D        12    A    0        443      UNSHARED
+460    60   3330         YES     030       D        03    A    0        160      UNSHARED
+                                 030       D        04    A    0        260      UNSHARED
+461    61   3330         YES     030       D        03    A    0        161      UNSHARED
+                                 030       D        04    A    0        261      UNSHARED
+550    50   3330         YES     050       D        40    B    0        550      UNSHARED
+551    51   3330         YES     050       D        40    B    0        551      UNSHARED
+
+TOTALS FOR DEVICES AND CONTROL UNITS:
+370 MODE--CHANNEL SET 0: 0010 DEVICES
+370 MODE--CHANNEL SET 1: 0000 DEVICES
+0010 DEVICES, 0005 CONTROL UNITS
+TIME 09.30 DATE 26.346   FERRITE IOCP 0.9.0   CHPID REPORT   PAGE 001
+REPORT SOURCE IS CARD INPUT   MODIFIED BY SCREEN INPUT=NO   ACTIVE=NA   UPDATED=NA
+ID1= GOLDEN REPORT
+ID2= D223
+
+CHPID 370  370  SIDE MODE  CNTL UNIT CNTL UNIT PROTOCOL           UNIT ADDR DEVICE UNIT DEVICE
+      CHAN SET             NUMBER    TYPE                         RANGE     NUMBER ADDR TYPE-MODEL
+
+00    0    0    A    BYTE
+                           000       2821      D.C. INTERLOCK
+                                                                  0C-0D
+                                                                            00C    0C   2540R
+                                                                            00D    0D   1403
+03    1    0    A    BLOCK
+                           030       3830      D.C. INTERLOCK
+                                                                  60-67
+                                                                            460    60   3330
+                                                                            461    61   3330
+04    2    0    A    BLOCK
+                           030       3830      D.C. INTERLOCK
+                                                                  60-67
+                                                                            460    60   3330
+                                                                            461    61   3330
+07    3    0    A    BLOCK
+                           070       3830      D.C. INTERLOCK
+                                                                  40-4F
+                                                                            340    40   3350
+                                                                            341    41   3350
+                                                                            342    42   3350
+                                                                            343    43   3350
+12    4    0    A    BLOCK
+                           090       3830      D.C. INTERLOCK
+                                                                  40-4F
+                                                                            340    40   3350
+                                                                            341    41   3350
+                                                                            342    42   3350
+                                                                            343    43   3350
+40    5    0    B    BLOCK
+                           050       3830      D.C. INTERLOCK
+                                                                  50-57
+                                                                            550    50   3330
+                                                                            551    51   3330
+
+TOTAL CHANNEL PATHS: 0006   CONTROL UNITS: 0005   DEVICES: 0010

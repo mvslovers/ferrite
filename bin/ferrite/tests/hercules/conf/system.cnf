@@ -1,0 +1,62 @@
+#
+# A Hercules configuration for the test of `ferrite import hercules`
+# (bin/ferrite/tests/import.rs), of the kind of MVS/CE's and TK4-'s:
+# INCLUDE, symbols, ranges, comments, and a device of each kind.
+#
+ARCHMODE  S/370
+CPUSERIAL 134001
+CPUMODEL  0148
+MAINSIZE  ${MAINSIZE:=16}
+NUMCPU    2           # two CPUs
+CNSLPORT  3270
+OSTAILOR  QUIET
+DIAG8CMD  ENABLE ECHO
+TZOFFSET  +0000
+DEFSYM    DASD  "DASD"
+facility enable HERC_TCPIP_EXTENSION
+facility enable HERC_TCPIP_PROB_STATE
+#
+# unit record devices
+#
+000C    3505    localhost:3505 sockdev autopad trunc ascii eof
+001C    3505    jcl/dummy eof ascii
+000D    3525    punchcards/pch00d.txt ebcdic
+000E    1403    printers/prt00e.txt
+000F    3211    printers/prt00f.txt
+#
+# tapes
+#
+0100.2  3420    *
+0470    3480    *
+#
+# DASD
+#
+0150    3350    $(DASD)/mvsres.3350
+0151    3350    $(DASD)/page.3350 ro sf=shadow/page_*.3350
+0160    3340    $(DASD)/page00.160
+0180    3380    $(DASD)/pub000.3380
+0190    3390    $(DASD)/pub001.3390 cu=3880
+0191    3390    localhost:3990:0191
+0192    3370    localhost:3990
+0220.2  2314    $(DASD)/sortw.$(CUU)
+#
+# consoles and displays
+#
+INCLUDE conf/${CONS:=intcons}.cnf
+0010    3270    console
+0400.8  3270    TSO
+0408    3287
+#
+# communications
+#
+0500    CTCE    30882 127.0.0.1 30880
+0610    CTCT    17610 127.0.0.1 18610 1024
+0611    CTCT    17611 127.0.0.1 18611 1024
+0660    3705    lport=37051 locncpnm=N07
+0670    2703    dial=in lport=37801 lnctl=bsc
+0680    2703    dial=in lport=33351 lnctl=tele2 uctrans=yes term=tty skip=88C9DF
+0688    2703    dial=in lport=27411 lnctl=ibm1 term=2741 skip=5EDE code=corr
+#
+# local additions
+#
+${LOCALCNF:=INCLUDE conf/local/custom.cnf}

@@ -1,0 +1,11 @@
+* The I/O configuration of the example (S/370 mode, GC28-1027)
+         ID    MSG1='ECHO EXAMPLE'
+         CHPID PATH=((00,0,0)),TYPE=BY
+         CHPID PATH=((01,1,0),(02,2,0)),TYPE=BL
+         CNTLUNIT CUNUMBR=000,PATH=00,SHARED=N,UNIT=2821,              X
+               UNITADD=((0C,4))
+         CNTLUNIT CUNUMBR=020,PATH=02,SHARED=N,UNIT=3274,              X
+               UNITADD=((40,8))
+         IODEVICE ADDRESS=00C,UNIT=2540R,CUNUMBR=000
+         IODEVICE ADDRESS=00E,UNIT=1403,CUNUMBR=000
+         IODEVICE ADDRESS=(240,8),UNIT=3278,MODEL=2,CUNUMBR=020

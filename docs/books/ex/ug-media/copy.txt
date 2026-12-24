@@ -1,0 +1,2 @@
+$ ferrite dasd copy work01.cckd work01.ckd --format ckd
+work01.cckd copied to work01.ckd

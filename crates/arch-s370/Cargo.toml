@@ -1,0 +1,27 @@
+[package]
+name = "ferrite-arch-s370"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Counters of the interpreter's paths (src/stats.rs).
+stats = []
+
+[dependencies]
+ferrite-arch.workspace = true
+ferrite-ccw.workspace = true
+ferrite-isa.workspace = true
+ferrite-mem.workspace = true
+
+[dev-dependencies]
+ferrite-ccw.workspace = true
+ferrite-devices.workspace = true
+ferrite-media.workspace = true
+ferrite-oracle = { path = "../oracle" }

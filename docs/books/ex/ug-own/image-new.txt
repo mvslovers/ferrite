@@ -1,0 +1,41 @@
+$ ferrite image new --cpc TEST --system tk5 --fetch
+FE0833I system tk5 (MVS 3.8j TK5 update-6) checked against the hardware of CPC TEST (IOCDS A0): no error, no warning
+FE0830I tk5: fetching mvs-tk5.zip, 447 MiB, from www.prince-webdesign.nl: MVS 3.8j TK5 update-6 of Rob Prins, under its publisher's terms (https://www.prince-webdesign.nl/tk5)
+FE0830I tk5: 64 of 447 MiB fetched, 14 %
+FE0830I tk5: 128 of 447 MiB fetched, 28 %
+FE0830I tk5: 192 of 447 MiB fetched, 42 %
+FE0830I tk5: 256 of 447 MiB fetched, 57 %
+FE0830I tk5: 320 of 447 MiB fetched, 71 %
+FE0830I tk5: 384 of 447 MiB fetched, 85 %
+FE0830I tk5: mvs-tk5.zip has the SHA-256 that the system names; 15 files of it unpacked to /home/ferrite/.local/share/ferrite/downloads/tk5-update-6, which may be removed once the bases are placed
+FE0826I /home/ferrite/.local/share/ferrite/downloads/tk5-update-6/dasd/tk5res.390: SHA-256 3492688c8f374115236f24d6cb9bd36f8ac8f170e3cbcf1ba98342e7ca190d3e as in MVS 3.8j TK5 update-6
+FE0826I /home/ferrite/.local/share/ferrite/downloads/tk5-update-6/dasd/tk5cat.391: SHA-256 ea41aea7f7a1f5db83e2b8839ccdd05984cafcaeb7b246113964c36b25f0cc80 as in MVS 3.8j TK5 update-6
+FE0826I /home/ferrite/.local/share/ferrite/downloads/tk5-update-6/dasd/tk5dlb.392: SHA-256 b4bfdac81dda20b7cc287bfefa46185479a9aedec25d96b8b07d8eb8be6e8dfd as in MVS 3.8j TK5 update-6
+FE0826I /home/ferrite/.local/share/ferrite/downloads/tk5-update-6/dasd/int001.380: SHA-256 f521d6c6e80dfcb9a5a92052d28577c77a5fab9df694ac28a1e7c7bd2e564009 as in MVS 3.8j TK5 update-6
+FE0826I /home/ferrite/.local/share/ferrite/downloads/tk5-update-6/dasd/tso001.190: SHA-256 c535afe590db08f7c0dcab054414f9a95ddf41276ca2a200ba9aef6ca45929e9 as in MVS 3.8j TK5 update-6
+FE0826I /home/ferrite/.local/share/ferrite/downloads/tk5-update-6/dasd/tso002.191: SHA-256 0f1ee958a84a82b2678825d373142a57557c0f1df6461e3f4d678b0165b0073d as in MVS 3.8j TK5 update-6
+FE0826I /home/ferrite/.local/share/ferrite/downloads/tk5-update-6/dasd/tso003.192: SHA-256 6c8d233d84a6589708fd7e95e927cfba7d5fdc212e1e03da624379bb10d0bcdc as in MVS 3.8j TK5 update-6
+FE0826I /home/ferrite/.local/share/ferrite/downloads/tk5-update-6/dasd/page00.248: SHA-256 d949a1b164344b334e47664f8c8a44f32bd2bbdce32cea5e4cb263f20d80671d as in MVS 3.8j TK5 update-6
+FE0826I /home/ferrite/.local/share/ferrite/downloads/tk5-update-6/dasd/spool0.249: SHA-256 2e745ea4027145a9f5cee727586ff4d0c49c102274e8f764f8515fd94499a0e7 as in MVS 3.8j TK5 update-6
+FE0826I /home/ferrite/.local/share/ferrite/downloads/tk5-update-6/dasd/work01.290: SHA-256 e8b78ff252b3ad4045aa37dfb169013d413e2e81032b84c20f8a7d1742010324 as in MVS 3.8j TK5 update-6
+FE0826I /home/ferrite/.local/share/ferrite/downloads/tk5-update-6/dasd/work02.291: SHA-256 498ce125008bc6c18274f04ab9312a724b899d68b6b2b9bde3dd7a110240ca9a as in MVS 3.8j TK5 update-6
+FE0826I /home/ferrite/.local/share/ferrite/downloads/tk5-update-6/dasd/work03.292: SHA-256 4a483d1fdc76a71424a033ad04fdb05c3a7c2b252a701710a8d873a2668e4998 as in MVS 3.8j TK5 update-6
+FE0826I /home/ferrite/.local/share/ferrite/downloads/tk5-update-6/dasd/work04.293: SHA-256 ce9ccd45cb806e016cd0141d9538228e19c1be847e9108a3aa428947332b006f as in MVS 3.8j TK5 update-6
+FE0826I /home/ferrite/.local/share/ferrite/downloads/tk5-update-6/dasd/tk5001.298: SHA-256 d3cdfe2608072d6bd8acb427938e6b2ff10c63721493ff6dd7c1d15a45ae3e3a as in MVS 3.8j TK5 update-6
+FE0826I /home/ferrite/.local/share/ferrite/downloads/tk5-update-6/dasd/tk5002.299: SHA-256 5cca0b6ee2131e205e71e3eeae72733b9263b20edf845ca618dd319062c50232 as in MVS 3.8j TK5 update-6
+FE0827I /home/ferrite/.local/share/ferrite/media/tk5-update-6/dasd/tk5res.390: placed, SHA-256 3492688c8f374115236f24d6cb9bd36f8ac8f170e3cbcf1ba98342e7ca190d3e
+FE0827I /home/ferrite/.local/share/ferrite/media/tk5-update-6/dasd/tk5cat.391: placed, SHA-256 ea41aea7f7a1f5db83e2b8839ccdd05984cafcaeb7b246113964c36b25f0cc80
+FE0827I /home/ferrite/.local/share/ferrite/media/tk5-update-6/dasd/tk5dlb.392: placed, SHA-256 b4bfdac81dda20b7cc287bfefa46185479a9aedec25d96b8b07d8eb8be6e8dfd
+FE0827I /home/ferrite/.local/share/ferrite/media/tk5-update-6/dasd/int001.380: placed, SHA-256 f521d6c6e80dfcb9a5a92052d28577c77a5fab9df694ac28a1e7c7bd2e564009
+FE0827I /home/ferrite/.local/share/ferrite/media/tk5-update-6/dasd/tso001.190: placed, SHA-256 c535afe590db08f7c0dcab054414f9a95ddf41276ca2a200ba9aef6ca45929e9
+FE0827I /home/ferrite/.local/share/ferrite/media/tk5-update-6/dasd/tso002.191: placed, SHA-256 0f1ee958a84a82b2678825d373142a57557c0f1df6461e3f4d678b0165b0073d
+FE0827I /home/ferrite/.local/share/ferrite/media/tk5-update-6/dasd/tso003.192: placed, SHA-256 6c8d233d84a6589708fd7e95e927cfba7d5fdc212e1e03da624379bb10d0bcdc
+FE0827I /home/ferrite/.local/share/ferrite/media/tk5-update-6/dasd/page00.248: placed, SHA-256 d949a1b164344b334e47664f8c8a44f32bd2bbdce32cea5e4cb263f20d80671d
+FE0827I /home/ferrite/.local/share/ferrite/media/tk5-update-6/dasd/spool0.249: placed, SHA-256 2e745ea4027145a9f5cee727586ff4d0c49c102274e8f764f8515fd94499a0e7
+FE0827I /home/ferrite/.local/share/ferrite/media/tk5-update-6/dasd/work01.290: placed, SHA-256 e8b78ff252b3ad4045aa37dfb169013d413e2e81032b84c20f8a7d1742010324
+FE0827I /home/ferrite/.local/share/ferrite/media/tk5-update-6/dasd/work02.291: placed, SHA-256 498ce125008bc6c18274f04ab9312a724b899d68b6b2b9bde3dd7a110240ca9a
+FE0827I /home/ferrite/.local/share/ferrite/media/tk5-update-6/dasd/work03.292: placed, SHA-256 4a483d1fdc76a71424a033ad04fdb05c3a7c2b252a701710a8d873a2668e4998
+FE0827I /home/ferrite/.local/share/ferrite/media/tk5-update-6/dasd/work04.293: placed, SHA-256 ce9ccd45cb806e016cd0141d9538228e19c1be847e9108a3aa428947332b006f
+FE0827I /home/ferrite/.local/share/ferrite/media/tk5-update-6/dasd/tk5001.298: placed, SHA-256 d3cdfe2608072d6bd8acb427938e6b2ff10c63721493ff6dd7c1d15a45ae3e3a
+FE0827I /home/ferrite/.local/share/ferrite/media/tk5-update-6/dasd/tk5002.299: placed, SHA-256 5cca0b6ee2131e205e71e3eeae72733b9263b20edf845ca618dd319062c50232
+FE0834I image TK5 on CPC TEST in /home/ferrite/.local/share/ferrite/cpcs/TEST: the system tk5 (MVS 3.8j TK5 update-6), 15 volumes, their shadow files in images/TK5/dasd/; 15 bases in /home/ferrite/.local/share/ferrite/media/tk5-update-6, 15 placed now and 0 there already; the system's files at the CPC's level: profiles/load/default.toml, scripts/shutdown

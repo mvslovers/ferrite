@@ -1,0 +1,8 @@
+# The CPC of the example: one S/370 CPU with 1 MiB of storage.
+name = "ECHO"
+model = "3033"
+storage = 1
+
+[tn3270]
+port = 3270
+bind = "127.0.0.1"

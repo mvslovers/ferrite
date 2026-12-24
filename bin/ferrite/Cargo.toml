@@ -1,0 +1,51 @@
+[package]
+name = "ferrite"
+description = "Ferrite: the emulator's executable"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+crossterm = "0.29"
+ferrite-arch-s370.workspace = true
+ferrite-ccw.workspace = true
+ferrite-command.workspace = true
+ferrite-control.workspace = true
+ferrite-cpc.workspace = true
+ferrite-dasd.workspace = true
+ferrite-devices.workspace = true
+ferrite-host.workspace = true
+ferrite-media.workspace = true
+ferrite-mem.workspace = true
+ferrite-se.workspace = true
+ferrite-se-server.workspace = true
+ferrite-system.workspace = true
+
+# Ctrl-C, SIGTERM, SIGHUP, SIGQUIT and SIGTSTP told apart (D183):
+# signal-hook, already in Cargo.lock through crossterm (licence
+# MIT or Apache-2.0, checked by cargo-deny). Windows has only Ctrl-C and
+# Ctrl-Break, which ctrlc takes, as Ctrl-C.
+[target.'cfg(unix)'.dependencies]
+signal-hook = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+ctrlc = "3.5"
+
+[dev-dependencies]
+# The control interface's suite (D224 Q9).
+ferrite-control = { workspace = true, features = ["suite"] }
+# The SE's record (D251).
+ferrite-se-api.workspace = true
+# A TN3270 session through the SE's tunnel, negotiated by the client's
+# side of crates/tn3270 (D241).
+ferrite-se-client.workspace = true
+ferrite-tn3270.workspace = true
+# The import's tests read the files it wrote as TOML: the workspace's
+# toml, which ferrite-se reads cpc.toml with.
+toml.workspace = true

@@ -1,0 +1,9 @@
+$ ftp localhost 2121
+Connected to localhost.
+220 MVS 3.8j FTPD Server
+Name (localhost:ferrite): IBMUSER
+331 Send password please.
+Password:
+230 IBMUSER is logged on.  Working directory is "IBMUSER.".
+Remote system type is MVS.
+ftp>

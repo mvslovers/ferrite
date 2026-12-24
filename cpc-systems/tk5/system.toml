@@ -1,0 +1,180 @@
+# The system MVS 3.8j TK5 update 6: what Ferrite needs of the release,
+# by name, size and SHA-256, and nothing of it, and what the system
+# needs of the CPC's hardware. The release is its publisher's, under the
+# publisher's terms: get it from the page below and unpack it with your
+# own tools, then `ferrite cpc new <name> --from tk5 <directory>`, the
+# directory the archive unpacks to. The archive is the whole system with
+# update 6 in it (its volumes of 2026-11-30, conf/tk5.cnf of
+# 2026-12-01); the page's separate update archive is for a system of
+# update 5, and its volumes are not these.
+system = "tk5"
+title = "MVS 3.8j TK5"
+version = "update-6"
+publisher = "Rob Prins"
+page = "https://www.prince-webdesign.nl/tk5"
+archive = "mvs-tk5.zip"
+archive_sha256 = "8c5e42f6083fb52c8c9b904a12fbc6a70398ced219134318e49157f327112968"
+# Where `ferrite systems fetch tk5` gets it, at the user's word.
+url = "https://www.prince-webdesign.nl/images/downloads/mvs-tk5.zip"
+archive_size = 468269935
+archive_dir = "mvs-tk5"
+unpacks_to = "mvs-tk5"
+# The hardware template the system was accepted on, which `ferrite cpc
+# new --from tk5` takes unless `--template` names another, and the
+# image's name offered by default.
+template = "3033-tk5"
+image = "TK5"
+# The release's volumes: each on its device, of the device type the
+# system was generated with, from its release file (`file` below).
+volume = [
+    { device = "390", type = "3390", file = "dasd/tk5res.390" },
+    { device = "391", type = "3390", file = "dasd/tk5cat.391" },
+    { device = "392", type = "3390", file = "dasd/tk5dlb.392" },
+    { device = "380", type = "3380", file = "dasd/int001.380" },
+    { device = "190", type = "3390", file = "dasd/tso001.190" },
+    { device = "191", type = "3390", file = "dasd/tso002.191" },
+    { device = "192", type = "3390", file = "dasd/tso003.192" },
+    { device = "248", type = "3350", file = "dasd/page00.248" },
+    { device = "249", type = "3350", file = "dasd/spool0.249" },
+    { device = "290", type = "3390", file = "dasd/work01.290" },
+    { device = "291", type = "3390", file = "dasd/work02.291" },
+    { device = "292", type = "3390", file = "dasd/work03.292" },
+    { device = "293", type = "3390", file = "dasd/work04.293" },
+    { device = "298", type = "3390", file = "dasd/tk5001.298" },
+    { device = "299", type = "3390", file = "dasd/tk5002.299" },
+]
+# The other devices of the system's generation, by device number, type
+# (the IOCP's UNIT, with its MODEL) and, where the system depends on it,
+# the model of the control unit in cpc.toml.
+device = [
+    { device = "002", type = "3211" },
+    { device = "009", type = "3215" },
+    { device = "00C", type = "3505" },
+    { device = "00D", type = "3525" },
+    { device = "00E", count = 2, type = "1403" },
+    { device = "010", type = "3278-2", cu = "41D" },
+    { device = "01F", type = "3215" },
+    { device = "0C0", count = 7, type = "3278-2", cu = "41D" },
+    { device = "0C7", type = "3287", cu = "41D" },
+    { device = "10C", type = "3505" },
+    { device = "10D", type = "3525" },
+    { device = "30E", type = "1403" },
+    { device = "3C0", count = 8, type = "3278-4", cu = "41D" },
+    { device = "480", type = "3420" },
+    { device = "610", count = 2, type = "CTCA" },
+    { device = "660", count = 12, type = "3705" },
+    { device = "670", count = 4, type = "2703" },
+    { device = "680", count = 4, type = "2703" },
+    { device = "688", count = 8, type = "2703" },
+]
+
+# What the system needs of the CPC's hardware: the check refuses a CPC
+# without it. `cpus`: at least `min`; more than `max`, the most the
+# system was accepted with, is a warning. `storage` in MiB.
+[requires]
+architecture = "S/370"
+cpus = { min = 1, max = 1 }
+storage = { min = 16 }
+# `facilities`: what the functions in the README use, HTTPD's and FTPD's
+# X'75' and TSO's SHUTDOWN DIAGNOSE X'008'.
+facilities = ["tcpip", "diag8"]
+
+# What the release's configuration has beyond that: the check warns of
+# a CPC without it (PDS 8.6 and IMON/370's function R need IPM and DXR).
+[wants]
+facilities = ["hercules-370-extension", "hercules-ipm-dxr"]
+
+# The release's volumes, relative to the directory the archive unpacks
+# to; each becomes a read-only base of the shared media library,
+# `media/tk5-update-6/<path>`. `form` is the file's format as released:
+# `cckd` (compressed CKD) is the base as it is.
+
+[[file]]
+path = "dasd/tk5res.390"
+size = 51683813
+sha256 = "3492688c8f374115236f24d6cb9bd36f8ac8f170e3cbcf1ba98342e7ca190d3e"
+form = "cckd"
+
+[[file]]
+path = "dasd/tk5cat.391"
+size = 9615234
+sha256 = "ea41aea7f7a1f5db83e2b8839ccdd05984cafcaeb7b246113964c36b25f0cc80"
+form = "cckd"
+
+[[file]]
+path = "dasd/tk5dlb.392"
+size = 32389658
+sha256 = "b4bfdac81dda20b7cc287bfefa46185479a9aedec25d96b8b07d8eb8be6e8dfd"
+form = "cckd"
+
+[[file]]
+path = "dasd/int001.380"
+size = 8612627
+sha256 = "f521d6c6e80dfcb9a5a92052d28577c77a5fab9df694ac28a1e7c7bd2e564009"
+form = "cckd"
+
+[[file]]
+path = "dasd/tso001.190"
+size = 464499
+sha256 = "c535afe590db08f7c0dcab054414f9a95ddf41276ca2a200ba9aef6ca45929e9"
+form = "cckd"
+
+[[file]]
+path = "dasd/tso002.191"
+size = 145826
+sha256 = "0f1ee958a84a82b2678825d373142a57557c0f1df6461e3f4d678b0165b0073d"
+form = "cckd"
+
+[[file]]
+path = "dasd/tso003.192"
+size = 797800
+sha256 = "6c8d233d84a6589708fd7e95e927cfba7d5fdc212e1e03da624379bb10d0bcdc"
+form = "cckd"
+
+[[file]]
+path = "dasd/page00.248"
+size = 5354547
+sha256 = "d949a1b164344b334e47664f8c8a44f32bd2bbdce32cea5e4cb263f20d80671d"
+form = "cckd"
+
+[[file]]
+path = "dasd/spool0.249"
+size = 2622861
+sha256 = "2e745ea4027145a9f5cee727586ff4d0c49c102274e8f764f8515fd94499a0e7"
+form = "cckd"
+
+[[file]]
+path = "dasd/work01.290"
+size = 739204
+sha256 = "e8b78ff252b3ad4045aa37dfb169013d413e2e81032b84c20f8a7d1742010324"
+form = "cckd"
+
+[[file]]
+path = "dasd/work02.291"
+size = 699106
+sha256 = "498ce125008bc6c18274f04ab9312a724b899d68b6b2b9bde3dd7a110240ca9a"
+form = "cckd"
+
+[[file]]
+path = "dasd/work03.292"
+size = 2453130
+sha256 = "4a483d1fdc76a71424a033ad04fdb05c3a7c2b252a701710a8d873a2668e4998"
+form = "cckd"
+
+[[file]]
+path = "dasd/work04.293"
+size = 882378
+sha256 = "ce9ccd45cb806e016cd0141d9538228e19c1be847e9108a3aa428947332b006f"
+form = "cckd"
+
+[[file]]
+path = "dasd/tk5001.298"
+size = 99172221
+sha256 = "d3cdfe2608072d6bd8acb427938e6b2ff10c63721493ff6dd7c1d15a45ae3e3a"
+form = "cckd"
+
+[[file]]
+path = "dasd/tk5002.299"
+size = 71875977
+sha256 = "5cca0b6ee2131e205e71e3eeae72733b9263b20edf845ca618dd319062c50232"
+form = "cckd"

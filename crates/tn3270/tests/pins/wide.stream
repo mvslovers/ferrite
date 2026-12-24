@@ -1,0 +1,12 @@
+# Synthetic writes on a display of 62x160 (9920 positions): the
+# 14-bit addresses inbound. Pinned in wide.pin (D128 step 5).
+size 24x80 62x160
+# Erase/Write Alternate in 14-bit addresses: fields by SF and SFE.
+> 7EC3 110000 1DE8 E6C9C4C5 111388 2902C04042F4 C9D5 1113EC 1D60 1126AC 2901C040 111389 13
+# ENTER with two fields, 14-bit addresses.
+< 7D 138B 111389 D6D5C5 1126AD 2841F2 E3E6D6
+# Write in 12-bit addresses on the same buffer.
+> F1C2 117E60 E3E6C5D3E5C5
+# Erase/Write: back to the default size.
+> F5C3 1D40 E7
+< 7D 0002 110001 E8

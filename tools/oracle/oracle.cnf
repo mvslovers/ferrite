@@ -1,0 +1,20 @@
+# Minimal Hercules configuration for the Ferrite oracle shim
+ARCHLVL   S/370
+MAINSIZE  1
+NUMCPU    1
+MAXCPU    1
+# CPU identification stored by STIDP (the Hercules defaults, pinned here
+# because the tests expect X'FD00000105860000')
+CPUVERID  FD
+CPUSERIAL 000001
+CPUMODEL  0586
+LDMOD     oracle
+# A printer on channel 2 for the I/O lockstep programs; channels 0, 1
+# and 15 stay empty for the program "no channels"
+020E      1403   print.txt
+# A 3330 for the DASD programs, an image of two cylinders with empty
+# tracks made by: dasdinit -r dasd.3330 3330 2
+0230      3330   dasd.3330
+# A 3420 for the tape programs, an unlabeled AWS tape made by:
+# hetinit -d -n tape.aws
+0250      3420   tape.aws

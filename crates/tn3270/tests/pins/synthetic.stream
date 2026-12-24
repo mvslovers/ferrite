@@ -1,0 +1,71 @@
+# Synthetic writes on a model 2 with a 27x132 alternate size: the
+# orders of the extended data stream (SFE, SA, MF) among the basic
+# ones, the operation checks, and inbound records with and without
+# character attributes. Pinned in synthetic.pin (D128 step 5).
+size 24x80 27x132
+# Erase/Write: a title; an input field by SFE with colour and
+# highlighting; SFE without pairs, text after SA and after SA X'00';
+# SFE with validation, character set, background, transparency and
+# outlining; the cursor in the input field.
+> F5C3 114040 1DE8 C6C5D9D9C9E3C540D7C9D5 11C150 2903C04042F241F4 C9D5D7E4E3 11C1E4 1D60 11C260 2900 2842F6 C3D6D3D6E4D9C5C4 280000 D7D3C1C9D5 11C3F0 2902C060C104 E5C1D3C9C4 11C540 2904C05043F145F146FF 2841F2 F9 11C650 2902C060C20F D6E4E3D3C9D5C5C4 11C1D1 13
+# Write: MF with a colour, MF without pairs, MF with a new field
+# attribute and highlighting.
+> F1C2 11C150 2C0142F4 11C260 2C00 11C3F0 2C02C0C141F1
+# Write: text, then MF off an attribute: an operation check, the text kept.
+> F1C2 11C7F4 D2C5D7E3 11C1D5 2C0142F2
+# Write: SA with the type X'C0': an operation check.
+> F1C2 28C060
+# Write: SFE with the unknown type X'44': an operation check.
+> F1C2 11C9D8 29014401
+# Write: SFE cut short: an operation check.
+> F1C2 11C9D8 2903C040
+# Write: SA, RA of a character, GE, SA X'00'; text and PT in the input
+# field (nulls to its end); PT at the field's attribute.
+> F1C2 2842F5 114A40 3C4AD4C3 08AD 280000 11C1D1 C1C2 05 11C150 05
+# Write: EUA across the screen's middle.
+> F1C2 11C46C 12C760
+# ENTER with the input field.
+< 7D C1D6 11C1D1 C8C5D3D3D6
+# ENTER with character attributes (a client in Character mode).
+< 7D C26A 11C261 2842F2 C1C2 280000 C3
+# Write: reset MDT and restore the keyboard, no orders.
+> F1C3
+# Erase All Unprotected.
+> 6F
+# PA1: a short read.
+< 6C
+# Write: the keyboard restored.
+> F1C2
+# CLEAR.
+< 6D
+# Erase/Write Alternate: an input field by SFE beyond position 1920.
+> 7EC3 116EF8 2902C04042F3 E6C9C4C5 11F05C 1D60 116EF9 13
+# ENTER on the alternate size.
+< 7D 6E7E 116EF9 E6C9C4C5F2
+# Write: the alarm, reset MDT, keyboard restored.
+> F1C7
+# Erase/Write unformatted, with an SA.
+> F5C2 D3C9D5C540D6D5C5 11C150 D3C9D5C540E3E6D640 2842F2 D9C5C4
+# ENTER on the unformatted screen.
+< 7D 40C5 E3E8D7C5C4
+# Write Structured Field (Read Partition Query) and the reads: skipped.
+> F3000501FF02
+> F2
+> F6
+> 6E
+# Write without a WCC: nothing.
+> F1
+# Erase/Write: RA wrapping past the end of the buffer.
+> F5C2 115D6C 3C40D4C1
+# Write: RA of a GE character, then an unknown order (X'14').
+> F1C2 1140E8 3C40F208AD 14
+# Write: SBA beyond the buffer: an operation check.
+> F1C2 115E40
+# The local codes: Erase/Write, Write, Erase/Write Alternate, EAU.
+> 05C3 1D40 D3D6C3C1D3
+> 01C2 11404A 2841F1 E6
+> 0DC3 11C2C4 2901C040 C1D3E3
+> 0F
+# Erase/Write of the default size again, a field with MDT set.
+> F5C3 114040 2902C0C142F1 D7D9C5E2C5E3 1140E8 1D60
+< 7D 40C1

@@ -1,0 +1,10 @@
+         MACRO
+&LABEL   TNOTHERE
+.*
+.* TNOTHERE - a failure if the program gets here: an expected
+.* interruption did not occur.
+.*
+.* Copyright (c) 2026 The Ferrite authors. MIT license.
+.*
+&LABEL   BAL   14,TFAIL
+         MEND

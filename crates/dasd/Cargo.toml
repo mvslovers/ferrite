@@ -1,0 +1,18 @@
+[package]
+name = "ferrite-dasd"
+description = "Ferrite: the DASD tools of `ferrite dasd`, init, check and copy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# The tools need the volumes' geometry and the images, not the machine, so
+# that the Support Element runs them too (D231): no arch-s370.
+[dependencies]
+ferrite-devices.workspace = true
+ferrite-media.workspace = true

@@ -1,0 +1,11 @@
+$ ferritectl status MVSCE
+cpc                 MVSCE
+state               operating
+model               3033
+serial              134001
+activation profile  default
+
+image MVS1: operating, s370, loaded with default, 0.0 io/s
+CPU  STATE             UTIL%  PSW
+0    operating (wait)  0.0    070E000000000000
+1    operating (wait)  0.0    070E000000000000

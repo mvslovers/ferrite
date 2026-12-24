@@ -1,0 +1,3 @@
+$ ferrite iocp build .
+IOCDS MVS/CE 4: 7 channel paths, 17 control units, 68 devices
+IOCDS A0 written: ./iocds/A0.iocds and ./iocds/A0.report

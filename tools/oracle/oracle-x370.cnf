@@ -1,0 +1,15 @@
+# The Ferrite oracle with Hercules' S/370 instruction extension on, for
+# the lockstep programs and the fuzzing of the instructions beyond S/370
+# only. The oracle of the other tests (oracle.cnf) stays without it:
+# there those instructions are operation exceptions, as on an S/370
+# without the facilities, and the tests compare that.
+ARCHLVL   S/370
+MAINSIZE  1
+NUMCPU    1
+MAXCPU    1
+# CPU identification stored by STIDP, as in oracle.cnf
+CPUVERID  FD
+CPUSERIAL 000001
+CPUMODEL  0586
+FACILITY  ENABLE HERC_370_EXTENSION
+LDMOD     oracle

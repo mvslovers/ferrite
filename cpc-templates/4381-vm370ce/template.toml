@@ -1,0 +1,11 @@
+# A hardware template: a CPC without a system. `ferrite cpc new <name>
+# --template 4381-vm370ce` writes its files into a new CPC directory,
+# the CPC's name in cpc.toml; a system's volumes go onto it by `ferrite
+# cpc new <name> --from <system>`. The README says what it has.
+name = "4381-vm370ce"
+title = "S/370 4381 for VM/370 CE"
+description = "A 4381 with one CPU and 16 MiB and ECPS:VM: the hardware of VM/370 Community Edition V1R1.2's release"
+architecture = "S/370"
+# The directories made in the CPC directory, of the print and punch files;
+# a system's volumes add dasd/, of their shadow files.
+directories = ["printers", "punchcards"]

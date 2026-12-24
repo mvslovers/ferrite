@@ -1,0 +1,30 @@
+==> display storage real 60 8
+FE0306I 000060 (absolute FEE060)  040C0000 0000C998 000C0000 000309E4  *......Iq.......U*
+==> start
+FE0301I start CPU 0, start CPU 1
+==> stop
+FE0301I stop
+FE0211I CPU 0 stopped
+FE0211I CPU 1 stopped
+==> display storage real 60 8
+FE0306I 000060 (absolute FEE060)  040C0000 0000C998 000C0000 000309E4  *......Iq.......U*
+==> compare instruction C998
+FE0317I compare 1: instruction 00C998 logical, stop
+==> start
+FE0301I start CPU 0, start CPU 1
+FE0502I 009: REQUEST pressed, the line goes to the next read
+FE0236I CPU 0 stopped by compare 1: instruction 00C998 logical, PSW 040C0000 0000C998
+FE0236I CPU 1 stopped by compare 1: instruction 00C998 logical, PSW 040C0000 0000C998
+==> status
+FE0304I CPU 0 Stopped, PSW 040C0000 0000C998, rate process, test; CPU 1 Stopped, PSW 040C0000 0000C9
+98, rate process, test; 246473148 steps
+==> compare
+FE0317I compare 1: instruction 00C998 logical, stop; 2 matches
+==> compare off
+FE0317I every compare ended
+==> start
+FE0301I start CPU 0, start CPU 1
+D T
+ IEE136I LOCAL: TIME=14.11.06 DATE=2026.356  UTC: TIME=19.11.06 DATE=2026.356
+ Ferrite  MVSCE  |  CPU0 operating, CPU1 operating  |  0.0 million/s
+==>

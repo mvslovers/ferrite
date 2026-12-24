@@ -1,0 +1,18 @@
+$ ferrite cpc check ./solo
+FE0826I device 150: ./solo/images/MVS1/bases/DASD/mvsres.3350: SHA-256 as placed, hashed in full
+FE0826I device 151: ./solo/images/MVS1/bases/DASD/mvs000.3350: SHA-256 as placed, hashed in full
+FE0826I device 152: ./solo/images/MVS1/bases/DASD/page00.3350: SHA-256 as placed, hashed in full
+FE0826I device 153: ./solo/images/MVS1/bases/DASD/spool1.3350: SHA-256 as placed, hashed in full
+FE0826I device 180: ./solo/images/MVS1/bases/DASD/pub000.3380: SHA-256 as placed, hashed in full
+FE0826I device 190: ./solo/images/MVS1/bases/DASD/pub001.3390: SHA-256 as placed, hashed in full
+FE0826I device 220: ./solo/images/MVS1/bases/DASD/sortw1.2314: SHA-256 as placed, hashed in full
+FE0826I device 221: ./solo/images/MVS1/bases/DASD/sortw2.2314: SHA-256 as placed, hashed in full
+FE0826I device 222: ./solo/images/MVS1/bases/DASD/sortw3.2314: SHA-256 as placed, hashed in full
+FE0826I device 223: ./solo/images/MVS1/bases/DASD/sortw4.2314: SHA-256 as placed, hashed in full
+FE0826I device 224: ./solo/images/MVS1/bases/DASD/sortw5.2314: SHA-256 as placed, hashed in full
+FE0826I device 225: ./solo/images/MVS1/bases/DASD/sortw6.2314: SHA-256 as placed, hashed in full
+FE0826I device 250: ./solo/images/MVS1/bases/DASD/smp000.3350: SHA-256 as placed, hashed in full
+FE0826I device 251: ./solo/images/MVS1/bases/DASD/work00.3350: SHA-256 as placed, hashed in full
+FE0826I device 252: ./solo/images/MVS1/bases/DASD/work01.3350: SHA-256 as placed, hashed in full
+FE0826I device 253: ./solo/images/MVS1/bases/DASD/syscpk.3350: SHA-256 as placed, hashed in full
+FE0837I CPC SOLO: 16 bases of its drives: 16 as placed, 0 not, 0 not checked as no record names them

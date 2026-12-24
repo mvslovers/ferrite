@@ -1,0 +1,22 @@
+[package]
+name = "ferrite-devices"
+description = "Ferrite: device models"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ferrite-ccw.workspace = true
+ferrite-media.workspace = true
+ferrite-tn3270.workspace = true
+serde.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+ferrite-mem.workspace = true

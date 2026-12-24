@@ -1,0 +1,20 @@
+[package]
+name = "ferrite-command"
+description = "Ferrite: the operator's commands, carried out by the CPC's orders"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# The commands reach the CPC only by its orders (ferrite-control), so the
+# Support Element, which has no CPU, runs them too (D229): no arch-s370.
+[dependencies]
+ferrite-control.workspace = true
+ferrite-media.workspace = true
+ferrite-mem.workspace = true
+ferrite-se.workspace = true

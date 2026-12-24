@@ -1,0 +1,24 @@
+
+LOGON MVSCE
+ENTER PASSWORD:
+
+LOGON AT 19:30:34 GMT TUESDAY 12/22/26
+IEA101A SPECIFY SYSTEM PARAMETERS FOR RELEASE 03.8 .VS2
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                            VM READ   VM370CE

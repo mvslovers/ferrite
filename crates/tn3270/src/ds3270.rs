@@ -1,0 +1,1547 @@
+//! The 3270 data stream on the buffer of a display (GA23-0059-4, "3270
+//! Data Stream Programmer's Reference", cited as [DS]; GA23-0061-2, "3274
+//! Control Unit Description and Programmer's Guide", [CU]): the write
+//! commands with the write control character and the orders, the
+//! inbound data of Read Buffer and Read Modified, and the operator's
+//! keyboard for the test backend.
+//!
+//! Extended attributes (SFE, SA, MF types other than the field
+//! attribute) are checked and accepted; only a display with the
+//! extended layer keeps them ([`Screen::with_extended`]: the HMC's
+//! terminal, D128 step 5), for drawing. The CPC's displays keep none.
+//! Either way the inbound data is in field mode ([DS] p. 3-11): Read
+//! Buffer gives SF orders and Read Modified SBA orders, never SFE, SA or
+//! MF. Partitions, structured fields and printers are not modelled.
+
+use ferrite_media::ebcdic;
+
+/// The field attribute bit 2 (X'20'): protected ([DS] Table 4-1).
+pub const PROTECTED: u8 = 0x20;
+/// The field attribute bit 3 (X'10'): numeric.
+pub const NUMERIC: u8 = 0x10;
+/// The field attribute bits 4-5 = 11 (X'0C'): nondisplay.
+pub const NONDISPLAY: u8 = 0x0C;
+/// The field attribute bit 7 (X'01'): modified data tag.
+pub const MDT: u8 = 0x01;
+
+/// The AID codes ([DS] Table 3-4, p. 3-9).
+pub mod aid {
+    /// No AID (display).
+    pub const NONE: u8 = 0x60;
+    /// ENTER.
+    pub const ENTER: u8 = 0x7D;
+    /// CLEAR.
+    pub const CLEAR: u8 = 0x6D;
+    /// PA1.
+    pub const PA1: u8 = 0x6C;
+    /// PA2.
+    pub const PA2: u8 = 0x6E;
+    /// PA3.
+    pub const PA3: u8 = 0x6B;
+    /// SYS REQ / TEST REQ.
+    pub const SYSREQ: u8 = 0xF0;
+    /// No AID (printer, [CU] Fig. 1-15, p. 1-46).
+    pub const PRINTER: u8 = 0xE8;
+    /// Structured field: the inbound query replies ([CU] p. 1-49).
+    pub const STRUCTURED_FIELD: u8 = 0x88;
+
+    /// The AID of program function key `n` (1 to 24).
+    pub const fn pf(n: u8) -> u8 {
+        match n {
+            1..=9 => 0xF0 + n,
+            10..=12 => 0x7A + n - 10,
+            13..=21 => 0xC1 + n - 13,
+            _ => 0x4A + n - 22,
+        }
+    }
+
+    /// Whether a read of the AID is a short read: the AID alone.
+    pub const fn short(aid: u8) -> bool {
+        matches!(aid, PA1 | PA2 | PA3 | CLEAR)
+    }
+}
+
+/// The 6-bit codes of 12-bit addresses ([DS] Figure D-1).
+const CODES: [u8; 64] = [
+    0x40, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F,
+    0x50, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F,
+    0x60, 0x61, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F,
+    0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0x7A, 0x7B, 0x7C, 0x7D, 0x7E, 0x7F,
+];
+
+/// A buffer address in the 12-bit coded form ([DS] p. 4-4).
+pub fn encode_address(address: u16) -> [u8; 2] {
+    [
+        CODES[usize::from(address >> 6) & 63],
+        CODES[usize::from(address) & 63],
+    ]
+}
+
+/// The size, in positions, from which a buffer gives its inbound
+/// addresses in the 14-bit binary form ([DS] p. 4-4: "If the partition
+/// is greater than 4096 characters, then all addresses from that
+/// partition are in 14-bit form. If the partition is less than 4096
+/// characters, then all addresses are generated in 12-bit form."). The
+/// page leaves 4096 itself open; Ferrite gives it the 14-bit form, the
+/// first size beyond the 12-bit form's 4095 (D167 Q3b, N78).
+pub const BINARY_POSITIONS: u32 = 4096;
+
+/// The most positions a buffer of a 3274 has: the 14-bit addresses
+/// ([DS] p. 4-4; D167).
+pub const MAX_POSITIONS: u16 = 16384;
+
+/// A buffer address in the 14-bit binary form ([DS] p. 4-4).
+pub fn encode_address_14(address: u16) -> [u8; 2] {
+    [(address >> 8) as u8 & 0x3F, address as u8]
+}
+
+/// Whether a display of `size` (rows, columns) can take a client of it
+/// as its alternate size (D167 Q2): at least 24 rows and 80 columns, at
+/// most [`MAX_POSITIONS`] positions.
+pub fn usable_size(size: (u16, u16)) -> bool {
+    let (rows, columns) = size;
+    rows >= 24 && columns >= 80 && u32::from(rows) * u32::from(columns) <= u32::from(MAX_POSITIONS)
+}
+
+/// The size in a client's query reply (AID X'88' and its query reply
+/// structured fields, [CU] pp. 1-49 to 1-58), rows and columns: the
+/// alternate size of its Implicit Partition (QR X'A6'), else the width
+/// and height of its Usable Area (QR X'81'); `None` without either or
+/// for a record that is no query reply (D167 Q2).
+pub fn reply_size(record: &[u8]) -> Option<(u16, u16)> {
+    let mut rest = record.strip_prefix(&[aid::STRUCTURED_FIELD])?;
+    let (mut usable, mut implicit) = (None, None);
+    let word = |b: &[u8], at: usize| Some(u16::from_be_bytes([*b.get(at)?, *b.get(at + 1)?]));
+    while rest.len() >= 4 {
+        let length = usize::from(u16::from_be_bytes([rest[0], rest[1]]));
+        if length < 4 || length > rest.len() {
+            break;
+        }
+        let sf = &rest[..length];
+        match (sf[2], sf[3]) {
+            // Usable Area: flags in bytes 4-5, then width and height.
+            (0x81, 0x81) => usable = word(sf, 6).zip(word(sf, 8)).map(|(w, h)| (h, w)),
+            // Implicit Partition: flags in bytes 4-5, then the
+            // self-defining parameter X'01' (length, X'01', reserved),
+            // the default width and height and the alternate's.
+            (0x81, 0xA6) if sf.get(7) == Some(&0x01) => {
+                implicit = word(sf, 13).zip(word(sf, 15)).map(|(w, h)| (h, w));
+            }
+            _ => {}
+        }
+        rest = &rest[length..];
+    }
+    implicit.or(usable)
+}
+
+/// The query reply Usable Area (X'81') of a 3278 whose alternate size is
+/// `size`, rows and columns, without the AID ([CU] pp. 1-49 to 1-58).
+/// Xr, Yr, AW and AH are the models' ([CU] p. 1-54); another size takes
+/// them from the models (D167, N78): Xr of model 5 beyond 80 columns, AH
+/// X'10' within 32 rows of 80 columns (models 2, 3). Byte 4 is X'01'
+/// (12/14-bit addressing), a model choice where the manual prints no
+/// literal.
+pub fn usable_area((rows, columns): (u16, u16)) -> Vec<u8> {
+    let xr: u32 = if columns > 80 {
+        0x0001_0071
+    } else {
+        0x0002_0089
+    };
+    let ah: u8 = if rows <= 32 && columns <= 80 {
+        0x10
+    } else {
+        0x0C
+    };
+    let mut r = vec![0x00, 0x17, 0x81, 0x81, 0x01, 0x00];
+    r.extend_from_slice(&columns.to_be_bytes());
+    r.extend_from_slice(&rows.to_be_bytes());
+    r.push(0x00);
+    r.extend_from_slice(&xr.to_be_bytes());
+    r.extend_from_slice(&0x0002_0085u32.to_be_bytes());
+    r.extend_from_slice(&[0x09, ah]);
+    r.extend_from_slice(&(rows * columns).to_be_bytes());
+    r
+}
+
+/// The query reply Implicit Partition (X'A6') of a 3278 whose alternate
+/// size is `size`, rows and columns: the default size 24 by 80 and the
+/// alternate ([CU] pp. 1-49 to 1-58).
+pub fn implicit_partition((rows, columns): (u16, u16)) -> Vec<u8> {
+    let mut r = vec![0x00, 0x11, 0x81, 0xA6, 0x00, 0x00, 0x0B, 0x01, 0x00];
+    for v in [80u16, 24, columns, rows] {
+        r.extend_from_slice(&v.to_be_bytes());
+    }
+    r
+}
+
+/// A buffer address: 14-bit binary when bits 0-1 of the first byte are
+/// 00, 12-bit coded when 01 or 11; 10 is reserved.
+pub fn decode_address(b0: u8, b1: u8) -> Option<u16> {
+    match b0 >> 6 {
+        0 => Some(u16::from(b0 & 0x3F) << 8 | u16::from(b1)),
+        2 => None,
+        _ => Some(u16::from(b0 & 0x3F) << 6 | u16::from(b1 & 0x3F)),
+    }
+}
+
+/// The 3278 models and their screen sizes ([CU] p. 1-20).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Model {
+    /// 24x80.
+    M2,
+    /// 24x80, alternate 32x80.
+    M3,
+    /// 24x80, alternate 43x80.
+    M4,
+    /// 24x80, alternate 27x132.
+    M5,
+}
+
+impl Model {
+    /// The model of a 3278 by its number, 2 to 5.
+    pub fn from_number(n: u8) -> Option<Self> {
+        match n {
+            2 => Some(Self::M2),
+            3 => Some(Self::M3),
+            4 => Some(Self::M4),
+            5 => Some(Self::M5),
+            _ => None,
+        }
+    }
+
+    /// The model's number, 2 to 5.
+    pub fn number(self) -> u8 {
+        match self {
+            Self::M2 => 2,
+            Self::M3 => 3,
+            Self::M4 => 4,
+            Self::M5 => 5,
+        }
+    }
+
+    /// The alternate size, rows and columns.
+    pub fn alternate(self) -> (u16, u16) {
+        match self {
+            Self::M2 => (24, 80),
+            Self::M3 => (32, 80),
+            Self::M4 => (43, 80),
+            Self::M5 => (27, 132),
+        }
+    }
+}
+
+/// A position of the buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cell {
+    /// A character (EBCDIC), X'00' for a null.
+    Char(u8),
+    /// A field attribute.
+    Attribute(u8),
+}
+
+/// The write commands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteCommand {
+    /// Write: the buffer is not erased.
+    Write,
+    /// Erase/Write: the default size.
+    EraseWrite,
+    /// Erase/Write Alternate: the alternate size.
+    EraseWriteAlternate,
+}
+
+/// Where a Write without an SBA after the WCC starts ([CU] pp. 1-16 to
+/// 1-18).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// At the cursor: unchained, or chained from Select, EAU, No-op or
+    /// Sense.
+    Cursor,
+    /// At the current buffer address: chained from a read or a write.
+    Current,
+}
+
+/// A write that the display cannot perform: operation check ([CU] p.
+/// 1-73), with the changes made so far kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OperationCheck;
+
+/// The keyboard input was not accepted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InputInhibited;
+
+/// Why the keyboard of the HMC's terminal refused a key: the
+/// input-inhibited conditions the operator causes ([CU] pp. B-10, B-11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// "An attempt has been made to enter, insert, erase, or delete a
+    /// character when the cursor is in a protected field or at an
+    /// attribute location" (Go Elsewhere).
+    GoElsewhere,
+    /// "The operator has attempted to enter too much information into a
+    /// field" (More Than): an insert into a field without a null.
+    MoreThan,
+}
+
+/// The extended attributes of a position ([DS] pp. 4-14 to 4-21): at a
+/// field attribute its extended field attributes, at a character its
+/// character attributes (validation and outlining are a field's only).
+/// X'00' is each one's default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Extended {
+    /// Extended highlighting, type X'41'.
+    pub highlight: u8,
+    /// Foreground colour, type X'42'.
+    pub foreground: u8,
+    /// Character set, type X'43'.
+    pub charset: u8,
+    /// Background colour, type X'45'.
+    pub background: u8,
+    /// Transparency, type X'46'.
+    pub transparency: u8,
+    /// Field validation, type X'C1'.
+    pub validation: u8,
+    /// Field outlining, type X'C2'.
+    pub outlining: u8,
+}
+
+impl Extended {
+    /// Sets the attribute of type `kind`; type X'00' (SA only) resets
+    /// all the character attributes ([DS] p. 4-17).
+    fn set(&mut self, kind: u8, value: u8) {
+        match kind {
+            0x00 => *self = Self::default(),
+            0x41 => self.highlight = value,
+            0x42 => self.foreground = value,
+            0x43 => self.charset = value,
+            0x45 => self.background = value,
+            0x46 => self.transparency = value,
+            0xC1 => self.validation = value,
+            0xC2 => self.outlining = value,
+            _ => {}
+        }
+    }
+}
+
+/// The extended layer of a display: what it keeps beyond the CPC's
+/// displays.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Layer {
+    /// Each position's extended attributes.
+    cells: Vec<Extended>,
+    /// The character attributes of SA orders, applied to the characters
+    /// that follow: back to the defaults at each write command, CLEAR and
+    /// power-on ([DS] p. 4-5).
+    current: Extended,
+    /// An extended colour (type X'42') was written since base colour was
+    /// last enabled: a 3279 then shows the fields without a colour of
+    /// their own in green, and white if intensified, instead of the four
+    /// base colours ([CU] p. 2-10, Note 1).
+    color: bool,
+}
+
+/// The buffer of a display and its keyboard, or of a printer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Screen {
+    /// The default and the alternate size, rows and columns.
+    sizes: [(u16, u16); 2],
+    alternate: bool,
+    buffer: Vec<Cell>,
+    cursor: u16,
+    address: u16,
+    /// The keyboard is locked (System Lock after an AID).
+    pub keyboard_locked: bool,
+    /// The AID of the last operator action, [`aid::NONE`] after a reset.
+    pub aid: u8,
+    /// The AID without an operator action: [`aid::NONE`] for a display,
+    /// [`aid::PRINTER`] for a printer.
+    no_aid: u8,
+    /// The alarm sounded since it was last cleared.
+    pub alarm: bool,
+    /// The extended attributes, for a display that keeps them.
+    layer: Option<Box<Layer>>,
+}
+
+impl Screen {
+    /// A display after power-on: the buffer nulled, the default size.
+    pub fn new(model: Model) -> Self {
+        Self::with_sizes((24, 80), model.alternate())
+    }
+
+    /// A buffer of the default size `default` and the alternate size
+    /// `alternate`, rows and columns: a printer's ([CU] p. 1-20), or a
+    /// display of its client's size (D167).
+    pub fn with_sizes(default: (u16, u16), alternate: (u16, u16)) -> Self {
+        Self {
+            sizes: [default, alternate],
+            alternate: false,
+            buffer: vec![Cell::Char(0); usize::from(default.0 * default.1)],
+            cursor: 0,
+            address: 0,
+            keyboard_locked: false,
+            aid: aid::NONE,
+            no_aid: aid::NONE,
+            alarm: false,
+            layer: None,
+        }
+    }
+
+    /// The display with the extended layer: it keeps the extended field
+    /// attributes and the character attributes the writes give (the HMC's
+    /// terminal). What it reads inbound is the same as without.
+    pub fn with_extended(mut self) -> Self {
+        self.layer = Some(Box::new(Layer {
+            cells: vec![Extended::default(); self.buffer.len()],
+            current: Extended::default(),
+            color: false,
+        }));
+        self
+    }
+
+    /// The extended attributes at `address`: all defaults without the
+    /// extended layer.
+    pub fn extended(&self, address: u16) -> Extended {
+        self.layer
+            .as_ref()
+            .map_or_else(Extended::default, |l| l.cells[usize::from(address)])
+    }
+
+    /// Whether an extended colour was written since base colour was last
+    /// enabled ([CU] p. 2-10, Note 1); false without the extended layer.
+    pub fn extended_color(&self) -> bool {
+        self.layer.as_ref().is_some_and(|l| l.color)
+    }
+
+    /// Sets the extended attributes at `address`, with the extended layer.
+    fn set_extended(&mut self, address: u16, e: Extended) {
+        if let Some(l) = &mut self.layer {
+            l.cells[usize::from(address)] = e;
+        }
+    }
+
+    /// A null at `address`, its character attributes the defaults.
+    fn null(&mut self, address: u16) {
+        self.buffer[usize::from(address)] = Cell::Char(0);
+        self.set_extended(address, Extended::default());
+    }
+
+    /// The CLEAR key's reset of the extended layer: the SA's set and base
+    /// colour ([DS] p. 4-5; [CU] p. 2-10).
+    fn clear_layer(&mut self) {
+        if let Some(l) = &mut self.layer {
+            l.current = Extended::default();
+            l.color = false;
+        }
+    }
+
+    /// The buffer of a printer ([CU] pp. 1-20, 2-51): no keyboard, so the
+    /// AID is always the printer's.
+    pub fn printer(default: (u16, u16), alternate: (u16, u16)) -> Self {
+        let mut s = Self::with_sizes(default, alternate);
+        s.aid = aid::PRINTER;
+        s.no_aid = aid::PRINTER;
+        s
+    }
+
+    /// Back to the default size, as at power-on or a system reset ([CU]
+    /// p. 1-20): the buffer erased if the alternate size was in effect.
+    pub fn default_size(&mut self) {
+        if self.alternate {
+            self.erase(false);
+        }
+    }
+
+    /// The alternate size, rows and columns.
+    pub fn alternate_size(&self) -> (u16, u16) {
+        self.sizes[1]
+    }
+
+    /// An inbound address: the 14-bit binary form for a buffer of
+    /// [`BINARY_POSITIONS`] positions or more in the size in effect, else
+    /// the 12-bit coded form ([DS] p. 4-4, D-1; D167 Q3b).
+    fn inbound_address(&self, address: u16) -> [u8; 2] {
+        if u32::from(self.len()) >= BINARY_POSITIONS {
+            encode_address_14(address)
+        } else {
+            encode_address(address)
+        }
+    }
+
+    /// The size in effect, rows and columns.
+    pub fn size(&self) -> (u16, u16) {
+        self.sizes[usize::from(self.alternate)]
+    }
+
+    fn len(&self) -> u16 {
+        self.buffer.len() as u16
+    }
+
+    fn next(&self, address: u16) -> u16 {
+        (address + 1) % self.len()
+    }
+
+    /// The cursor address.
+    pub fn cursor(&self) -> u16 {
+        self.cursor
+    }
+
+    /// The position at `address`.
+    pub fn cell(&self, address: u16) -> Cell {
+        self.buffer[usize::from(address)]
+    }
+
+    /// Erases the buffer for the size given: nulls, cursor and address 0.
+    fn erase(&mut self, alternate: bool) {
+        self.alternate = alternate;
+        let (rows, cols) = self.size();
+        self.buffer = vec![Cell::Char(0); usize::from(rows * cols)];
+        self.cursor = 0;
+        self.address = 0;
+        if let Some(l) = &mut self.layer {
+            l.cells = vec![Extended::default(); self.buffer.len()];
+            l.current = Extended::default();
+        }
+    }
+
+    /// The attribute address of the field holding `address`, if the
+    /// screen is formatted.
+    fn field(&self, address: u16) -> Option<u16> {
+        let n = self.len();
+        (0..n)
+            .map(|i| (address + n - i) % n)
+            .find(|&a| matches!(self.cell(a), Cell::Attribute(_)))
+    }
+
+    fn attribute(&self, address: u16) -> Option<u8> {
+        self.field(address).map(|a| match self.cell(a) {
+            Cell::Attribute(v) => v,
+            Cell::Char(_) => 0,
+        })
+    }
+
+    fn formatted(&self) -> bool {
+        self.buffer.iter().any(|c| matches!(c, Cell::Attribute(_)))
+    }
+
+    /// Resets the modified data tags of all fields.
+    fn reset_mdts(&mut self) {
+        for c in &mut self.buffer {
+            if let Cell::Attribute(a) = c {
+                *a &= !MDT;
+            }
+        }
+    }
+
+    /// The first character position of the next unprotected field after
+    /// `address`, searching to the end of the buffer only.
+    fn next_unprotected(&self, address: u16) -> Option<u16> {
+        (address..self.len()).find_map(|a| match self.cell(a) {
+            Cell::Attribute(v) if v & PROTECTED == 0 => Some(self.next(a)),
+            _ => None,
+        })
+    }
+
+    // ------------------------------------------------------------------
+    // Outbound
+    // ------------------------------------------------------------------
+
+    /// Executes a write command with its data: the WCC, then orders and
+    /// characters ([DS] chapters 3 and 4). Without a WCC the command does
+    /// nothing.
+    pub fn write(
+        &mut self,
+        command: WriteCommand,
+        start: Start,
+        data: &[u8],
+    ) -> Result<(), OperationCheck> {
+        let Some((&wcc, mut stream)) = data.split_first() else {
+            return Ok(());
+        };
+        match command {
+            WriteCommand::Write => {
+                self.address = match start {
+                    Start::Cursor => self.cursor,
+                    Start::Current => self.address,
+                };
+            }
+            WriteCommand::EraseWrite => self.erase(false),
+            WriteCommand::EraseWriteAlternate => self.erase(true),
+        }
+        if let Some(l) = &mut self.layer {
+            // Another write-type command: the SA's set back to the
+            // defaults ([DS] p. 4-5); Erase/Write with the WCC's reset
+            // bit enables base colour again ([CU] p. 2-10).
+            l.current = Extended::default();
+            if command != WriteCommand::Write && wcc & 0x40 != 0 {
+                l.color = false;
+            }
+        }
+        // Reset MDT acts before the data, the other bits after it ([DS]
+        // Table 3-2).
+        if wcc & 0x01 != 0 {
+            self.reset_mdts();
+        }
+        let result = self.orders(&mut stream);
+        if wcc & 0x04 != 0 {
+            self.alarm = true;
+        }
+        if wcc & 0x02 != 0 {
+            self.keyboard_locked = false;
+            self.aid = self.no_aid;
+        }
+        result
+    }
+
+    fn take<'a>(stream: &mut &'a [u8], n: usize) -> Result<&'a [u8], OperationCheck> {
+        if stream.len() < n {
+            return Err(OperationCheck);
+        }
+        let (head, tail) = stream.split_at(n);
+        *stream = tail;
+        Ok(head)
+    }
+
+    fn take_address(&self, stream: &mut &[u8]) -> Result<u16, OperationCheck> {
+        let b = Self::take(stream, 2)?;
+        match decode_address(b[0], b[1]) {
+            Some(a) if a < self.len() => Ok(a),
+            _ => Err(OperationCheck),
+        }
+    }
+
+    /// The (type, value) pairs of SFE and MF: the field attribute value,
+    /// if one is given, and the pairs; an unknown type is an operation
+    /// check.
+    fn pairs<'a>(stream: &mut &'a [u8]) -> Result<(Option<u8>, &'a [u8]), OperationCheck> {
+        let n = Self::take(stream, 1)?[0];
+        let all = *stream;
+        let mut attribute = None;
+        for _ in 0..n {
+            let p = Self::take(stream, 2)?;
+            match p[0] {
+                0xC0 => attribute = Some(p[1]),
+                0x41 | 0x42 | 0x43 | 0x45 | 0x46 | 0xC1 | 0xC2 => {}
+                _ => return Err(OperationCheck),
+            }
+        }
+        Ok((attribute, &all[..2 * usize::from(n)]))
+    }
+
+    /// Applies the pairs of an SFE or MF to the extended field attributes
+    /// at `address`, with the extended layer.
+    fn apply_pairs(&mut self, address: u16, pairs: &[u8]) {
+        if let Some(l) = &mut self.layer {
+            for p in pairs.chunks(2) {
+                l.cells[usize::from(address)].set(p[0], p[1]);
+                l.color |= p[0] == 0x42;
+            }
+        }
+    }
+
+    fn put(&mut self, cell: Cell) {
+        self.buffer[usize::from(self.address)] = cell;
+        if let Some(l) = &mut self.layer {
+            // A character takes the SA's set; a field attribute's
+            // extended field attributes are the defaults, as by SF ([DS]
+            // pp. 4-2, 4-15).
+            l.cells[usize::from(self.address)] = match cell {
+                Cell::Char(_) => l.current,
+                Cell::Attribute(_) => Extended::default(),
+            };
+        }
+        self.address = self.next(self.address);
+    }
+
+    fn orders(&mut self, stream: &mut &[u8]) -> Result<(), OperationCheck> {
+        // Whether the last item was a character, for PT.
+        let mut after_data = false;
+        while let Some((&byte, rest)) = stream.split_first() {
+            *stream = rest;
+            let data = matches!(byte, 0x40..=0xFE);
+            match byte {
+                // SF: the attribute.
+                0x1D => {
+                    let a = Self::take(stream, 1)?[0];
+                    self.put(Cell::Attribute(a));
+                }
+                // SFE: the field attribute among the pairs, the types not
+                // given their defaults.
+                0x29 => {
+                    let (a, pairs) = Self::pairs(stream)?;
+                    let at = self.address;
+                    self.put(Cell::Attribute(a.unwrap_or(0)));
+                    self.apply_pairs(at, pairs);
+                }
+                // SBA.
+                0x11 => self.address = self.take_address(stream)?,
+                // SA: the type is checked; the value is kept with the
+                // extended layer.
+                0x28 => {
+                    let p = Self::take(stream, 2)?;
+                    if !matches!(p[0], 0x00 | 0x41 | 0x42 | 0x43 | 0x45 | 0x46) {
+                        return Err(OperationCheck);
+                    }
+                    if let Some(l) = &mut self.layer {
+                        l.current.set(p[0], p[1]);
+                        l.color |= p[0] == 0x42;
+                    }
+                }
+                // MF: at an attribute only; the types not given keep
+                // their values.
+                0x2C => {
+                    let Cell::Attribute(old) = self.cell(self.address) else {
+                        return Err(OperationCheck);
+                    };
+                    let (a, pairs) = Self::pairs(stream)?;
+                    let at = self.address;
+                    let kept = self.extended(at);
+                    self.put(Cell::Attribute(a.unwrap_or(old)));
+                    self.set_extended(at, kept);
+                    self.apply_pairs(at, pairs);
+                }
+                // IC.
+                0x13 => self.cursor = self.address,
+                // PT: nulls to the end of the field after characters, then
+                // the next unprotected field, or address 0.
+                0x05 => {
+                    if after_data {
+                        while let Cell::Char(_) = self.cell(self.address) {
+                            self.null(self.address);
+                            self.address = self.next(self.address);
+                            if self.address == 0 {
+                                break;
+                            }
+                        }
+                    }
+                    self.address = self.next_unprotected(self.address).unwrap_or(0);
+                }
+                // RA: up to the stop address, exclusive; equal: everything.
+                0x3C => {
+                    let stop = self.take_address(stream)?;
+                    let mut c = Self::take(stream, 1)?[0];
+                    if c == 0x08 {
+                        c = Self::take(stream, 1)?[0];
+                    }
+                    loop {
+                        self.put(Cell::Char(c));
+                        if self.address == stop {
+                            break;
+                        }
+                    }
+                }
+                // EUA: nulls in unprotected fields up to the stop address.
+                0x12 => {
+                    let stop = self.take_address(stream)?;
+                    loop {
+                        let a = self.address;
+                        if let Cell::Char(_) = self.cell(a)
+                            && self.attribute(a).unwrap_or(0) & PROTECTED == 0
+                        {
+                            self.null(a);
+                        }
+                        self.address = self.next(a);
+                        if self.address == stop {
+                            break;
+                        }
+                    }
+                }
+                // GE: one character.
+                0x08 => {
+                    let c = Self::take(stream, 1)?[0];
+                    self.put(Cell::Char(c));
+                }
+                // Characters, and the controls stored in the buffer.
+                0x00 | 0x0C | 0x0D | 0x15 | 0x19 | 0x1C | 0x1E | 0x3F | 0x40..=0xFF => {
+                    self.put(Cell::Char(byte));
+                }
+                _ => return Err(OperationCheck),
+            }
+            after_data = data;
+        }
+        Ok(())
+    }
+
+    /// Erase All Unprotected ([CU] pp. 1-72, 1-73).
+    pub fn erase_all_unprotected(&mut self) {
+        for a in 0..self.len() {
+            if let Cell::Char(_) = self.cell(a)
+                && self.attribute(a).unwrap_or(0) & PROTECTED == 0
+            {
+                self.null(a);
+            }
+        }
+        self.reset_mdts();
+        self.keyboard_locked = false;
+        self.aid = self.no_aid;
+        self.cursor = if self.formatted() {
+            self.next_unprotected(0).unwrap_or(0)
+        } else {
+            0
+        };
+        self.address = self.cursor;
+    }
+
+    // ------------------------------------------------------------------
+    // Inbound
+    // ------------------------------------------------------------------
+
+    /// Read Buffer: the AID, the cursor address, then every position from
+    /// `start` (0 unchained), nulls included, an attribute as SF and the
+    /// attribute ([CU] pp. 1-44, 1-45).
+    pub fn read_buffer(&mut self, start: Start) -> Vec<u8> {
+        let mut out = vec![self.aid];
+        out.extend_from_slice(&self.inbound_address(self.cursor));
+        let from = match start {
+            Start::Cursor => 0,
+            Start::Current => self.address,
+        };
+        for a in from..self.len() {
+            match self.cell(a) {
+                Cell::Char(c) => out.push(c),
+                Cell::Attribute(v) => out.extend_from_slice(&[0x1D, v]),
+            }
+        }
+        out
+    }
+
+    /// Read Modified: the AID alone for PA keys and CLEAR; otherwise the
+    /// AID, the cursor address, and on a formatted screen each modified
+    /// field as SBA, its first address and its characters without nulls;
+    /// on an unformatted one all characters but nulls ([CU] pp. 1-45 to
+    /// 1-48).
+    pub fn read_modified(&mut self) -> Vec<u8> {
+        self.read_modified_from(Start::Cursor)
+    }
+
+    /// Read Modified from a position, after a D unit's Select RMP and its
+    /// Write of WCC and SBA (D166, N76): from the current buffer address
+    /// (`Start::Current`), the modified fields whose first position is at
+    /// or after that address, then on in buffer order to the end of the
+    /// buffer; on an unformatted screen the characters but nulls from that
+    /// address to the end. `Start::Cursor` reads from 0, as Read Modified.
+    pub fn read_modified_from(&mut self, start: Start) -> Vec<u8> {
+        let from = match start {
+            Start::Cursor => 0,
+            Start::Current => self.address,
+        };
+        if aid::short(self.aid) {
+            return vec![self.aid];
+        }
+        let mut out = vec![self.aid];
+        out.extend_from_slice(&self.inbound_address(self.cursor));
+        let chars = |s: &Self, from: u16, out: &mut Vec<u8>| {
+            let mut a = from;
+            loop {
+                match s.cell(a) {
+                    Cell::Attribute(_) => break,
+                    Cell::Char(0) => {}
+                    Cell::Char(c) => out.push(c),
+                }
+                a = s.next(a);
+                if a == from {
+                    break;
+                }
+            }
+        };
+        if !self.formatted() {
+            for a in from..self.len() {
+                if let Cell::Char(c) = self.cell(a)
+                    && c != 0
+                {
+                    out.push(c);
+                }
+            }
+            self.address = 0;
+            return out;
+        }
+        for a in 0..self.len() {
+            if let Cell::Attribute(v) = self.cell(a)
+                && v & MDT != 0
+                && self.next(a) >= from
+            {
+                let first = self.next(a);
+                out.push(0x11);
+                out.extend_from_slice(&self.inbound_address(first));
+                chars(self, first, &mut out);
+            }
+        }
+        self.address = 0;
+        out
+    }
+
+    /// Takes the inbound data of a display whose buffer is kept elsewhere,
+    /// as by a TN3270 client: the AID, the cursor and the modified fields
+    /// (SBA, address, characters), or the AID alone for a short read. The
+    /// characters replace the field's contents, the rest of the field is
+    /// nulled, and its modified data tag is set; on an unformatted screen
+    /// the characters fill the buffer from address 0. The keyboard locks.
+    pub fn apply_inbound(&mut self, record: &[u8]) {
+        let Some((&key, rest)) = record.split_first() else {
+            return;
+        };
+        self.aid = key;
+        self.keyboard_locked = true;
+        if key == aid::CLEAR {
+            self.erase(false);
+            self.clear_layer();
+        }
+        if aid::short(key) || rest.len() < 2 {
+            return;
+        }
+        if let Some(c) = decode_address(rest[0], rest[1]) {
+            self.cursor = c % self.len();
+        }
+        let mut stream = &rest[2..];
+        if !self.formatted() {
+            for a in 0..self.len() {
+                self.null(a);
+            }
+            self.address = 0;
+        }
+        while let Some((&byte, tail)) = stream.split_first() {
+            stream = tail;
+            match byte {
+                0x11 if stream.len() >= 2 => {
+                    self.null_field();
+                    if let Some(a) = decode_address(stream[0], stream[1]) {
+                        self.address = a % self.len();
+                    }
+                    stream = &stream[2..];
+                    if let Some(f) = self.field(self.address)
+                        && let Cell::Attribute(v) = self.cell(f)
+                    {
+                        self.buffer[usize::from(f)] = Cell::Attribute(v | MDT);
+                    }
+                }
+                0x28 if stream.len() >= 2 => stream = &stream[2..],
+                0x08 if !stream.is_empty() => {
+                    self.put_char(stream[0]);
+                    stream = &stream[1..];
+                }
+                c => self.put_char(c),
+            }
+        }
+        self.null_field();
+    }
+
+    /// Stores a character from the operator's side, not over an attribute.
+    fn put_char(&mut self, c: u8) {
+        if let Cell::Char(_) = self.cell(self.address) {
+            self.buffer[usize::from(self.address)] = Cell::Char(c);
+            self.set_extended(self.address, Extended::default());
+            self.address = self.next(self.address);
+        }
+    }
+
+    /// Nulls the rest of the field from the current address, on a formatted
+    /// screen.
+    fn null_field(&mut self) {
+        if !self.formatted() {
+            return;
+        }
+        let start = self.address;
+        while let Cell::Char(_) = self.cell(self.address) {
+            self.null(self.address);
+            self.address = self.next(self.address);
+            if self.address == start {
+                break;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // The operator
+    // ------------------------------------------------------------------
+
+    /// Moves the cursor to a row and column, from 0.
+    pub fn set_cursor(&mut self, row: u16, column: u16) {
+        let (_, cols) = self.size();
+        self.cursor = (row * cols + column) % self.len();
+    }
+
+    /// The TAB key: the first position of the next unprotected field,
+    /// wrapping.
+    pub fn tab(&mut self) {
+        let n = self.len();
+        self.cursor = (1..=n)
+            .map(|i| (self.cursor + i) % n)
+            .find(|&a| matches!(self.cell(a), Cell::Attribute(v) if v & PROTECTED == 0))
+            .map_or(0, |a| self.next(a));
+    }
+
+    /// Types ASCII text at the cursor: each character goes into an
+    /// unprotected field, sets its modified data tag and moves the
+    /// cursor on; at an attribute the cursor skips to the next
+    /// unprotected field.
+    pub fn type_text(&mut self, text: &str) -> Result<(), InputInhibited> {
+        for c in ebcdic::encode(text) {
+            if self.keyboard_locked {
+                return Err(InputInhibited);
+            }
+            let a = self.cursor;
+            if matches!(self.cell(a), Cell::Attribute(_)) {
+                return Err(InputInhibited);
+            }
+            if let Some(f) = self.field(a) {
+                let Cell::Attribute(v) = self.cell(f) else {
+                    unreachable!()
+                };
+                if v & PROTECTED != 0 {
+                    return Err(InputInhibited);
+                }
+                self.buffer[usize::from(f)] = Cell::Attribute(v | MDT);
+            }
+            self.buffer[usize::from(a)] = Cell::Char(c);
+            self.set_extended(a, Extended::default());
+            self.cursor = self.next(a);
+            if matches!(self.cell(self.cursor), Cell::Attribute(_)) {
+                self.tab();
+            }
+        }
+        Ok(())
+    }
+
+    /// An AID key: the keyboard locks until the program restores it.
+    /// CLEAR also nulls the buffer and returns to the default size.
+    /// Returns whether the key was accepted.
+    pub fn press(&mut self, key: u8) -> bool {
+        if self.keyboard_locked {
+            return false;
+        }
+        if key == aid::CLEAR {
+            self.erase(false);
+            self.clear_layer();
+        }
+        self.aid = key;
+        self.keyboard_locked = true;
+        true
+    }
+
+    // ------------------------------------------------------------------
+    // The keyboard of a 3278 ([CU] Appendix C, pp. C-3 to C-7), for the
+    // HMC's terminal: the CPC's displays take the operator's input from
+    // their clients as records ([`Screen::apply_inbound`]).
+    // ------------------------------------------------------------------
+
+    /// The field attribute's address of an input position: `Ok(None)` on
+    /// an unformatted screen, a refusal at an attribute or in a protected
+    /// field.
+    fn input_field(&self, address: u16) -> Result<Option<u16>, Refusal> {
+        if matches!(self.cell(address), Cell::Attribute(_)) {
+            return Err(Refusal::GoElsewhere);
+        }
+        match self.field(address) {
+            None => Ok(None),
+            Some(f) => match self.cell(f) {
+                Cell::Attribute(v) if v & PROTECTED == 0 => Ok(Some(f)),
+                _ => Err(Refusal::GoElsewhere),
+            },
+        }
+    }
+
+    /// Sets the modified data tag of the field attribute at `field`.
+    fn modify(&mut self, field: Option<u16>) {
+        if let Some(f) = field
+            && let Cell::Attribute(v) = self.cell(f)
+        {
+            self.buffer[usize::from(f)] = Cell::Attribute(v | MDT);
+        }
+    }
+
+    /// The positions of the input field at `address` from it to the
+    /// field's end, wrapping; on an unformatted screen to the end of the
+    /// buffer (Ferrite's choice: [CU] leaves it open).
+    fn rest_of_field(&self, address: u16, field: Option<u16>) -> Vec<u16> {
+        let mut out = Vec::new();
+        let mut a = address;
+        loop {
+            out.push(a);
+            a = self.next(a);
+            if a == 0 && field.is_none() {
+                break;
+            }
+            if matches!(self.cell(a), Cell::Attribute(_)) || a == address {
+                break;
+            }
+        }
+        out
+    }
+
+    /// A character key, `c` in EBCDIC ([CU] pp. C-3, C-5): into an input
+    /// position its character with the default character attributes, the
+    /// field's modified data tag set, the cursor on; in insert mode the
+    /// characters up to the field's first null move one to the right with
+    /// their attributes, and a field without a null refuses it. After the
+    /// last position of a field the cursor moves to the next input field
+    /// when the next field is protected and numeric (autoskip).
+    pub fn key_char(&mut self, c: u8, insert: bool) -> Result<(), Refusal> {
+        let a = self.cursor;
+        let field = self.input_field(a)?;
+        if insert {
+            let rest = self.rest_of_field(a, field);
+            let Some(end) = rest.iter().position(|&p| self.cell(p) == Cell::Char(0)) else {
+                return Err(Refusal::MoreThan);
+            };
+            for i in (0..end).rev() {
+                let (from, to) = (rest[i], rest[i + 1]);
+                self.buffer[usize::from(to)] = self.cell(from);
+                self.set_extended(to, self.extended(from));
+            }
+        }
+        self.buffer[usize::from(a)] = Cell::Char(c);
+        self.set_extended(a, Extended::default());
+        self.modify(field);
+        self.cursor = self.next(a);
+        if let Cell::Attribute(v) = self.cell(self.cursor)
+            && v & (PROTECTED | NUMERIC) == PROTECTED | NUMERIC
+        {
+            self.tab();
+        }
+        Ok(())
+    }
+
+    /// DUP ([CU] p. C-6): X'1C' at the cursor, the modified data tag set,
+    /// then a Tab.
+    pub fn dup(&mut self) -> Result<(), Refusal> {
+        let a = self.cursor;
+        let field = self.input_field(a)?;
+        self.buffer[usize::from(a)] = Cell::Char(0x1C);
+        self.set_extended(a, Extended::default());
+        self.modify(field);
+        self.tab();
+        Ok(())
+    }
+
+    /// ERASE EOF ([CU] p. C-4): nulls from the cursor to the end of its
+    /// field, the modified data tag set, the cursor where it is.
+    pub fn erase_eof(&mut self) -> Result<(), Refusal> {
+        let field = self.input_field(self.cursor)?;
+        for p in self.rest_of_field(self.cursor, field) {
+            self.null(p);
+        }
+        self.modify(field);
+        Ok(())
+    }
+
+    /// ERASE INPUT ([CU] p. C-5): nulls in every unprotected position, the
+    /// modified data tags of the unprotected fields reset, the cursor at
+    /// the first unprotected position; with only protected fields nothing
+    /// is erased and the cursor goes to 0; without fields the whole
+    /// buffer is nulled.
+    pub fn erase_input(&mut self) {
+        for a in 0..self.len() {
+            if let Cell::Char(_) = self.cell(a)
+                && self.attribute(a).unwrap_or(0) & PROTECTED == 0
+            {
+                self.null(a);
+            }
+        }
+        for c in &mut self.buffer {
+            if let Cell::Attribute(v) = c
+                && *v & PROTECTED == 0
+            {
+                *v &= !MDT;
+            }
+        }
+        self.home();
+    }
+
+    /// The Delete key ([CU] p. C-6): the character at the cursor removed,
+    /// the rest of the field on the same row one position to the left, a
+    /// null at its end, the modified data tag set.
+    pub fn delete(&mut self) -> Result<(), Refusal> {
+        let a = self.cursor;
+        let field = self.input_field(a)?;
+        let cols = self.size().1;
+        let row_end = (a / cols + 1) * cols;
+        let mut end = a;
+        while end + 1 < row_end && matches!(self.cell(end + 1), Cell::Char(_)) {
+            end += 1;
+        }
+        for p in a..end {
+            self.buffer[usize::from(p)] = self.cell(p + 1);
+            self.set_extended(p, self.extended(p + 1));
+        }
+        self.null(end);
+        self.modify(field);
+        Ok(())
+    }
+
+    /// The Backtab key ([CU] p. C-4): within an unprotected field past its
+    /// first position, to that position; else to the first position of
+    /// the preceding unprotected field; to 0 without one.
+    pub fn backtab(&mut self) {
+        let n = self.len();
+        let Some(f) = self.field(self.cursor) else {
+            self.cursor = 0;
+            return;
+        };
+        if let Cell::Attribute(v) = self.cell(f)
+            && v & PROTECTED == 0
+            && self.cursor != f
+            && self.cursor != self.next(f)
+        {
+            self.cursor = self.next(f);
+            return;
+        }
+        self.cursor = (1..=n)
+            .map(|i| (f + n - i) % n)
+            .find(|&a| matches!(self.cell(a), Cell::Attribute(v) if v & PROTECTED == 0))
+            .map_or(0, |a| self.next(a));
+    }
+
+    /// The Home key ([CU] p. C-4): the first unprotected position of the
+    /// screen; 0 on a screen without one (Ferrite's choice: [CU] leaves
+    /// it open).
+    pub fn home(&mut self) {
+        self.cursor = (0..self.len())
+            .find(|&a| matches!(self.cell(a), Cell::Attribute(v) if v & PROTECTED == 0))
+            .map_or(0, |a| self.next(a));
+    }
+
+    /// FIELD END, a key of the 3278's emulators, not of the 3278: the
+    /// cursor after the last character of its unprotected field that is
+    /// neither a null nor a blank, at the field's last position when that
+    /// one holds such a character, at its first when none does. The field
+    /// of an unformatted screen is the whole buffer. In a protected field
+    /// or on an attribute the cursor stays, as with the other keys that
+    /// only move it.
+    pub fn field_end(&mut self) {
+        let Ok(field) = self.input_field(self.cursor) else {
+            return;
+        };
+        let first = field.map_or(0, |f| self.next(f));
+        let positions = self.rest_of_field(first, field);
+        let last = positions
+            .iter()
+            .rposition(|&p| !matches!(self.cell(p), Cell::Char(0x00 | 0x40)));
+        self.cursor = match last {
+            None => first,
+            Some(i) => positions[(i + 1).min(positions.len() - 1)],
+        };
+    }
+
+    /// The New Line key ([CU] p. C-4): the first unprotected position from
+    /// the start of the next row on; 0 on a formatted screen without one;
+    /// the start of the next row on an unformatted screen.
+    pub fn newline(&mut self) {
+        let n = self.len();
+        let cols = self.size().1;
+        let start = (self.cursor / cols + 1) * cols % n;
+        if !self.formatted() {
+            self.cursor = start;
+            return;
+        }
+        self.cursor = (0..n)
+            .map(|i| (start + i) % n)
+            .find(|&a| {
+                matches!(self.cell(a), Cell::Char(_))
+                    && self.attribute(a).unwrap_or(0) & PROTECTED == 0
+            })
+            .unwrap_or(0);
+    }
+
+    /// A cursor key ([CU] p. C-3): `rows` and `columns` positions on,
+    /// wrapping (a row past the right or left edge, the column past the
+    /// bottom or the top).
+    pub fn move_cursor(&mut self, rows: i32, columns: i32) {
+        let (r, c) = self.size();
+        let (r, c) = (i32::from(r), i32::from(c));
+        let at = i32::from(self.cursor);
+        let row = (at / c + rows).rem_euclid(r);
+        let linear = (row * c + at % c + columns).rem_euclid(r * c);
+        self.cursor = linear as u16;
+    }
+
+    /// The screen as text, one line per row: characters in ASCII,
+    /// attributes, nulls and nondisplay fields as blanks.
+    pub fn text(&self) -> String {
+        let (rows, cols) = self.size();
+        let mut s = String::new();
+        for r in 0..rows {
+            let line: Vec<u8> = (0..cols)
+                .map(|c| {
+                    let a = r * cols + c;
+                    match self.cell(a) {
+                        Cell::Char(ch) if ch >= 0x40 => {
+                            let hidden = self
+                                .attribute(a)
+                                .is_some_and(|v| v & NONDISPLAY == NONDISPLAY);
+                            if hidden { 0x40 } else { ch }
+                        }
+                        _ => 0x40,
+                    }
+                })
+                .collect();
+            s += ebcdic::decode(&line).trim_end();
+            s.push('\n');
+        }
+        s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn e(s: &str) -> Vec<u8> {
+        ebcdic::encode(s)
+    }
+
+    #[test]
+    fn addresses() {
+        // [DS] Appendix D: 160 is X'C2' X'60' in the 12-bit form; 800
+        // 14-bit is X'03' X'20'.
+        assert_eq!(encode_address(160), [0xC2, 0x60]);
+        assert_eq!(decode_address(0xC2, 0x60), Some(160));
+        assert_eq!(decode_address(0x03, 0x20), Some(800));
+        assert_eq!(decode_address(0x83, 0x20), None);
+        for a in [0, 79, 1919, 3563] {
+            let [b0, b1] = encode_address(a);
+            assert_eq!(decode_address(b0, b1), Some(a));
+        }
+    }
+
+    /// A client's query reply (D167 Q2): s3270 4.1 with `-oversize
+    /// 100x40`, as it answered Hercules' Read Partition Query (the black
+    /// box of 2026-11-30): the Implicit Partition's alternate size.
+    #[test]
+    fn the_size_in_a_query_reply() {
+        let reply = [
+            &[0x88][..],
+            &[
+                0x00, 0x0E, 0x81, 0x80, 0x80, 0x81, 0x84, 0x85, 0x86, 0x87, 0x88, 0x95, 0xA1, 0xA6,
+            ],
+            &[
+                0x00, 0x17, 0x81, 0x81, 0x01, 0x00, 0x00, 0x64, 0x00, 0x28, 0x01, 0x00, 0x0A, 0x02,
+            ],
+            &[0xE5, 0x00, 0x02, 0x00, 0x6F, 0x09, 0x0C, 0x0F, 0xA0],
+            &[0x00, 0x07, 0x81, 0x88, 0x00, 0x01, 0x02],
+            &[
+                0x00, 0x11, 0x81, 0xA6, 0x00, 0x00, 0x0B, 0x01, 0x00, 0x00, 0x50, 0x00, 0x18,
+            ],
+            &[0x00, 0x64, 0x00, 0x28],
+        ]
+        .concat();
+        assert_eq!(reply_size(&reply), Some((40, 100)));
+        // The Usable Area alone; neither; no query reply; a length
+        // beyond the record.
+        let usable = &reply[..reply.len() - 17];
+        let usable = [usable, &[0x00, 0x17, 0x81, 0x81][..]].concat();
+        assert_eq!(reply_size(&usable[..usable.len() - 4]), Some((40, 100)));
+        assert_eq!(reply_size(&reply[..15]), None);
+        assert_eq!(reply_size(&[aid::ENTER, 0x40, 0x40]), None);
+        assert_eq!(reply_size(&[0x88, 0x00, 0x17, 0x81, 0x81, 0x01]), None);
+        // What a display takes (Q2): 24x80 to 16384 positions.
+        for (size, usable) in [
+            ((24, 80), true),
+            ((40, 100), true),
+            ((62, 160), true),
+            ((128, 128), true),
+            ((128, 129), false),
+            ((23, 132), false),
+            ((43, 79), false),
+        ] {
+            assert_eq!(usable_size(size), usable, "{size:?}");
+        }
+    }
+
+    /// Inbound addresses of a buffer of 4096 positions or more are
+    /// 14-bit ([DS] p. 4-4; D167 Q3b, N78); 9000 is X'2328'.
+    #[test]
+    fn a_large_buffer_reads_14_bit_addresses() {
+        let mut s = Screen::with_sizes((24, 80), (62, 160));
+        let mut stream = vec![0xC3, 0x11, 0x23, 0x28, 0x1D, 0xC1, 0x13];
+        stream.extend(e("AB"));
+        s.write(WriteCommand::EraseWriteAlternate, Start::Cursor, &stream)
+            .unwrap();
+        assert_eq!(s.size(), (62, 160));
+        assert_eq!(s.cursor(), 9001);
+        let mut expected = vec![aid::NONE, 0x23, 0x29, 0x11, 0x23, 0x29];
+        expected.extend(e("AB"));
+        assert_eq!(s.read_modified(), expected);
+        assert_eq!(s.read_buffer(Start::Cursor)[..3], [aid::NONE, 0x23, 0x29]);
+        // The last position, and one beyond: operation check.
+        let last = 62 * 160 - 1;
+        let at = |a: u16| [&[0xC3, 0x11][..], &encode_address_14(a), &[0xC1]].concat();
+        assert!(
+            s.write(WriteCommand::EraseWriteAlternate, Start::Cursor, &at(last))
+                .is_ok()
+        );
+        assert_eq!(
+            s.write(
+                WriteCommand::EraseWriteAlternate,
+                Start::Cursor,
+                &at(last + 1)
+            ),
+            Err(OperationCheck)
+        );
+        // The same display in its default size: 12-bit.
+        s.write(
+            WriteCommand::EraseWrite,
+            Start::Cursor,
+            &[0xC3, 0x11, 0x5D, 0x7F, 0x13],
+        )
+        .unwrap();
+        assert_eq!(s.read_modified(), [aid::NONE, 0x5D, 0x7F]);
+        // Below 4096 positions the 12-bit form, as for the models; 4096
+        // itself (32x128) the 14-bit form.
+        let mut s = Screen::with_sizes((24, 80), (40, 100));
+        s.write(
+            WriteCommand::EraseWriteAlternate,
+            Start::Cursor,
+            &[0xC3, 0x11, 0x7E, 0x5F, 0x13],
+        )
+        .unwrap();
+        assert_eq!(s.read_modified(), [aid::NONE, 0x7E, 0x5F]);
+        let mut s = Screen::with_sizes((24, 80), (32, 128));
+        s.write(
+            WriteCommand::EraseWriteAlternate,
+            Start::Cursor,
+            &[0xC3, 0x11, 0x0F, 0xFF, 0x13],
+        )
+        .unwrap();
+        assert_eq!(s.read_modified(), [aid::NONE, 0x0F, 0xFF]);
+    }
+
+    /// A screen with a protected label and an unprotected input field.
+    fn logon() -> Screen {
+        let mut s = Screen::new(Model::M2);
+        let mut stream = vec![0x03]; // WCC: keyboard restore, reset MDT
+        stream.extend_from_slice(&[0x11, 0x40, 0x40, 0x1D, 0x60]); // SBA 0, SF protected
+        stream.extend(e("LOGON:"));
+        stream.extend_from_slice(&[0x1D, 0x40, 0x13]); // SF unprotected, IC
+        stream.extend_from_slice(&[0x11, 0x40, 0x5A, 0x1D, 0x60]); // SBA 26, SF protected
+        s.write(WriteCommand::EraseWrite, Start::Cursor, &stream)
+            .unwrap();
+        s
+    }
+
+    #[test]
+    fn writes_and_reads_a_formatted_screen() {
+        let mut s = logon();
+        assert_eq!(s.cursor(), 8);
+        assert_eq!(s.text().lines().next(), Some(" LOGON:"));
+        // The operator types into the input field and presses ENTER.
+        s.type_text("TSO").unwrap();
+        assert!(s.press(aid::ENTER));
+        assert!(s.keyboard_locked);
+        // Read Modified: AID, cursor 11, SBA 8 and the field.
+        let mut expected = vec![aid::ENTER, 0x40, 0x4B, 0x11, 0x40, 0xC8];
+        expected.extend(e("TSO"));
+        assert_eq!(s.read_modified(), expected);
+        // Typing into the protected label is inhibited; the keyboard is
+        // locked until a write restores it.
+        s.write(WriteCommand::Write, Start::Cursor, &[0x02])
+            .unwrap();
+        s.set_cursor(0, 2);
+        assert_eq!(s.type_text("X"), Err(InputInhibited));
+        // Read Buffer: AID none, cursor, every position.
+        let rb = s.read_buffer(Start::Cursor);
+        assert_eq!(rb[..6], [aid::NONE, 0x40, 0xC2, 0x1D, 0x60, 0xD3]);
+        assert_eq!(rb.len(), 3 + 1920 + 3);
+    }
+
+    #[test]
+    fn orders() {
+        let mut s = Screen::new(Model::M5);
+        // E/WA: 27x132; RA fills row 0 with '-', EUA keeps attributes.
+        let mut stream = vec![0x00, 0x3C];
+        stream.extend_from_slice(&encode_address(132));
+        stream.push(0x60);
+        s.write(WriteCommand::EraseWriteAlternate, Start::Cursor, &stream)
+            .unwrap();
+        assert_eq!(s.size(), (27, 132));
+        assert_eq!(s.text().lines().next().unwrap(), "-".repeat(132));
+        // PT to the next unprotected field, MF on an attribute, an SBA
+        // beyond the buffer: operation check.
+        let mut s = logon();
+        s.write(
+            WriteCommand::Write,
+            Start::Cursor,
+            &[0x00, 0x11, 0x40, 0x40, 0x05, 0xC1],
+        )
+        .unwrap();
+        assert_eq!(s.cell(8), Cell::Char(0xC1));
+        s.write(
+            WriteCommand::Write,
+            Start::Cursor,
+            &[0x00, 0x11, 0x40, 0x47, 0x2C, 0x01, 0xC0, 0x41],
+        )
+        .unwrap();
+        assert_eq!(s.cell(7), Cell::Attribute(0x41));
+        assert_eq!(
+            s.write(
+                WriteCommand::Write,
+                Start::Cursor,
+                &[0x00, 0x11, 0x7F, 0x7F]
+            ),
+            Err(OperationCheck)
+        );
+        // A truncated order and an invalid code.
+        assert_eq!(
+            s.write(WriteCommand::Write, Start::Cursor, &[0x00, 0x1D]),
+            Err(OperationCheck)
+        );
+        assert_eq!(
+            s.write(WriteCommand::Write, Start::Cursor, &[0x00, 0x01]),
+            Err(OperationCheck)
+        );
+    }
+
+    #[test]
+    fn inbound_of_a_remote_buffer() {
+        // The screen of a TN3270 client: ENTER with "TSO" in the field at
+        // 8; the shadow buffer reads it back the same way.
+        let mut s = logon();
+        let mut record = vec![aid::ENTER, 0x40, 0x4B, 0x11, 0x40, 0xC8];
+        record.extend(e("TSO"));
+        s.apply_inbound(&record);
+        assert!(s.keyboard_locked);
+        assert_eq!(s.cursor(), 11);
+        assert_eq!(s.read_modified(), record);
+        // A shorter field later: the rest of the field is nulled.
+        s.write(WriteCommand::Write, Start::Cursor, &[0x02])
+            .unwrap();
+        let mut record = vec![aid::ENTER, 0x40, 0xC9, 0x11, 0x40, 0xC8];
+        record.extend(e("X"));
+        s.apply_inbound(&record);
+        assert_eq!(s.cell(9), Cell::Char(0));
+        assert_eq!(s.read_modified(), record);
+        // A PA key: the AID alone.
+        s.write(WriteCommand::Write, Start::Cursor, &[0x02])
+            .unwrap();
+        s.apply_inbound(&[aid::PA2]);
+        assert_eq!(s.read_modified(), [aid::PA2]);
+    }
+
+    #[test]
+    fn short_reads_clear_and_unformatted_screens() {
+        let mut s = logon();
+        assert!(s.press(aid::PA1));
+        assert_eq!(s.read_modified(), [aid::PA1]);
+        s.write(WriteCommand::Write, Start::Cursor, &[0x02])
+            .unwrap();
+        assert!(s.press(aid::CLEAR));
+        assert_eq!(s.text().trim(), "");
+        s.write(WriteCommand::Write, Start::Cursor, &[0x02])
+            .unwrap();
+        s.type_text("HELLO").unwrap();
+        s.press(aid::ENTER);
+        let mut expected = vec![aid::ENTER, 0x40, 0xC5];
+        expected.extend(e("HELLO"));
+        assert_eq!(s.read_modified(), expected);
+        assert_eq!(aid::pf(1), 0xF1);
+        assert_eq!(aid::pf(12), 0x7C);
+        assert_eq!(aid::pf(24), 0x4C);
+        // Erase All Unprotected: the input field emptied, the cursor in
+        // it, the keyboard restored.
+        let mut s = logon();
+        s.type_text("TSO").unwrap();
+        s.press(aid::ENTER);
+        s.erase_all_unprotected();
+        assert_eq!(s.cursor(), 8);
+        assert!(!s.keyboard_locked);
+        assert_eq!(s.cell(8), Cell::Char(0));
+    }
+}

@@ -1,0 +1,2 @@
+$ ferrite image check tk5 --cpc TEST
+FE0833I system tk5 (MVS 3.8j TK5 update-6) checked against the hardware of CPC TEST (IOCDS A0): no error, no warning

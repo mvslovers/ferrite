@@ -1,0 +1,30 @@
+FE0304I CPU 0 Operating, PSW 070E0000 00000000, rate process; CPU 1 Operating, PSW 070E0000 00000000
+, rate process; 217148271 steps
+==> script show.txt
+FE0311I script show.txt started, 6 steps
+FE0311I script show.txt: /D T
+FE0311I script show.txt: wait for "IEE136I", 20 s
+FE0502I 009: REQUEST pressed, the line goes to the next read
+D T
+ IEE136I LOCAL: TIME=14.09.24 DATE=2026.356  UTC: TIME=19.09.24 DATE=2026.356
+FE0311I script show.txt: pause 1
+FE0311I script show.txt: /D A,L
+FE0311I script show.txt: wait for "IEE102I", 20 s
+FE0502I 009: REQUEST pressed, the line goes to the next read
+D A,L
+ IEE102I 14.09.25 26.356 ACTIVITY 275
+FE0311I script show.txt: status
+FE0311I script show.txt ended
+FE0304I CPU 0 Operating, PSW 070E0000 00000000, rate process; CPU 1 Operating, PSW 070E0000 00000000
+, rate process; 220783034 steps
+    00003 JOBS    00003 INITIATORS
+   JES2     JES2     IEFPROC   V=V
+   NET      NET      IEFPROC   V=V
+   TSO      TSO      STEP1     V=V  S
+    00000 TIME SHARING USERS
+    00000 ACTIVE  00008 MAX VTAM TSO USERS
+==> quit
+FE0221W a system is up (CPU0 operating, CPU1 operating): quit again ends the run without the system'
+s shutdown; any other command keeps it running
+ Ferrite  MVSCE  |  CPU0 operating, CPU1 operating  |  0.0 million/s
+==>

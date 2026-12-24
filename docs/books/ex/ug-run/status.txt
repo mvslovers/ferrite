@@ -1,0 +1,30 @@
+        display key ADDR [LEN]     the storage keys of the 2K blocks
+        display psw|gpr|cr|fpr|prefix|timer|ckc [cpu N]
+                                   a CPU's register (CPU 0 without an address)
+        display cpu [N]            all of a CPU, or of each CPU
+        display trace [N]          the last N entries of the compares' trace (20)
+        alter storage absolute|real|virtual ADDR HEX [cpu N]
+                                   store the bytes HEX from ADDR, every CPU
+                                   stopped (real: the CPU's prefix; virtual:
+                                   its CR0 and CR1)
+        alter psw|gpr|cr|fpr|prefix|timer|ckc [R] HEX ... [cpu N]
+                                   a stopped CPU's registers, from register R
+                                   (0 without): 8 hex digits for each GPR, CR
+                                   and the prefix, 16 for the PSW, each FPR,
+                                   the CPU timer and the clock comparator
+        store status [cpu N]       store a stopped CPU's status at X'D8'-X'1FF'
+        dump FILE                  all of storage to FILE, the keys to FILE.keys,
+                                   the CPUs' states to FILE.txt, the compares'
+                                   trace to FILE.trace
+        script FILE                run the steps of FILE in the background: commands,
+                                   /text, pause N, wait TEXT [SECONDS],
+                                   reply TEXT ANSWER, # comments
+        sh COMMAND                 a host shell command in the CPC directory, with
+                                   [diag8] shell = true in cpc.toml
+        quit [force]               end, closing all media; while a system is up
+                                   a quit typed asks once, quit force does not
+==> status
+FE0304I CPU 0 Operating, PSW 070E0000 00000000, rate process; CPU 1 Operating, PSW 070E0000 00000000
+, rate process; 232792351 steps
+ Ferrite  MVSCE  |  CPU0 operating, CPU1 operating  |  0.0 million/s
+==>

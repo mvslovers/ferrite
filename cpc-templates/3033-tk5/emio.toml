@@ -1,0 +1,169 @@
+# The host side of the template's devices that carry no medium, after
+# TK5's conf/tk5.cnf and conf/tk5_default.cnf. A DASD device has no
+# entry here: it is not attached until a system puts its volume on it
+# (`ferrite cpc new --from`). The master console of the IPL, the 3215-C
+# of the release: lines of ferrite run that begin with / go to it.
+[device."009"]
+backend = "integrated"
+# The 3270 console (010 3270 CONS).
+[device."010"]
+backend = "tn3270"
+lu = "CONSOLE"
+# The local 3270s of VTAM (0C0-0C6) and of TCAM (3C0-3C7, the release's
+# "3270 TCAM"), and VTAM's 3287 at 0C7. TCAM writes 43x80 screens: its
+# displays are model 4 in the IOCP, and a client must be one too
+# (c3270 -model 3279-4 TCAM@localhost:3270).
+[device."0C0"]
+backend = "tn3270"
+group = "VTAM"
+[device."0C1"]
+backend = "tn3270"
+group = "VTAM"
+[device."0C2"]
+backend = "tn3270"
+group = "VTAM"
+[device."0C3"]
+backend = "tn3270"
+group = "VTAM"
+[device."0C4"]
+backend = "tn3270"
+group = "VTAM"
+[device."0C5"]
+backend = "tn3270"
+group = "VTAM"
+[device."0C6"]
+backend = "tn3270"
+group = "VTAM"
+[device."0C7"]
+backend = "print-file"
+path = "printers/prt0c7.txt"
+[device."3C0"]
+backend = "tn3270"
+group = "TCAM"
+[device."3C1"]
+backend = "tn3270"
+group = "TCAM"
+[device."3C2"]
+backend = "tn3270"
+group = "TCAM"
+[device."3C3"]
+backend = "tn3270"
+group = "TCAM"
+[device."3C4"]
+backend = "tn3270"
+group = "TCAM"
+[device."3C5"]
+backend = "tn3270"
+group = "TCAM"
+[device."3C6"]
+backend = "tn3270"
+group = "TCAM"
+[device."3C7"]
+backend = "tn3270"
+group = "TCAM"
+# JES2's readers take decks from sockets, as on Hercules: 00C text on
+# port 3505, 10C EBCDIC (80 bytes a card) on 3506, both on this host
+# only, End of File pressed from the start (the release's `sockdev ...
+# eof`).
+[device."00C"]
+backend = "socket-reader"
+port = 3505
+[device."10C"]
+backend = "socket-reader"
+port = 3506
+format = "binary"
+[device."00D"]
+backend = "punch-file"
+path = "punchcards/pch00d.txt"
+[device."10D"]
+backend = "punch-file"
+path = "punchcards/pch10d.txt"
+[device."002"]
+backend = "print-file"
+path = "printers/prt002.txt"
+[device."00E"]
+backend = "print-file"
+path = "printers/prt00e.txt"
+[device."00F"]
+backend = "print-file"
+path = "printers/prt00f.txt"
+[device."30E"]
+backend = "print-file"
+path = "printers/hardcopy.log"
+# The 2703 lines, each on its own port, at the ports of the release. The
+# TWX lines skip TCAM's idles X'DF', as the release's Hercules
+# configuration does (skip=88C9DF; X-ON and X-OFF do not print anyway).
+[device."680"]
+backend = "telnet-line"
+port = 33351
+skip = ["DF"]
+[device."681"]
+backend = "telnet-line"
+port = 33352
+skip = ["DF"]
+[device."682"]
+backend = "telnet-line"
+port = 33353
+skip = ["DF"]
+[device."683"]
+backend = "telnet-line"
+port = 33354
+skip = ["DF"]
+[device."688"]
+backend = "telnet-line"
+port = 27411
+code = "correspondence"
+[device."689"]
+backend = "telnet-line"
+port = 27412
+code = "correspondence"
+[device."68A"]
+backend = "telnet-line"
+port = 27413
+code = "correspondence"
+[device."68B"]
+backend = "telnet-line"
+port = 27414
+code = "correspondence"
+[device."68C"]
+backend = "telnet-line"
+port = 27415
+code = "ebcd"
+[device."68D"]
+backend = "telnet-line"
+port = 27416
+code = "ebcd"
+[device."68E"]
+backend = "telnet-line"
+port = 27417
+code = "ebcd"
+[device."68F"]
+backend = "telnet-line"
+port = 27418
+code = "ebcd"
+[device."670"]
+backend = "bsc-line"
+port = 37801
+[device."671"]
+backend = "bsc-line"
+port = 37802
+[device."672"]
+backend = "bsc-line"
+port = 37803
+[device."673"]
+backend = "bsc-line"
+port = 37804
+# MVSDDT's CTCs: 610 the command CTC the server reads, 611 the data CTC
+# it writes; the ports of MVSDDT's manual
+# (configuration/connections.html): the server's 17610/17611, the
+# client's 18610/18611, bufsize 1024.
+[device."610"]
+backend = "ctct"
+lport = 17610
+rhost = "127.0.0.1"
+rport = 18610
+[device."611"]
+backend = "ctct"
+lport = 17611
+rhost = "127.0.0.1"
+rport = 18611

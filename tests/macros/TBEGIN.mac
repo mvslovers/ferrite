@@ -1,0 +1,59 @@
+         MACRO
+&LABEL   TBEGIN
+.*
+.* TBEGIN - the start of a Ferrite bare-metal test program (S/370).
+.*
+.* Copyright (c) 2026 The Ferrite authors. MIT license.
+.*
+.* Lays out low storage: the IPL PSW at location 0 (BC mode, disabled,
+.* key 0) with the start of the program, and new PSWs that end the
+.* program in a disabled wait with code X'FFFFFF' for every
+.* unexpected interruption (see TEXPECT for program interruptions). The program starts at X'400' with GR12 as
+.* the base register of the program and GR13 as the base register of
+.* the result block; tests must not change either of them. TEND ends
+.* the tests.
+.*
+.* The result block at X'3000', read by the test harness:
+.*
+.*   +0  CL8  C'FERRITE '
+.*   +8  F    version of the layout: 1
+.*   +12 F    the number of the last test begun
+.*   +16 F    the test in progress, the failing test after a failure
+.*   +20 A    the address of the failing check
+.*   +24 XL8  expected value
+.*   +32 XL8  actual value
+.*   +40 F    unexpected interruption: 1 external, 2 SVC, 3 program,
+.*            4 machine check, 5 I/O
+.*   +44 F    reserved
+.*   +48 XL8  its old PSW
+.*   +56 XL24 locations X'80' to X'97' after it
+.*
+         GBLC  &TSTNAME
+&TSTNAME SETC  '&LABEL'
+&LABEL   START X'0'
+         ORG   &LABEL
+         DC    X'00000000',A(TSTART)   IPL PSW, restart new PSW
+         ORG   &LABEL+X'58'
+         DC    X'00000000',A(TUXEXT)   External new PSW
+         DC    X'00000000',A(TUXSVC)   SVC new PSW
+         DC    X'00000000',A(TPGMX)    Program new PSW
+         DC    X'00000000',A(TUXMCK)   Machine-check new PSW
+         DC    X'00000000',A(TUXIO)    I/O new PSW
+         ORG   &LABEL+X'3000'
+TRESULT  DC    0D'0',CL8'FERRITE'
+TRVERS   DC    F'1'
+TRRUN    DC    F'0'
+TRCASE   DC    F'0'
+TRADDR   DC    A(0)
+TREXP    DC    XL8'00'
+TRACT    DC    XL8'00'
+TRINT    DC    F'0'
+         DC    F'0'
+TROPSW   DC    XL8'00'
+TRLOW    DC    XL24'00'
+         ORG   &LABEL+X'400'
+TSTART   BALR  12,0
+         USING *,12
+         L     13,=A(TRESULT)
+         USING TRESULT,13
+         MEND

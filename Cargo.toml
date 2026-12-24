@@ -1,0 +1,93 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "bin/*"]
+
+[workspace.package]
+version = "1.0.0-rc.7"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+repository = "https://github.com/mvslovers/ferrite"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+ferrite-mem = { path = "crates/mem" }
+ferrite-isa = { path = "crates/isa" }
+ferrite-arch = { path = "crates/arch" }
+ferrite-arch-s370 = { path = "crates/arch-s370" }
+ferrite-ccw = { path = "crates/ccw" }
+ferrite-devices = { path = "crates/devices" }
+ferrite-media = { path = "crates/media" }
+ferrite-dasd = { path = "crates/dasd" }
+ferrite-host = { path = "crates/host" }
+ferrite-tn3270 = { path = "crates/tn3270" }
+ferrite-cpc = { path = "crates/cpc" }
+ferrite-se = { path = "crates/se" }
+ferrite-control = { path = "crates/control" }
+ferrite-command = { path = "crates/command" }
+ferrite-se-api = { path = "crates/se-api" }
+ferrite-http = { path = "crates/http" }
+ferrite-se-client = { path = "crates/se-client" }
+ferrite-se-fake = { path = "crates/se-fake" }
+ferrite-se-server = { path = "crates/se-server" }
+ferrite-system = { path = "crates/system" }
+bzip2 = "0.6"
+serde = { version = "1", features = ["derive"] }
+# The JSON of the SE API and of the CPC's control connection (D227 (2),
+# D229).
+serde_json = "1"
+# The system's random source on every host (D229 Q8 (a)): the token of the
+# CPC's control connection, and the WebSocket's masks and keys
+# (crates/http).
+getrandom = "0.4"
+toml = "1"
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+rustix = { version = "1.1", features = ["event", "net", "std", "time"] }
+# CTCT's source port bound before it connects and TCPNJE's keepalive on
+# every host, Windows too (D228 Q4): rust-lang's, MIT or Apache-2.0.
+socket2 = { version = "0.6", features = ["all"] }
+mio = { version = "1.0", default-features = false, features = ["os-poll", "net"] }
+# The download of a system's release (D247 Q8): HTTPS in the process by
+# ureq and rustls with ring, never aws-lc-rs (each one's default
+# features name it, so both are without them; a test holds Cargo.lock to
+# it), the host's certificates by rustls-platform-verifier, and the
+# archives, zip with deflate only and tar. ring compiles C: a build from
+# source needs a C compiler.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }
+tar = { version = "0.4", default-features = false }
+# The host's information of the SE API's getHost (D249 Q5 (a)): MIT; its
+# system and disk parts alone, never a process list. 0.38 is the newest
+# line whose MSRV (1.88) the workspace's 1.89 meets.
+sysinfo = { version = "0.38", default-features = false, features = ["system", "disk"] }
+smoltcp = { version = "0.12", default-features = false, features = ["std", "medium-ip", "proto-ipv4", "socket-tcp"] }
+
+[profile.release]
+# Whole-program optimisation: the interpreter's storage accesses cross
+# crate boundaries (D21).
+lto = "fat"
+codegen-units = 1
+
+# For tests of the release build's code (optimised, without debug
+# assertions and overflow checks) without whole-program optimisation
+# (D178): with fat LTO the link of each of the ~85 test binaries takes
+# most of the time, and the build of them all about 500 s instead of 129,
+# while the same tests run in 54 s instead of 55.
+[profile.gate-test]
+inherits = "release"
+lto = false
+codegen-units = 16
+
+# The binaries given out (tools/dist.sh): the release build without its
+# symbols.
+[profile.dist]
+inherits = "release"
+strip = true

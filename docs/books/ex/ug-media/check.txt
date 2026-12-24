@@ -1,0 +1,5 @@
+$ ferrite dasd check work01.cckd
+work01.cckd: CCKD image of a 3350, 560 cylinders of 30 tracks, 19456 bytes a track image
+work01.cckd: 2 tracks with records after R0
+work01.cckd: volume WORK01, VTOC at 0/1 record 1
+work01.cckd: VTOC 0/1 to 0/1: 47 DSCBs a track, 0 data sets (format 1), 45 format 0
