@@ -35,7 +35,7 @@
 # Rust toolchain's (`rustup component add llvm-tools`).
 #
 # A Windows build (D228 Q9) is made on a Windows host, in Git for Windows'
-# bash (as CI's windows-latest has it), as cross-building the msvc target
+# bash (.github/workflows/release.yml), as cross-building the msvc target
 # from another host would need Microsoft's SDK and its licence. Its
 # programs carry Microsoft's C runtime in them (`crt-static`), as a Windows
 # without Visual C++'s redistributable has no VCRUNTIME140.dll; one that

@@ -1,0 +1,4 @@
+# Every text has the line ends it is committed with, on Windows too, where
+# Git for Windows would write CRLF: the shell scripts do not run with it,
+# and the tests compare texts byte by byte.
+* text=auto eol=lf
