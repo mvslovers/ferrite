@@ -910,13 +910,24 @@ fn set_modified(base: &Path, t: std::time::SystemTime) {
     std::fs::set_permissions(base, perm).unwrap();
 }
 
-/// Writes `bytes` into the read-only `base`, keeping it read-only.
+/// Writes `bytes` into the read-only `base`, keeping it read-only, at
+/// another time of last write than it had: a stamp on Windows does not
+/// tell two writes within one tick of the host's clock apart.
 fn rewrite(base: &Path, bytes: &[u8]) {
+    let written = || std::fs::metadata(base).unwrap().modified().unwrap();
+    let was = written();
     let mut perm = std::fs::metadata(base).unwrap().permissions();
     #[allow(clippy::permissions_set_readonly_false)]
     perm.set_readonly(false);
     std::fs::set_permissions(base, perm.clone()).unwrap();
     std::fs::write(base, bytes).unwrap();
+    for _ in 0..1000 {
+        if written() != was {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::fs::write(base, bytes).unwrap();
+    }
     perm.set_readonly(true);
     std::fs::set_permissions(base, perm).unwrap();
 }
