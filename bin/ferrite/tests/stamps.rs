@@ -13,7 +13,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::mpsc::channel;
 
-use common::{cpc_with, directory};
+use common::{cpc_with, directory, rewrite};
 use ferrite::inprocess::InProcess;
 use ferrite::power_on_reset;
 use ferrite_control::Event;
@@ -81,7 +81,7 @@ fn flip(path: &Path) {
     let at = bytes.len() - 10;
     bytes[at] ^= 1;
     read_only(path, false);
-    std::fs::write(path, bytes).unwrap();
+    rewrite(path, &bytes);
     read_only(path, true);
 }
 

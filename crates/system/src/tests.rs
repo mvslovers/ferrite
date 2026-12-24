@@ -911,8 +911,9 @@ fn set_modified(base: &Path, t: std::time::SystemTime) {
 }
 
 /// Writes `bytes` into the read-only `base`, keeping it read-only, at
-/// another time of last write than it had: a stamp on Windows does not
-/// tell two writes within one tick of the host's clock apart.
+/// another time of last write than it had: a write in place keeps the
+/// inode, so on any host a stamp does not tell two writes of one size
+/// within one tick of its clock apart.
 fn rewrite(base: &Path, bytes: &[u8]) {
     let written = || std::fs::metadata(base).unwrap().modified().unwrap();
     let was = written();

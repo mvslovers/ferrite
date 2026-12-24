@@ -75,6 +75,23 @@ pub fn slashes(text: &str) -> String {
     }
 }
 
+/// Writes `bytes` over the file `path`, of the same size, at another time
+/// of last write than it had: a write in place keeps the inode, so on any
+/// host a base's stamp does not tell two such writes within one tick of
+/// its clock apart.
+pub fn rewrite(path: &Path, bytes: &[u8]) {
+    let written = || std::fs::metadata(path).unwrap().modified().unwrap();
+    let was = written();
+    for _ in 0..1000 {
+        std::fs::write(path, bytes).unwrap();
+        if written() != was {
+            return;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    panic!("{}: its time does not change", path.display());
+}
+
 /// A CPC directory in a scratch directory, removed with the guard.
 pub fn directory(name: &str) -> Scratch {
     let d = Scratch::new(name);

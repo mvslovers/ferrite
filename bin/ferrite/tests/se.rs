@@ -647,7 +647,7 @@ fn the_se_checks_the_bases_before_the_cpc_process() {
     let at = bytes.len() - 10;
     bytes[at] ^= 1;
     read_only(false);
-    std::fs::write(&vol, bytes).unwrap();
+    common::rewrite(&vol, &bytes);
     read_only(true);
     let on = job(api, "/api/v1/cpcs/SIGTERM/power-on");
     assert_eq!(member(&on, "state"), "succeeded", "{on}");
