@@ -306,8 +306,21 @@ fn an_etag_changes_with_the_file() {
     let first = tag("a");
     assert!(first.starts_with('"') && first.ends_with('"'), "{first}");
     assert_eq!(tag("a"), first);
-    // Of one size, written new and renamed over it within one tick.
+    // Of one size, written new and renamed over it, within one tick where
+    // the host has an inode. Without one an ETag has only the file's times
+    // and tells two writes apart only when a tick of the host's clock lies
+    // between them: there the second is written until its time is another.
     write(r, "b", b"two");
+    if cfg!(not(unix)) {
+        let written = |p: &str| std::fs::metadata(r.join(p)).unwrap().modified().unwrap();
+        for _ in 0..1000 {
+            if written("b") != written("a") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            write(r, "b", b"two");
+        }
+    }
     std::fs::rename(r.join("b"), r.join("a")).unwrap();
     assert_ne!(tag("a"), first);
     let _ = std::fs::remove_dir_all(home(&d));
