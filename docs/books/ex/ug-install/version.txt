@@ -1,4 +1,4 @@
 $ ferrite --version
-ferrite 1.0.0-rc.4 (a794989, x86_64-unknown-linux-musl, rustc 1.100.0)
+ferrite 1.0.0 (2d634b1, x86_64-unknown-linux-musl, rustc 1.100.0)
 $ ferritectl --version
-ferritectl 1.0.0-rc.4 (a794989, x86_64-unknown-linux-musl, rustc 1.100.0)
+ferritectl 1.0.0 (2d634b1, x86_64-unknown-linux-musl, rustc 1.100.0)

@@ -1,5 +1,5 @@
 $ ferrite run MVSCE --plain
-FE0004I ferrite 1.0.0-rc.4 (a794989, x86_64-unknown-linux-musl, rustc 1.100.0)
+FE0004I ferrite 1.0.0 (2d634b1, x86_64-unknown-linux-musl, rustc 1.100.0)
 FE0845I CPC MVSCE: /home/ferrite/.local/share/ferrite/cpcs/MVSCE, by its name in $FERRITE_HOME/cpcs/
 FE0107I facility tcpip: IPv4 only; a host's name is found by its address only in the host's own file of hosts
 FE0110I 16 disks write their shadow files, their images are only read: 150 151 152 153 180 190 220 221 222 223 224 225 250 251 252 253
@@ -16,7 +16,7 @@ IEA940I THE FOLLOWING PAGE DATA SETS ARE IN USE
  COMMON . SYS1.PAGECSA
  LOCAL .. SYS1.PAGEL00
  IGF992I  MIH INIT COMPLETE, PRI=000300, SEC=000015
- IEE360I SMF NOW RECORDING ON SYS1.MANY ON MVSRES TIME=14.12.40
+ IEE360I SMF NOW RECORDING ON SYS1.MANX ON MVSRES TIME=11.56.58
  RAKF is based on the ESG Security System
  written by Craig J. Yasuna               (Mar 1991)
  adapted to MVS 3.8J: A. Philip Dickinson (Aug 2005)

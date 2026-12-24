@@ -1,5 +1,5 @@
 [MVSCE, after TWO has started]
-FE0004I ferrite 1.0.0-rc.4 (a794989, x86_64-unknown-linux-musl, rustc 1.100.0)
+FE0004I ferrite 1.0.0 (2d634b1, x86_64-unknown-linux-musl, rustc 1.100.0)
 FE0845I CPC MVSCE: /home/ferrite/.local/share/ferrite/cpcs/MVSCE, by its name in $FERRITE_HOME/cpcs/
 FE0107I facility tcpip: IPv4 only; a host's name is found by its address only in the host's own file
  of hosts
@@ -12,12 +12,12 @@ FE0203I integrated console 009: lines that begin with / go to it
 FE0202I card reader 00C takes decks on 127.0.0.1:3505
 FE0202I card reader 01A takes decks on 127.0.0.1:3506
 IEA101A SPECIFY SYSTEM PARAMETERS FOR RELEASE 03.8 .VS2
-FE0217I device 500: ctca connection from 127.0.0.1:39508
+FE0217I device 500: ctca connection from 127.0.0.1:59494
  Ferrite  MVSCE  |  CPU0 operating, CPU1 operating  |  009 PROCEED: /<text>
 ==>
 
 [TWO]
-FE0004I ferrite 1.0.0-rc.4 (a794989, x86_64-unknown-linux-musl, rustc 1.100.0)
+FE0004I ferrite 1.0.0 (2d634b1, x86_64-unknown-linux-musl, rustc 1.100.0)
 FE0845I CPC TWO: /home/ferrite/.local/share/ferrite/cpcs/TWO, by its name in $FERRITE_HOME/cpcs/
 FE0107I facility tcpip: IPv4 only; a host's name is found by its address only in the host's own file
  of hosts
@@ -35,7 +35,7 @@ IEA101A SPECIFY SYSTEM PARAMETERS FOR RELEASE 03.8 .VS2
 ==>
 
 [MVSCE, after the run of TWO has ended and TWO has started again]
-FE0004I ferrite 1.0.0-rc.4 (a794989, x86_64-unknown-linux-musl, rustc 1.100.0)
+FE0004I ferrite 1.0.0 (2d634b1, x86_64-unknown-linux-musl, rustc 1.100.0)
 FE0845I CPC MVSCE: /home/ferrite/.local/share/ferrite/cpcs/MVSCE, by its name in $FERRITE_HOME/cpcs/
 FE0107I facility tcpip: IPv4 only; a host's name is found by its address only in the host's own file
  of hosts
@@ -48,8 +48,8 @@ FE0203I integrated console 009: lines that begin with / go to it
 FE0202I card reader 00C takes decks on 127.0.0.1:3505
 FE0202I card reader 01A takes decks on 127.0.0.1:3506
 IEA101A SPECIFY SYSTEM PARAMETERS FOR RELEASE 03.8 .VS2
-FE0217I device 500: ctca connection from 127.0.0.1:39508
-FE0218W device 500: ctca connection with 127.0.0.1:39508 lost
-FE0217I device 500: ctca connection from 127.0.0.1:44594
+FE0217I device 500: ctca connection from 127.0.0.1:59494
+FE0218W device 500: ctca connection with 127.0.0.1:59494 lost
+FE0217I device 500: ctca connection from 127.0.0.1:60270
  Ferrite  MVSCE  |  CPU0 operating, CPU1 operating  |  009 PROCEED: /<text>
 ==>

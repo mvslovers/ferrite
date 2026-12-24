@@ -11,7 +11,7 @@
 
                        CPC        MVSCE, a 3033
                        Display    400, LU 400
-                       Ferrite    1.0.0-rc.4
+                       Ferrite    1.0.0
 
 
 
