@@ -225,6 +225,8 @@ info:
       time in nanoseconds (a volume's hash would mean reading it whole); an
       upload is written to a temporary file renamed over the old one, so that
       two writes of one size within one tick of a coarse clock still differ.
+      On Windows the file's creation time stands for device and inode, and
+      two such writes have one `ETag`.
     - A JSON `PUT` rewrites the TOML file without its comments. The SE keeps
       the file it replaced as `<name>.1`, and the answer says that comments
       were dropped (`Stored`). A TOML `PUT` keeps the file as sent.
@@ -3100,7 +3102,8 @@ components:
         A media file's version: its device and inode, its size and its
         modification time in nanoseconds. An upload's rename gives a new
         inode, so two writes of one size within one tick of a coarse clock
-        still differ.
+        still differ. On Windows its creation time stands for device and
+        inode, and two such writes have one ETag.
       schema: { type: string }
 
   requestBodies:
