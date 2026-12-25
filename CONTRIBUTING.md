@@ -62,6 +62,10 @@ dependencies are not accepted.
    ["How it is tested"](docs/overview.md#how-it-is-tested) in the overview).
 4. Run `tools/check.sh` before you open the pull request: CI runs the same.
    A step that lacks a tool on your host is skipped and says what it needs.
+   CI also starts MVS/CE and works in it. To do that on your host, build with
+   `cargo build --release -p ferrite -p ferritectl` and run
+   `python3 tools/acceptance/accept.py mvsce-A --programs target/release`; it
+   downloads the release of MVS/CE, 229 MiB.
 5. A pull request goes to `main` when CI is green and its newest commit has
    the status `review`. One OK is enough for it: the approval of someone who
    may write to the repository, or an automatic review that found nothing to
