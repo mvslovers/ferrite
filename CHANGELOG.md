@@ -25,9 +25,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
 
 ### Changed
 
-- A 3270 client is asked for its query reply when it connects, whether its
-  terminal type ends in `-E` or not. One that does not answer gets its
-  display after 2 seconds, without extended attributes.
+- A 3270 client of the terminal types `IBM-3278-n` and `IBM-3279-n`, with
+  or without `-E`, is asked for its query reply when it connects, as an
+  `IBM-DYNAMIC` one was before. One that does not answer gets its display
+  after 2 seconds, without extended attributes; an `IBM-DYNAMIC` client
+  after 5, as before.
 - A 3270 display takes attribute orders (SA, SFE, MF) with a type it does
   not know, where a 3274 has an operation check. The client gets them as
   they are, and no read gives them; so it is with the values that a display
@@ -47,6 +49,8 @@ What is new in each version of Ferrite, the latest first. Versions follow
   reset. The negotiation takes 30 seconds at most, and the query for the
   size of an `IBM-DYNAMIC` client 5, also if the client sends single bytes
   all the time.
+- A key that a TN3270 client sends in part before it has its display, and
+  the rest after, does not reach the display.
 - A script that starts s3270 with the host in its command
   (`s3270 -oversize 100x40 HOST:3270`) no longer waits for ever where the
   client is an `IBM-DYNAMIC` one and the first screen has no input field.

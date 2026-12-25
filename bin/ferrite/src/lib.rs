@@ -908,6 +908,9 @@ pub fn unattributed(device: Option<u16>, client: &Unattributed) -> Message {
             codes(reply)
         ),
         Why::Closed => format!("{name} closed the connection after the server's query"),
+        Why::Ended(error) => {
+            format!("the connection of {name} ended after the server's query: {error}")
+        }
     };
     let text = match device {
         Some(device) => format!("{device:03X}: {text}"),

@@ -17,11 +17,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use ferrite_devices::ds3270::{Attributes, aid, reply_attributes, reply_codes, reply_size};
+use ferrite_devices::ds3270::{Attributes, reply_attributes, reply_codes, reply_size};
 
 use crate::linecon::{self, LineConsole};
 use crate::menu::{self, Choice};
-use crate::tn3270::{Connection, Inbound, Request, frame};
+use crate::tn3270::{Connection, Inbound, Request, frame, is_reply};
 
 /// The device "assigned" to a client of the session menu, so that TN3270E
 /// confirms the menu's name; no device has this number.
@@ -109,7 +109,7 @@ pub enum Why {
     },
     /// Its query reply has neither Color nor Highlighting.
     Unnamed(Reply),
-    /// This query reply came when the display was the client's already.
+    /// This query reply came after the time for it.
     Late {
         /// The time since the query.
         after: Duration,
@@ -118,6 +118,20 @@ pub enum Why {
     },
     /// It closed the connection after the server's query.
     Closed,
+    /// The connection ended after the server's query by another error, in
+    /// the error's words.
+    Ended(String),
+}
+
+impl Why {
+    /// Why a client that was asked has no session.
+    fn gone(e: &io::Error) -> Self {
+        use io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
+        match e.kind() {
+            BrokenPipe | ConnectionAborted | ConnectionReset | UnexpectedEof => Self::Closed,
+            _ => Self::Ended(e.to_string()),
+        }
+    }
 }
 
 /// What the operator is told of a query reply: not the record, whose length
@@ -294,13 +308,6 @@ fn query(
     }))
 }
 
-/// Whether the client's record is a query reply. After the server's query
-/// it is no operator's: it comes too late, and the control unit answers a
-/// program's query itself, so no display sees it (D253).
-fn is_reply(record: &[u8]) -> bool {
-    record.first() == Some(&aid::STRUCTURED_FIELD)
-}
-
 /// What the operator is told of a client without extended attributes
 /// (D256).
 struct Missing {
@@ -326,10 +333,11 @@ impl Missing {
     }
 
     /// Takes a reply after the time for it: the first one alone is told, and
-    /// none of a client that has its attributes, or was not asked.
+    /// none of a client that was not asked, or gave a reply in time.
     fn late(&mut self, reply: &[u8]) {
         let Some(client) = &self.client else { return };
-        if client.why == Why::NotAsked || std::mem::replace(&mut self.late, true) {
+        let silent = matches!(client.why, Why::Silent { .. });
+        if !silent || std::mem::replace(&mut self.late, true) {
             return;
         }
         self.untold.push(Unattributed {
@@ -669,10 +677,10 @@ fn session<T: From<Event>>(
         } else {
             ATTRIBUTES_TIME
         });
-        query(&mut conn, extended, time).inspect_err(|_| {
+        query(&mut conn, extended, time).inspect_err(|e| {
             // Whatever the error: the connection is gone.
             let device = seated.as_ref().map(|s| s.device);
-            tell(registry, events, device, unattributed(Why::Closed));
+            tell(registry, events, device, unattributed(Why::gone(e)));
         })?
     } else {
         Err(Why::NotAsked)
@@ -844,6 +852,7 @@ mod tests {
     use crate::telnet::{self, IAC, WILL, WONT, option, sub};
     use crate::tn3270::code;
     use ferrite_devices::console::Ibm3215;
+    use ferrite_devices::ds3270::aid;
     use std::cell::Cell;
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -1022,7 +1031,7 @@ mod tests {
                     // One that went when it was asked was not connected.
                     Event::Unattributed { device, client } => assert_eq!(
                         device.is_some_and(|d| connected.contains_key(&d)),
-                        client.why != Why::Closed
+                        !matches!(client.why, Why::Closed | Why::Ended(_))
                     ),
                     Event::Disconnected { device } => {
                         assert!(connected.remove(&device).is_some());
@@ -1458,6 +1467,21 @@ mod tests {
         assert_eq!(told.0.len(), 1);
     }
 
+    /// Only what a client's close gives is told as one; another error in
+    /// its own words.
+    #[test]
+    fn the_operator_is_told_how_the_connection_ended() {
+        for kind in [
+            io::ErrorKind::UnexpectedEof,
+            io::ErrorKind::ConnectionReset,
+            io::ErrorKind::BrokenPipe,
+        ] {
+            assert_eq!(Why::gone(&kind.into()), Why::Closed);
+        }
+        let other = io::Error::new(io::ErrorKind::InvalidData, "not a record");
+        assert_eq!(Why::gone(&other), Why::Ended("not a record".into()));
+    }
+
     /// The machine is told of a client without extended attributes, after
     /// Connected: what came in place of the query reply, what the reply
     /// names, a late reply (once, and also one that comes at the menu), and
@@ -1515,14 +1539,14 @@ mod tests {
             },
         };
         assert_eq!(told(), silent);
-        // The rest of the record begun.
+        // The rest of the record begun: a key from before the display was
+        // there, dropped as the one before it.
         client
             .send_bytes(&[0, 0, aid::CLEAR, IAC, crate::telnet::EOR])
             .unwrap();
-        assert!(matches!(next(), Event::Inbound { .. }));
         client.send(&reply);
         client.send(&reply);
-        client.send(&[aid::CLEAR]);
+        client.send(&[aid::ENTER, 0x40, 0x40]);
         let late = told();
         assert_eq!(late.terminal_type, "IBM-3279-4-E");
         let Why::Late { after, reply: r } = late.why else {
@@ -1530,16 +1554,37 @@ mod tests {
         };
         assert!(after >= time && r == Reply::of(&reply));
         assert_eq!(r.codes.len(), 10);
-        assert!(matches!(next(), Event::Inbound { .. }));
+        let e = next();
+        assert!(
+            matches!(&e, Event::Inbound { record, .. } if record[..] == [aid::ENTER, 0x40, 0x40]),
+            "{e:?}"
+        );
         drop((client, outbound));
         gone();
 
-        // A reply without Color and Highlighting.
+        // A reply whose end comes late is a late one, not a key.
+        let mut client = Tester::connect_as(addr, "240", "IBM-3279-3");
+        client.queried();
+        let sent = frame(true, &reply);
+        client.send_bytes(&sent[..9]).unwrap();
+        let outbound = connected();
+        assert!(matches!(told().why, Why::Silent { part: 9, .. }));
+        client.send_bytes(&sent[9..]).unwrap();
+        assert!(matches!(told().why, Why::Late { reply: r, .. } if r == Reply::of(&reply)));
+        drop((client, outbound));
+        gone();
+
+        // A reply without Color and Highlighting. The next is not late:
+        // this one was in time.
         let mut client = Tester::connect_as(addr, "240", "IBM-3278-2");
         client.queried();
         client.send(&plain);
         let outbound = connected();
         assert_eq!(told().why, Why::Unnamed(Reply::of(&plain)));
+        client.send(&reply);
+        client.send(&[aid::CLEAR]);
+        let e = next();
+        assert!(matches!(e, Event::Inbound { .. }), "{e:?}");
         drop((client, outbound));
         gone();
 

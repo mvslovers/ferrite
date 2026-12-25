@@ -12,6 +12,8 @@
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 
+use ferrite_devices::ds3270::aid;
+
 use crate::telnet::{self, DO, DONT, Event, Parser, WILL, WONT, option};
 
 pub use ferrite_tn3270::tn3270e::{HEADER, code, frame};
@@ -91,6 +93,8 @@ pub struct Connection<S> {
     /// The first bytes of the records as they come, while someone wants
     /// them ([`Connection::listen`]).
     heard: Option<Vec<Vec<u8>>>,
+    /// The record began before [`Connection::heard`].
+    begun: bool,
 }
 
 /// How many records [`Connection::listen`] keeps, and bytes of each.
@@ -110,6 +114,7 @@ impl<S: Read + Write> Connection<S> {
             record: Vec::new(),
             extended: false,
             heard: None,
+            begun: false,
         }
     }
 
@@ -121,8 +126,11 @@ impl<S: Read + Write> Connection<S> {
     }
 
     /// The records since [`Connection::listen`], which ends with it, and
-    /// the bytes of a record whose end has not come yet.
+    /// the bytes of a record whose end has not come yet. That record is
+    /// dropped when it ends, as those before it were, unless it is a query
+    /// reply: its key was pressed before the client had what comes next.
     pub fn heard(&mut self) -> (Vec<Vec<u8>>, usize) {
+        self.begun = !self.record.is_empty();
         (self.heard.take().unwrap_or_default(), self.record.len())
     }
 
@@ -362,11 +370,16 @@ impl<S: Read + Write> Connection<S> {
                     {
                         heard.push(record.iter().take(HEARD.1).copied().collect());
                     }
-                    if !self.extended {
+                    let begun = std::mem::take(&mut self.begun);
+                    let record = if !self.extended {
+                        record
+                    } else if record.len() >= HEADER && record[0] == code::DATA_3270 {
+                        record[HEADER..].to_vec()
+                    } else {
+                        continue;
+                    };
+                    if !begun || is_reply(&record) {
                         return Ok(Some(Inbound::Record(record)));
-                    }
-                    if record.len() >= HEADER && record[0] == code::DATA_3270 {
-                        return Ok(Some(Inbound::Record(record[HEADER..].to_vec())));
                     }
                 }
                 Some(Event::Command(telnet::IP | telnet::BREAK)) => {
@@ -377,6 +390,13 @@ impl<S: Read + Write> Connection<S> {
             }
         }
     }
+}
+
+/// Whether the client's record is a query reply. After the server's query
+/// it is no operator's: it comes too late, and the control unit answers a
+/// program's query itself, so no display sees it (D253).
+pub(crate) fn is_reply(record: &[u8]) -> bool {
+    record.first() == Some(&aid::STRUCTURED_FIELD)
 }
 
 /// What a client sent in a session.
@@ -465,6 +485,38 @@ mod tests {
         expected.extend(sub(option::TN3270E, &is));
         expected.extend(sub(option::TN3270E, &[code::FUNCTIONS, code::REQUEST]));
         assert_eq!(c.stream().output, expected);
+    }
+
+    /// A record of which a part came before [`Connection::heard`] is
+    /// dropped, the next one is not; a query reply is not either.
+    #[test]
+    fn a_record_begun_before_is_dropped() {
+        let key = [0x7D, 0x40, 0x40];
+        for (extended, begun, kept) in [
+            (false, &[0x6D][..], false),
+            (false, &[0x88, 0x00, 0x04], true),
+            (true, &[0, 0, 0, 0, 0, 0x6D], false),
+            (true, &[0, 0, 0, 0, 0, 0x88], true),
+            (true, &[2, 0, 0, 0, 0], false),
+            (true, &[0, 0], false),
+        ] {
+            let mut c = script(begun.to_vec());
+            c.extended = extended;
+            c.listen();
+            assert_eq!(c.read_inbound().unwrap(), None);
+            assert_eq!(c.heard(), (vec![], begun.len()));
+            let mut rest = vec![0x81, 0x80, IAC, telnet::EOR];
+            let header: &[u8] = if extended { &[0; HEADER] } else { &[] };
+            rest.extend([header, &key, &[IAC, telnet::EOR]].concat());
+            c.stream().input = Cursor::new(rest);
+            if kept {
+                let mut whole = begun[header.len()..].to_vec();
+                whole.extend([0x81, 0x80]);
+                assert_eq!(c.read_record().unwrap(), Some(whole));
+            }
+            assert_eq!(c.read_record().unwrap(), Some(key.to_vec()), "{begun:X?}");
+            assert_eq!(c.read_record().unwrap(), None);
+        }
     }
 
     /// The terminal types whose client is asked for its query reply (D253).

@@ -107,6 +107,11 @@ fn the_operator_is_told_why_a_display_has_no_extended_attributes() {
         "FE0511I 0C0: the client IBM-3279-4 (TN3270) closed the connection after the server's \
          query"
     );
+    assert_eq!(
+        line("IBM-3279-4", false, Why::Ended("not a record".into())),
+        "FE0511I 0C0: the connection of the client IBM-3279-4 (TN3270) ended after the server's \
+         query: not a record"
+    );
     let client = Unattributed {
         terminal_type: "IBM-3279-4".into(),
         extended: true,
