@@ -16,7 +16,9 @@
 #
 # The automatic review does not count for a pull request from a fork, nor
 # for one that changes the review itself: .github/, REVIEW.md, this script,
-# or what would instruct the program that reviews.
+# or, in any directory, a file that instructs the program that reviews or
+# hides text from it. That guards against a mistake, not against someone who
+# may write to the repository: they can set the status by hand as well.
 #
 # An OK is for its commit alone, so a new commit needs a new one. Whoever
 # reviewed in another way, and may write, sets the status by hand:
@@ -54,9 +56,10 @@ number=${pull%% *} from=${pull#* }
 
 # Whether a user may write to the repository. GitHub does not know a program
 # there (404); any other error ends the script.
+error=$(mktemp)
+trap 'rm -f "$error"' EXIT
 writes() {
-    local may error
-    error=$(mktemp)
+    local may
     if ! may=$(gh api "repos/$repo/collaborators/$1/permission" --jq .permission 2> "$error"); then
         grep -q "HTTP 404" "$error" && return 1
         echo "the rights of $1: $(cat "$error")" >&2
@@ -84,7 +87,8 @@ done < <(awk 'NF { last[$3] = $0 } END { for (u in last) print last[u] }' <<< "$
 # name a job of its own so, and a change of the review its own verdict: there
 # it does not count, nor where GitHub does not list all files (3000 at most).
 automatic=''
-own='^(\.github/|\.claude|CLAUDE|AGENTS|\.mcp\.json$|REVIEW\.md$|tools/review-status\.sh$)'
+own='^(\.github/|REVIEW\.md$|tools/review-status\.sh$)'
+own+='|(^|/)(\.claude|CLAUDE[^/]*$|AGENTS[^/]*$|\.mcp\.json$|\.gitattributes$)'
 files=$(gh api --paginate "repos/$repo/pulls/$number/files?per_page=100" \
     --jq '.[] | .filename, .previous_filename // empty')
 if [ "$from" = "$repo" ] && ! grep -qE "$own" <<< "$files" &&

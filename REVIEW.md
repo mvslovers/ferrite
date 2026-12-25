@@ -33,7 +33,10 @@ comparison with Hercules: a review does not repeat them.
 
 ## Not findings
 
+- What someone who may write to the repository could do on purpose to its
+  checks: they can do that anyway.
 - Style, names, and how else one could have written it.
 - A deviation from the manual that a comment at the code or
   [docs/known-limits.md](docs/known-limits.md) gives as chosen. The numbers
-  with a D, N or H in comments stand for such decisions.
+  with a D, N or H in comments stand for such decisions. One that the change
+  itself brings is worth a line.
