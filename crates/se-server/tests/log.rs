@@ -80,7 +80,12 @@ fn the_operations_and_the_requests_that_fail_are_logged() {
     assert_eq!(se.get("/api/v1/cpcs/NONE").status(), 404);
     let g = se.request("GET", "/api/v1/jobs", &[(api::REQUEST_ID, "not one")], b"");
     assert_eq!(g.status(), 422);
-    let entries = logged(&se, "", |e| !operations(e, "GET /api/v1/jobs").is_empty());
+    // Each is logged by its connection's thread: in any order.
+    let entries = logged(&se, "", |e| {
+        ["GET /api/v1/cpcs/NONE", "GET /api/v1/jobs"]
+            .iter()
+            .all(|text| !operations(e, text).is_empty())
+    });
     let failed = operations(&entries, "GET /api/v1/cpcs/NONE")[0];
     assert!(
         failed["text"].as_str().unwrap().ends_with(": 404"),
@@ -225,9 +230,10 @@ fn what_the_cpc_says_at_its_power_on_reset_is_the_job_s_too() {
         let job = se.ended(g.body["id"].as_str().unwrap());
         assert_eq!(job["state"], "succeeded", "{job}");
         assert_eq!(ids(&job["messages"])[..2], ["FE0819E", "FE0107W"], "{job}");
-        // Hardware messages as well, and each once in the log.
+        // Hardware messages as well, and each once in the log, the last
+        // of them the W.
         let kept = logged(&se, "", |e| {
-            e.iter().filter(|e| e["id"] == "FE0106I").count() > n
+            e.iter().filter(|e| e["id"] == "FE0107W").count() > n
         });
         for id in ["FE0106I", "FE0819E", "FE0107W"] {
             let found = kept.iter().filter(|e| e["id"] == id).count();
