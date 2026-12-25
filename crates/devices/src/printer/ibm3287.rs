@@ -783,6 +783,26 @@ mod tests {
                     &[0x1D, 0x40, 0x11, 0x40, 0x40, 0x2C, 0x01, 0x44, 0x01],
                     " XY\n",
                 ),
+                // The field attribute alone, and beside color, highlighting,
+                // a character set and an unknown type.
+                (&[0x29, 0x01, 0xC0, 0xC1], " XY\n"),
+                (
+                    &[
+                        0x29, 0x05, 0x41, 0xF2, 0x42, 0xF2, 0xC0, 0xC1, 0x43, 0xF1, 0x44, 0x01,
+                    ],
+                    " XY\n",
+                ),
+                (
+                    &[0x1D, 0x40, 0x11, 0x40, 0x40, 0x2C, 0x01, 0xC0, 0xC1],
+                    " XY\n",
+                ),
+                (
+                    &[
+                        0x1D, 0x40, 0x11, 0x40, 0x40, 0x2C, 0x05, 0xC0, 0xC1, 0x41, 0xF2, 0x42,
+                        0xF2, 0x43, 0xF1, 0x44, 0x01,
+                    ],
+                    " XY\n",
+                ),
             ] {
                 assert_eq!(write_text(&mut p, orders, "XY"), done, "{orders:02X?}");
                 assert_eq!(p.take_text(), printed, "{orders:02X?}");

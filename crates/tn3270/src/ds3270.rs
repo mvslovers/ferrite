@@ -2434,6 +2434,32 @@ mod tests {
         }
     }
 
+    /// SFE and MF on a printer, which has no extended attribute buffer: the
+    /// field attribute alone, and beside types that the printer's buffer
+    /// knows and one that it does not, in either order (D255).
+    #[test]
+    fn a_field_attribute_among_the_pairs_of_a_printer() {
+        let printer = Screen::printer((24, 80), (24, 80));
+        for (pairs, attribute) in [
+            ("01 C0C1", 0xC1),
+            ("02 C0C1 41F2", 0xC1),
+            ("02 42F2 C0C1", 0xC1),
+            ("02 43F1 C0C1", 0xC1),
+            ("02 C0C1 4401", 0xC1),
+            ("05 41F2 42F2 C0C1 43F1 4401", 0xC1),
+            ("04 41F2 42F2 43F1 4401", 0x00),
+        ] {
+            let (s, _) = written(printer.clone(), &format!("29{pairs} E7"));
+            assert_eq!(s.cell(0), Cell::Attribute(attribute), "SFE {pairs}");
+            assert_eq!(s.cell(1), Cell::Char(0xE7), "SFE {pairs}");
+            // MF without the field attribute leaves it.
+            let kept = if attribute == 0 { 0x40 } else { attribute };
+            let (s, _) = written(printer.clone(), &format!("1D40 114040 2C{pairs} E7"));
+            assert_eq!(s.cell(0), Cell::Attribute(kept), "MF {pairs}");
+            assert_eq!(s.cell(1), Cell::Char(0xE7), "MF {pairs}");
+        }
+    }
+
     /// The orders of two programs of MVS/CE's ISPF (D255): highlighting
     /// X'40' before a text; and a field of 19 characters X'28', which are
     /// six SA orders and a seventh with the SBA order behind the field and
