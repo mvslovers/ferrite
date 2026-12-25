@@ -508,6 +508,7 @@ impl Serving {
             | Request::Order => return,
             // Taken above.
             Request::ClientSize { .. }
+            | Request::Unattributed { .. }
             | Request::Medium { .. }
             | Request::Packing { .. }
             | Request::Unsynced { .. }

@@ -32,7 +32,7 @@ use ferrite_devices::dasd::{
     ibm_3344_address, model_of, on_3830_model_2, on_3880, on_3880_3380, with_speed_matching_buffer,
 };
 use ferrite_devices::display::ControlUnit as DisplayUnit;
-use ferrite_devices::ds3270::{Model, usable_size};
+use ferrite_devices::ds3270::{Model, reply_codes, usable_size};
 use ferrite_devices::fba::{self, FbaDrive};
 use ferrite_devices::ibm2703::{self, Ibm2703, Line, Pace};
 use ferrite_devices::ibm3480::Ibm3480;
@@ -46,7 +46,7 @@ use ferrite_host::bsc;
 use ferrite_host::ibm2741;
 use ferrite_host::linecon::{self, LineConsole};
 use ferrite_host::nat::{self, Nat};
-use ferrite_host::server::{Client, QUERY_TIME, Registry};
+use ferrite_host::server::{Client, QUERY_TIME, Registry, Unattributed, Why};
 use ferrite_host::teletype::{self, Station, Terminal};
 use ferrite_media::ckd::{CkdImage, Fsync, SyncFile};
 use ferrite_media::fba::FbaImage;
@@ -840,6 +840,74 @@ pub fn client_size(device: u16, client: Client, display: Model) -> Message {
         }
     };
     Message::warning(number::CLIENT_SIZE, text)
+}
+
+/// The operator's message when a TN3270 client's display has no extended
+/// attributes, or its query reply came too late (FE0511I, D256): the
+/// client, what came back and why it does not count.
+pub fn unattributed(device: u16, client: &Unattributed) -> Message {
+    let codes = |reply: &[u8]| {
+        let (codes, rest) = reply_codes(reply);
+        let list = |c: &[u8]| {
+            let codes: Vec<String> = c.iter().map(|c| format!("X'{c:02X}'")).collect();
+            codes.join(" ")
+        };
+        match (codes.is_empty(), rest) {
+            (false, 0) => list(&codes),
+            (false, _) => format!("{}, then {rest} bytes not understood", list(&codes)),
+            (true, _) => format!("{} bytes, not understood", reply.len()),
+        }
+    };
+    let hex = |bytes: &Vec<u8>| -> String { bytes.iter().map(|b| format!("{b:02X}")).collect() };
+    let kind = if client.extended { "TN3270E" } else { "TN3270" };
+    let what = match &client.why {
+        Why::NotAsked => "is of a terminal type that is not asked for its query reply".into(),
+        Why::Silent {
+            time,
+            received,
+            part,
+        } => {
+            let mut came: Vec<String> = Vec::new();
+            for r in received {
+                came.push(format!("a record X'{}'", hex(r)));
+            }
+            if *part > 0 {
+                came.push(format!("{part} bytes of a record without its end"));
+            }
+            let came = if came.is_empty() {
+                "nothing".into()
+            } else {
+                came.join(", ")
+            };
+            let time = time.as_secs();
+            format!("gave no query reply within {time} seconds (received: {came})")
+        }
+        Why::Unnamed(reply) => {
+            format!(
+                "names no color or highlighting in its query reply ({})",
+                codes(reply)
+            )
+        }
+        Why::Late { after, reply } => {
+            return Message::info(
+                number::NO_ATTRIBUTES,
+                format!(
+                    "{device:03X}: a query reply of the client {} ({kind}) came {:.1} seconds \
+                     after the query, too late, and is dropped ({})",
+                    client.terminal_type,
+                    after.as_secs_f64(),
+                    codes(reply)
+                ),
+            );
+        }
+    };
+    Message::info(
+        number::NO_ATTRIBUTES,
+        format!(
+            "{device:03X}: a display without extended attributes: the client {} ({kind}) {what}",
+            client.terminal_type
+        ),
+    )
 }
 
 /// FE0504W's text for a client smaller than the IOCP's model: `client`
@@ -4045,6 +4113,7 @@ pub fn device_message(request: Request) -> Result<Message, Request> {
             client,
             display,
         } => client_size(device, client, display),
+        Request::Unattributed { device, client } => unattributed(device, &client),
         // Once per facility, from whichever CPU is first.
         Request::Medium { device, failure } => medium(device, failure.as_deref()),
         Request::Packing { device, failure } => packing(device, &failure),

@@ -467,6 +467,13 @@ fn the_consoles_and_the_tn3270_sessions_of_the_run_through_its_se() {
     // TN3270 does not say the device: the server's message does, once
     // it has given the session TSO2.
     until_line(&said, &mut seen, "FE0504W 1C1: the client is 24x80");
+    // Neither session answers the server's query.
+    until_line(
+        &said,
+        &mut seen,
+        "FE0511I 1C1: a display without extended attributes: the client IBM-3278-2 (TN3270) gave \
+         no query reply within 2 seconds (received: nothing)",
+    );
     // A display in use is not given again: the server names none.
     for name in ["TSO2", "TSO1"] {
         let (step, _) = session(&client, terminal(true, name));

@@ -88,7 +88,13 @@ pub struct Connection<S> {
     events: VecDeque<Event>,
     record: Vec<u8>,
     extended: bool,
+    /// The first bytes of the records as they come, while someone wants
+    /// them ([`Connection::listen`]).
+    heard: Option<Vec<Vec<u8>>>,
 }
+
+/// How many records [`Connection::listen`] keeps, and bytes of each.
+const HEARD: (usize, usize) = (4, 8);
 
 fn invalid(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what.to_string())
@@ -103,7 +109,21 @@ impl<S: Read + Write> Connection<S> {
             events: VecDeque::new(),
             record: Vec::new(),
             extended: false,
+            heard: None,
         }
+    }
+
+    /// Keeps the first 8 bytes of the next 4 records from now on, each as
+    /// the client sent it: in TN3270E with its header, and those that are
+    /// skipped too.
+    pub fn listen(&mut self) {
+        self.heard = Some(Vec::new());
+    }
+
+    /// The records since [`Connection::listen`], which ends with it, and
+    /// the bytes of a record whose end has not come yet.
+    pub fn heard(&mut self) -> (Vec<Vec<u8>>, usize) {
+        (self.heard.take().unwrap_or_default(), self.record.len())
     }
 
     /// The stream.
@@ -337,6 +357,11 @@ impl<S: Read + Write> Connection<S> {
                 Some(Event::Data(d)) => self.record.extend(d),
                 Some(Event::EndOfRecord) => {
                     let record = std::mem::take(&mut self.record);
+                    if let Some(heard) = &mut self.heard
+                        && heard.len() < HEARD.0
+                    {
+                        heard.push(record.iter().take(HEARD.1).copied().collect());
+                    }
                     if !self.extended {
                         return Ok(Some(Inbound::Record(record)));
                     }

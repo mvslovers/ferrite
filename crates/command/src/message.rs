@@ -270,6 +270,9 @@ pub mod number {
     /// before has not been read: REQUEST pressed again, it waits behind
     /// it, or CANCEL takes the place of the line held (I; D117).
     pub const REQUEST_AGAIN: u16 = 510;
+    /// A TN3270 client's display has no extended attributes, and why (I,
+    /// D256).
+    pub const NO_ATTRIBUTES: u16 = 511;
 
     /// `ferrite import`: the CPC directory written (I).
     pub const IMPORTED: u16 = 601;
@@ -349,7 +352,7 @@ pub mod number {
     pub const DIRECTORY_TAKEN: u16 = 845;
 
     /// All numbers, for the test that they differ.
-    pub const ALL: [u16; 119] = [
+    pub const ALL: [u16; 120] = [
         FAILED,
         IOCP,
         NO_PATH,
@@ -444,6 +447,7 @@ pub mod number {
         UNSYNCED,
         UNSENT,
         REQUEST_AGAIN,
+        NO_ATTRIBUTES,
         IMPORTED,
         IMPORT_NOT_MAPPED,
         IMPORT_NO_EFFECT,

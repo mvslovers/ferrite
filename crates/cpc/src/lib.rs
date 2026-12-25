@@ -24,7 +24,7 @@ use ferrite_arch_s370::{
 use ferrite_devices::display::{ControlUnit, Display, Remote, RemoteState};
 use ferrite_devices::ds3270::{Model, usable_size};
 use ferrite_devices::reader::Card;
-use ferrite_host::server::{Client, Event};
+use ferrite_host::server::{Client, Event, Unattributed};
 use ferrite_mem::MainStorage;
 
 /// TOD-clock units (bit 63) per microsecond: bit 51 is one microsecond.
@@ -369,6 +369,14 @@ pub enum Request {
         client: Client,
         /// The IOCP's model of the display.
         display: Model,
+    },
+    /// A TN3270 client's display has no extended attributes: the operator
+    /// is told why (D256).
+    Unattributed {
+        /// The device number.
+        device: u16,
+        /// The client, and why.
+        client: Unattributed,
     },
     /// Writes to a device's medium began to fail, or work again.
     Medium {
@@ -1185,8 +1193,9 @@ impl Machine {
     }
 
     /// Takes an event of a session; a client smaller than the IOCP's
-    /// model of its display, or of a size the display cannot take, is a
-    /// request for the operator (D167).
+    /// model of its display, or of a size the display cannot take, and one
+    /// without extended attributes is a request for the operator (D167,
+    /// D256).
     pub fn handle(&mut self, event: Event) -> Option<Request> {
         let mut request = None;
         {
@@ -1222,6 +1231,9 @@ impl Machine {
                             });
                         }
                     }
+                }
+                Event::Unattributed { device, client } => {
+                    request = Some(Request::Unattributed { device, client });
                 }
                 Event::Inbound { device, record } => {
                     if let Some(c) = consoles.get(&device) {

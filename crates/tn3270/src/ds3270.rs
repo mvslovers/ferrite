@@ -130,9 +130,21 @@ pub fn reply_size(record: &[u8]) -> Option<(u16, u16)> {
     implicit.or(usable)
 }
 
+/// The codes of the query replies in a client's record with the AID X'88',
+/// and the number of bytes at its end that hold no whole structured field.
+pub fn reply_codes(record: &[u8]) -> (Vec<u8>, usize) {
+    let (replies, rest) = split_replies(record);
+    (replies.iter().map(|sf| sf[3]).collect(), rest.len())
+}
+
 /// The query replies (X'81') of a client's record with the AID X'88', each
 /// a structured field with its length; none for another record.
 fn query_replies(record: &[u8]) -> Vec<&[u8]> {
+    split_replies(record).0
+}
+
+/// [`query_replies`], and the bytes after the last whole structured field.
+fn split_replies(record: &[u8]) -> (Vec<&[u8]>, &[u8]) {
     let mut rest = record.strip_prefix(&[aid::STRUCTURED_FIELD]).unwrap_or(&[]);
     let mut replies = Vec::new();
     while rest.len() >= 4 {
@@ -146,7 +158,7 @@ fn query_replies(record: &[u8]) -> Vec<&[u8]> {
         }
         rest = after;
     }
-    replies
+    (replies, rest)
 }
 
 /// What a client with extended attributes can show, by its query reply
@@ -2001,6 +2013,13 @@ mod tests {
     /// theirs.
     #[test]
     fn the_attributes_in_a_query_reply() {
+        // The codes, and what no structured field takes at the end.
+        let codes = |r: &[u8]| reply_codes(r);
+        let two = [0x88, 0, 4, 0x81, 0x80, 0, 5, 0x81, 0xA6, 0];
+        assert_eq!(codes(&two), (vec![0x80, 0xA6], 0));
+        assert_eq!(codes(&two[..9]), (vec![0x80], 4));
+        assert_eq!(codes(&[0x88]), (vec![], 0));
+        assert_eq!(codes(&[0x7D, 0x40, 0x40]), (vec![], 0));
         let reply = |rows: &str, cells: &str, color: &str| {
             hex(&format!(
                 "88 000E81808081848586878895A1A6

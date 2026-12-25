@@ -9,7 +9,7 @@ use ferrite_arch_s370::ChannelType;
 use ferrite_cpc::{Input, Machine, Request, client_size, host_tod};
 use ferrite_devices::display::ControlUnit;
 use ferrite_devices::ds3270::Model;
-use ferrite_host::server::{Client, Event};
+use ferrite_host::server::{Client, Event, Unattributed, Why};
 use ferrite_mem::MainStorage;
 
 /// What `next` gives after `client` connects to a display 010 of the
@@ -43,6 +43,39 @@ fn connect(client: Client, display: Model) -> Option<Request> {
         .unwrap();
     events.send(Input::Operator("status".into())).unwrap();
     m.next(&inputs, &[false])
+}
+
+/// A client without extended attributes is a request for the operator, as
+/// the server tells it (D256).
+#[test]
+fn a_client_without_attributes_is_reported() {
+    let (events, inputs) = channel();
+    let mut m = Machine::new(
+        1,
+        0,
+        ferrite_arch_s370::S370_STANDARD_FACILITIES,
+        host_tod(),
+        MainStorage::new(64 * 1024),
+        events.clone(),
+    );
+    let client = Unattributed {
+        terminal_type: "IBM-3277-2".into(),
+        extended: false,
+        why: Why::NotAsked,
+    };
+    events
+        .send(Input::Session(Event::Unattributed {
+            device: 0x010,
+            client: client.clone(),
+        }))
+        .unwrap();
+    assert_eq!(
+        m.next(&inputs, &[false]),
+        Some(Request::Unattributed {
+            device: 0x010,
+            client
+        })
+    );
 }
 
 #[test]

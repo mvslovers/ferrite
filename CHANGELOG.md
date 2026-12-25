@@ -18,6 +18,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
   of one color and of three color planes; what the client can take is what
   the program is told. ([The display in the
   reference](docs/reference/devices.md#3278-display-on-a-local-3274-unit3277-3278-3279))
+- FE0511I names a TN3270 client whose display has no extended attributes,
+  and says why: what the client sent in place of its query reply, what the
+  reply names, or how late it came.
 
 ### Changed
 
