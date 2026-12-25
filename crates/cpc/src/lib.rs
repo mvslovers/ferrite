@@ -370,11 +370,11 @@ pub enum Request {
         /// The IOCP's model of the display.
         display: Model,
     },
-    /// A TN3270 client's display has no extended attributes: the operator
-    /// is told why (D256).
+    /// A TN3270 client's display has no extended attributes, or the client
+    /// went when it was asked: the operator is told why (D256).
     Unattributed {
-        /// The device number.
-        device: u16,
+        /// The device number; none for a client without a display yet.
+        device: Option<u16>,
         /// The client, and why.
         client: Unattributed,
     },

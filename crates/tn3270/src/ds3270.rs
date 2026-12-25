@@ -131,10 +131,17 @@ pub fn reply_size(record: &[u8]) -> Option<(u16, u16)> {
 }
 
 /// The codes of the query replies in a client's record with the AID X'88',
-/// and the number of bytes at its end that hold no whole structured field.
+/// each once in the order they come, and the number of bytes at its end that
+/// hold no whole structured field.
 pub fn reply_codes(record: &[u8]) -> (Vec<u8>, usize) {
     let (replies, rest) = split_replies(record);
-    (replies.iter().map(|sf| sf[3]).collect(), rest.len())
+    let mut codes = Vec::new();
+    for sf in replies {
+        if !codes.contains(&sf[3]) {
+            codes.push(sf[3]);
+        }
+    }
+    (codes, rest.len())
 }
 
 /// The query replies (X'81') of a client's record with the AID X'88', each
@@ -2019,6 +2026,8 @@ mod tests {
         assert_eq!(codes(&two), (vec![0x80, 0xA6], 0));
         assert_eq!(codes(&two[..9]), (vec![0x80], 4));
         assert_eq!(codes(&[0x88]), (vec![], 0));
+        let again = [&two[..], &two[1..], &[0, 4, 0x81, 0x81]].concat();
+        assert_eq!(codes(&again), (vec![0x80, 0xA6, 0x81], 0));
         assert_eq!(codes(&[0x7D, 0x40, 0x40]), (vec![], 0));
         let reply = |rows: &str, cells: &str, color: &str| {
             hex(&format!(

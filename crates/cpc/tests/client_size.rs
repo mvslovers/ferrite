@@ -65,14 +65,14 @@ fn a_client_without_attributes_is_reported() {
     };
     events
         .send(Input::Session(Event::Unattributed {
-            device: 0x010,
+            device: Some(0x010),
             client: client.clone(),
         }))
         .unwrap();
     assert_eq!(
         m.next(&inputs, &[false]),
         Some(Request::Unattributed {
-            device: 0x010,
+            device: Some(0x010),
             client
         })
     );

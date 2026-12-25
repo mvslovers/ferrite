@@ -20,7 +20,8 @@ What is new in each version of Ferrite, the latest first. Versions follow
   reference](docs/reference/devices.md#3278-display-on-a-local-3274-unit3277-3278-3279))
 - FE0511I names a TN3270 client whose display has no extended attributes,
   and says why: what the client sent in place of its query reply, what the
-  reply names, or how late it came.
+  reply names, or how late it came. It also names a client that closes the
+  connection when it is asked.
 
 ### Changed
 

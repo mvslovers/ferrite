@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use ferrite::{client_size, unattributed};
 use ferrite_devices::ds3270::Model;
-use ferrite_host::server::{Client, Unattributed, Why};
+use ferrite_host::server::{Client, Reply, Unattributed, Why};
 
 #[test]
 fn the_operator_is_told_of_a_smaller_or_unusable_client() {
@@ -47,7 +47,12 @@ fn the_operator_is_told_why_a_display_has_no_extended_attributes() {
             extended,
             why,
         };
-        unattributed(0x0C0, &client).to_string()
+        unattributed(Some(0x0C0), &client).to_string()
+    };
+    let reply = |codes: &[u8], rest, length| Reply {
+        codes: codes.to_vec(),
+        rest,
+        length,
     };
     let time = Duration::from_secs(2);
     let silent = |received, part| Why::Silent {
@@ -66,27 +71,49 @@ fn the_operator_is_told_why_a_display_has_no_extended_attributes() {
          gave no query reply within 2 seconds (received: a record X'7D4040', 9 bytes of a \
          record without its end)"
     );
-    // Summary and Usable Area (its code alone), whole and with a rest.
-    let mut reply = vec![0x88, 0, 4, 0x81, 0x80, 0, 4, 0x81, 0x81];
+    // Summary and Usable Area, whole and with a rest.
+    let two = [0x80, 0x81];
     assert_eq!(
-        line("IBM-3278-2", false, Why::Unnamed(reply.clone())),
+        line("IBM-3278-2", false, Why::Unnamed(reply(&two, 0, 9))),
         "FE0511I 0C0: a display without extended attributes: the client IBM-3278-2 (TN3270) \
          names no color or highlighting in its query reply (X'80' X'81')"
     );
     let after = Duration::from_millis(3420);
-    reply.extend([0, 99, 0x81, 0x86, 0]);
+    let late = Why::Late {
+        after,
+        reply: reply(&two, 5, 14),
+    };
     assert_eq!(
-        line("IBM-DYNAMIC", true, Why::Late { after, reply }),
+        line("IBM-DYNAMIC", true, late),
         "FE0511I 0C0: a query reply of the client IBM-DYNAMIC (TN3270E) came 3.4 seconds after \
          the query, too late, and is dropped (X'80' X'81', then 5 bytes not understood)"
     );
     assert!(
-        line("IBM-3278-2", false, Why::Unnamed(vec![0x88, 0x40, 0x40]))
+        line("IBM-3278-2", false, Why::Unnamed(reply(&[], 2, 3)))
             .ends_with("in its query reply (3 bytes, not understood)")
     );
+    // Sixteen codes at most.
+    let all: Vec<u8> = (0..=255).collect();
+    let long = line("IBM-3278-2", false, Why::Unnamed(reply(&all, 0, 1025)));
+    assert!(long.ends_with(" X'0E' X'0F' and 240 more)"), "{long}");
+    assert!(long.len() < 300, "{long}");
     assert_eq!(
         line("IBM-3277-2", false, Why::NotAsked),
         "FE0511I 0C0: a display without extended attributes: the client IBM-3277-2 (TN3270) is \
          of a terminal type that is not asked for its query reply"
+    );
+    assert_eq!(
+        line("IBM-3279-4", false, Why::Closed),
+        "FE0511I 0C0: the client IBM-3279-4 (TN3270) closed the connection after the server's \
+         query"
+    );
+    let client = Unattributed {
+        terminal_type: "IBM-3279-4".into(),
+        extended: true,
+        why: Why::Closed,
+    };
+    assert_eq!(
+        unattributed(None, &client).to_string(),
+        "FE0511I the client IBM-3279-4 (TN3270E) closed the connection after the server's query"
     );
 }
