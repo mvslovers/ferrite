@@ -52,6 +52,8 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # The review takes REVIEW.md from the remote's default branch.
+      - run: git remote set-head origin "$GITHUB_BASE_REF"
       # The prompt and the answer's form are the base's, not the change's.
       - name: The prompt
         id: prompt
@@ -75,7 +77,7 @@ jobs:
           claude_args: |
             --model opus
             --permission-mode default
-            --allowedTools "Read,Grep,Glob,Skill,Agent,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*)"
+            --allowedTools "Read,Grep,Glob,Skill,Agent,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git grep:*),Bash(git rev-parse:*),Bash(git merge-base:*),Bash(git status:*)"
             --json-schema '${{ steps.prompt.outputs.schema }}'
 
   # Posts the answer, and fails if something has to be repaired first.
