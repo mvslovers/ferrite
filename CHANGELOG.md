@@ -24,8 +24,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - A client with the extended data stream (a terminal type that ends in
   `-E`) is asked for its query reply when it connects. One that does not
   answer gets its display after 2 seconds, without extended attributes.
-- On a display with extended attributes, a highlighting, color or character
-  set that is neither the 3274's nor the client's is an operation check.
+- A 3270 display takes attribute orders (SA, SFE, MF) with a type it does
+  not know, where a 3274 has an operation check. The client gets them as
+  they are, and no read gives them; so it is with the values that a display
+  with extended attributes does not know. MVS/CE's ISPF needs it: option
+  `M.WW` failed with IKT00405I.
 - A system reset or a load returns a 3270 display in its alternate size to
   24 by 80, with an empty screen: the last messages of the old system go
   then, not at the next system's first write.

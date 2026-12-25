@@ -761,6 +761,29 @@ mod tests {
         }
     }
 
+    /// An attribute type that is none of the order's is an operation check
+    /// for a printer, and nothing is printed; a value is not looked at. A
+    /// display takes both (D255).
+    #[test]
+    fn unknown_attribute_types() {
+        let mut p = Ibm3287::new(ControlUnit::B, Settings::default());
+        for order in [&[0x28, 0x28, 0x28][..], &[0x29, 0x01, 0x44, 0x01]] {
+            let data = [&[0x48][..], order, &e("X"), &[EM]].concat();
+            assert_eq!(
+                write(&mut p, 0x05, &data),
+                unit::CHANNEL_END | unit::DEVICE_END | unit::UNIT_CHECK
+            );
+            assert_eq!(sense(&mut p), OPERATION_CHECK);
+            assert_eq!(p.take_text(), "");
+        }
+        let data = [&[0x48, 0x28, 0x41, 0x40][..], &e("X"), &[EM]].concat();
+        assert_eq!(
+            write(&mut p, 0x05, &data),
+            unit::CHANNEL_END | unit::DEVICE_END
+        );
+        assert_eq!(p.take_text(), "X\n");
+    }
+
     #[test]
     fn sizes_and_forms() {
         // The buffer of 3564 on a D unit: 1920 by default, 3564 after

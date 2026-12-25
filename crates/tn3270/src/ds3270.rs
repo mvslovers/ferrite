@@ -5,16 +5,16 @@
 //! inbound data of Read Buffer and Read Modified, and the operator's
 //! keyboard for the test backend.
 //!
-//! Extended attributes (SFE, SA, MF types other than the field
-//! attribute) are checked and accepted; only a display with the
-//! extended layer keeps them. The HMC's terminal has it for drawing
+//! Extended attributes (SFE, SA, MF types other than the field attribute)
+//! are accepted, those a 3274 does not know too (D255); only a display with
+//! the extended layer keeps them. The HMC's terminal has it for drawing
 //! ([`Screen::with_extended`], D128 step 5), and its inbound data is in
 //! field mode ([DS] p. 3-11), as that of a CPC's display without it: Read
-//! Buffer gives SF orders and Read Modified SBA orders, never SFE or SA.
-//! A CPC's display whose client has extended attributes
-//! ([`Screen::with_attributes`], D253) checks the values and answers in
-//! the reply mode the program set. Partitions, structured fields and
-//! printers are not modelled.
+//! Buffer gives SF orders and Read Modified SBA orders, never SFE or SA. A
+//! CPC's display whose client has extended attributes
+//! ([`Screen::with_attributes`], D253) keeps the values it knows, takes the
+//! others for the default, and answers in the reply mode the program set.
+//! Partitions, structured fields and printers are not modelled.
 
 use ferrite_media::ebcdic;
 
@@ -371,15 +371,14 @@ pub fn reply_attributes(record: &[u8]) -> Option<Attributes> {
 }
 
 impl Attributes {
-    /// Whether the control unit takes the value of an attribute type from
-    /// the program: of the highlighting and the colours the default, what
-    /// its own query reply names and what the client's named (D253, N127);
-    /// of the character sets the base set, a loaded one, and in SA
-    /// (`character`) the APL/Text set with graphic escape. The types a 3274 does not know
-    /// are taken unchecked.
-    fn takes(&self, kind: u8, value: u8, character: bool) -> bool {
+    /// Whether the control unit knows the value of an attribute type: of
+    /// the highlighting and the colours the default, what its own query
+    /// reply names and what the client's named (D253, N127); of the
+    /// character sets the base set, a loaded one, and in SA (`character`)
+    /// the APL/Text set with graphic escape. The values of the other types,
+    /// which no read gives, are not looked at.
+    fn knows(&self, kind: u8, value: u8, character: bool) -> bool {
         match kind {
-            0x00 => value == 0,
             0x41 => {
                 matches!(value, 0x00 | 0xF0 | 0xF1 | 0xF2 | 0xF4)
                     || self.highlights.contains(&value)
@@ -797,8 +796,9 @@ impl Screen {
 
     /// The display with an extended attribute buffer, a CPC's, whose
     /// client can show `attributes`: it keeps the attributes as
-    /// [`Self::with_extended`] does, checks their values, and gives them
-    /// inbound as its reply mode says (D253).
+    /// [`Self::with_extended`] does, a value it does not know as the
+    /// default (D255), and gives them inbound as its reply mode says
+    /// (D253).
     pub fn with_attributes(self, attributes: Attributes) -> Self {
         let mut s = self.with_extended();
         if let Some(l) = &mut s.layer {
@@ -1109,9 +1109,7 @@ impl Screen {
     }
 
     /// The (type, value) pairs of SFE and MF: the field attribute value,
-    /// if one is given, and the pairs; an unknown type is an operation
-    /// check, and a value that a display with an extended attribute buffer
-    /// does not take ([CU] pp. 1-40, 1-42).
+    /// if one is given, and the pairs.
     fn pairs<'a>(&self, stream: &mut &'a [u8]) -> Result<(Option<u8>, &'a [u8]), OperationCheck> {
         let n = Self::take(stream, 1)?[0];
         let all = *stream;
@@ -1120,19 +1118,32 @@ impl Screen {
             let p = Self::take(stream, 2)?;
             match p[0] {
                 0xC0 => attribute = Some(p[1]),
-                0x41 | 0x42 | 0x43 | 0x45 | 0x46 | 0xC1 | 0xC2 if self.takes(p, false) => {}
-                _ => return Err(OperationCheck),
+                _ => {
+                    self.known(p, false)?;
+                }
             }
         }
         Ok((attribute, &all[..2 * usize::from(n)]))
     }
 
-    /// Whether the display takes the attribute type and value `pair`, of
-    /// an SA with `character`: every one without an extended attribute
-    /// buffer.
-    fn takes(&self, pair: &[u8], character: bool) -> bool {
-        self.attributes()
-            .is_none_or(|a| a.takes(pair[0], pair[1], character))
+    /// The attribute type and value `pair` as the display has it, of an SA
+    /// with `character`: a value that a display with an extended attribute
+    /// buffer does not know is the type's default, X'00', and a type that
+    /// is none of the order's has no effect (`None`). A 3274 refuses both
+    /// with an operation check ([CU] pp. 1-40 to 1-42); programs send them,
+    /// and the client takes them (D255). A printer refuses the type.
+    fn known(&self, pair: &[u8], character: bool) -> Result<Option<(u8, u8)>, OperationCheck> {
+        let (kind, value) = (pair[0], pair[1]);
+        match (kind, character) {
+            (0x41 | 0x42 | 0x43 | 0x45 | 0x46, _) | (0x00, true) | (0xC1 | 0xC2, false) => {
+                let known = self
+                    .attributes()
+                    .is_none_or(|a| a.knows(kind, value, character));
+                Ok(Some((kind, if known { value } else { 0 })))
+            }
+            _ if self.no_aid == aid::PRINTER => Err(OperationCheck),
+            _ => Ok(None),
+        }
     }
 
     /// Whether the character `c` after a Graphic Escape is stored in the
@@ -1168,13 +1179,17 @@ impl Screen {
 
     /// Applies the pairs of an SFE or MF to the extended field attributes
     /// at `address`, with the extended layer.
-    fn apply_pairs(&mut self, address: u16, pairs: &[u8]) {
-        if let Some(l) = &mut self.layer {
-            for p in pairs.chunks(2) {
-                l.cells[usize::from(address)].set(p[0], p[1]);
-                l.color |= p[0] == 0x42;
+    fn apply_pairs(&mut self, address: u16, pairs: &[u8]) -> Result<(), OperationCheck> {
+        for p in pairs.chunks(2) {
+            let Some((kind, value)) = self.known(p, false)? else {
+                continue;
+            };
+            if let Some(l) = &mut self.layer {
+                l.cells[usize::from(address)].set(kind, value);
+                l.color |= kind == 0x42;
             }
         }
+        Ok(())
     }
 
     fn put(&mut self, cell: Cell) {
@@ -1209,22 +1224,18 @@ impl Screen {
                     let (a, pairs) = self.pairs(stream)?;
                     let at = self.address;
                     self.put(Cell::Attribute(a.unwrap_or(0)));
-                    self.apply_pairs(at, pairs);
+                    self.apply_pairs(at, pairs)?;
                 }
                 // SBA.
                 0x11 => self.address = self.take_address(stream)?,
-                // SA: the type is checked; the value is kept with the
-                // extended layer.
+                // SA: the value is kept with the extended layer.
                 0x28 => {
                     let p = Self::take(stream, 2)?;
-                    if !matches!(p[0], 0x00 | 0x41 | 0x42 | 0x43 | 0x45 | 0x46)
-                        || !self.takes(p, true)
+                    if let Some((kind, value)) = self.known(p, true)?
+                        && let Some(l) = &mut self.layer
                     {
-                        return Err(OperationCheck);
-                    }
-                    if let Some(l) = &mut self.layer {
-                        l.current.set(p[0], p[1]);
-                        l.color |= p[0] == 0x42;
+                        l.current.set(kind, value);
+                        l.color |= kind == 0x42;
                     }
                 }
                 // MF: at an attribute only; the types not given keep
@@ -1238,7 +1249,7 @@ impl Screen {
                     let kept = self.extended(at);
                     self.put(Cell::Attribute(a.unwrap_or(old)));
                     self.set_extended(at, kept);
-                    self.apply_pairs(at, pairs);
+                    self.apply_pairs(at, pairs)?;
                 }
                 // IC.
                 0x13 => self.cursor = self.address,
@@ -1511,9 +1522,9 @@ impl Screen {
                     }
                 }
                 0x28 if stream.len() >= 2 => {
-                    set.set(stream[0], stream[1]);
-                    if set.charset == APL_TEXT && !escapes {
-                        set.charset = 0;
+                    // A client may send back what it was sent.
+                    if let Ok(Some((kind, value))) = self.known(stream, true) {
+                        set.set(kind, value);
                     }
                     stream = &stream[2..];
                 }
@@ -2101,12 +2112,19 @@ mod tests {
     /// Load PS as DUCHESS sends it, the basic form, and as IMON/370, the
     /// extension with a colour plane: the set may then be used in SA and
     /// SFE, its ID is in the next query reply, and one ID is in one storage
-    /// ([CU] pp. 1-29 to 1-33; [DS] p. 5-22).
+    /// ([CU] pp. 1-29 to 1-33; [DS] p. 5-22). A set that is in none is the
+    /// base set (D255).
     #[test]
     fn load_ps_names_the_set() {
         let mut s = loadable("B0", "40");
-        for order in ["00 2843D6", "00 2901 43D6"] {
-            assert!(put(&mut s, WriteCommand::Write, order).is_err());
+        // The set of the position at 0 after `order` on a copy.
+        let set = |s: &Screen, order: &str| {
+            let mut s = s.clone();
+            put(&mut s, WriteCommand::Write, &format!("00 114040 {order}")).unwrap();
+            s.extended(0).charset
+        };
+        for order in ["2843D6 C1", "2901 43D6"] {
+            assert_eq!(set(&s, order), 0x00, "{order}");
         }
         let sf = load_ps("41 D6 41 02", 49);
         assert_eq!(sf[..2], [0x03, 0x79]);
@@ -2131,11 +2149,12 @@ mod tests {
         assert!(s.load_symbols(&load_ps("81 D6 FE 04 02 40", 0)).is_ok());
         assert!(s.load_symbols(&load_ps("01 40 41 07", 0)).is_ok());
         assert_eq!(sets(&s), hex("0280FF 0380FF 04D0D6 05C0FF 0680FF 07C040"));
-        assert!(put(&mut s, WriteCommand::Write, "00 2843CB").is_err());
+        assert_eq!(set(&s, "2843CB C1"), 0x00);
+        assert_eq!(set(&s, "2843D6 C1"), 0xD6);
         // X'FF' frees the storage; the characters keep their set.
         assert!(s.load_symbols(&load_ps("01 FF 41 04", 0)).is_ok());
         assert_eq!(sets(&s), hex("0280FF 0380FF 04C0FF 05C0FF 0680FF 07C040"));
-        assert!(put(&mut s, WriteCommand::Write, "00 2843D6").is_err());
+        assert_eq!(set(&s, "2843D6 C1"), 0x00);
         assert_eq!(s.extended(0).charset, 0xD6);
         // CLEAR, Erase/Write and a system reset leave the sets.
         s.press(aid::CLEAR);
@@ -2268,76 +2287,177 @@ mod tests {
         s.write(command, Start::Cursor, &hex(data))
     }
 
-    /// The values the display takes ([CU] pp. 1-40 to 1-42; D253, N127),
-    /// and a display without an extended attribute buffer all of them.
+    /// The screen after an Erase/Write of `data`, and what it reads in
+    /// character mode of every type.
+    fn written(mut s: Screen, data: &str) -> (Screen, Vec<u8>) {
+        let r = put(&mut s, WriteCommand::EraseWrite, &format!("02 {data}"));
+        assert_eq!(r, Ok(()), "{data}");
+        let mut character = s.clone();
+        character.set_reply_mode(2, &[0x41, 0x42, 0x43]).unwrap();
+        let read = character.read_buffer(Start::Cursor);
+        (s, read)
+    }
+
+    /// The values the display knows ([CU] pp. 1-40 to 1-42; D253, N127) are
+    /// kept and read. One it does not know is the default of its type, and
+    /// an unknown type has no effect (D255): the display is as if the
+    /// program had sent the order beside it, and so are its reads.
     #[test]
-    fn attribute_values_are_checked() {
-        let valid = [
-            "280000",
-            "284100",
-            "2841F0",
-            "2841F1",
-            "2841F2",
-            "2841F4",
-            "2841F8",
-            "284200",
-            "2842F1",
-            "2842F7",
-            "2842FF",
-            "284300",
-            "2843F1",
-            "2845F1",
-            "2846F0",
-            "08AD",
-            "3C404108AD",
-            "2902C0C142F2",
-            "2903 42F2 42F3 C0C1",
-            "2902 45F2 C2F0",
-        ];
-        let invalid = [
-            "2800F1",
-            "2841F3",
-            "2842F0",
-            "2842C1",
-            "284340",
-            "2843C1",
-            "2901 43F1",
-            "2901 4340",
-            "2902 42F0 42F1",
-            "2901 41F3",
-            "083F",
-            "08FF",
-            "3C40410800",
-        ];
-        for order in valid {
-            let r = put(
-                &mut colored(true),
-                WriteCommand::Write,
-                &format!("00{order}"),
-            );
-            assert_eq!(r, Ok(()), "{order}");
+    fn unknown_attributes_are_the_defaults() {
+        for (order, read) in [
+            ("2841F0 C1", "2841F0 C1"),
+            ("2841F1 C1", "2841F1 C1"),
+            ("2841F2 C1", "2841F2 C1"),
+            ("2841F4 C1", "2841F4 C1"),
+            ("2841F8 C1", "2841F8 C1"),
+            ("2842F1 C1", "2842F1 C1"),
+            ("2842F7 C1", "2842F7 C1"),
+            ("2842FF C1", "2842FF C1"),
+            ("2843F1 AD", "08AD"),
+            ("08AD", "08AD"),
+            ("2902C0C142F2", "2902C0C142F2"),
+            ("2903 42F2 42F3 C0C1", "2902C0C142F3"),
+            ("2902 45F2 C2F0", "2901C000"),
+        ] {
+            let read = hex(read);
+            let (_, got) = written(colored(true), order);
+            assert_eq!(got[3..3 + read.len()], read, "{order}");
         }
-        for order in invalid {
-            let mut s = colored(true);
-            let r = put(&mut s, WriteCommand::Write, &format!("00{order}"));
-            assert_eq!(r, Err(OperationCheck), "{order}");
-            assert_eq!(s, colored(true), "{order}: nothing stored");
-            let mut plain = Screen::new(Model::M2);
-            let r = put(&mut plain, WriteCommand::Write, &format!("00{order}"));
-            assert_eq!(r, Ok(()), "{order} without the buffer");
+        for (order, same) in [
+            // SA: each type's default after another value, or none.
+            ("2841F2 284140 C1", "2841F2 284100 C1"),
+            ("2841F3 C1", "284100 C1"),
+            ("2842F2 2842F0 C1", "2842F2 284200 C1"),
+            ("2842C1 C1", "284200 C1"),
+            ("2843F1 284340 C1", "2843F1 284300 C1"),
+            ("2843C1 C1", "284300 C1"),
+            ("2841F2 2842F2 2800F1 C1", "2841F2 2842F2 280000 C1"),
+            // SA: an unknown type, a field's own among them.
+            ("2841F2 284440 C1", "2841F2 C1"),
+            ("2841F2 28C060 C1", "2841F2 C1"),
+            ("2841F2 28C1F0 28C2F0 C1", "2841F2 C1"),
+            ("282828 2811C1 C1", "C1"),
+            // SFE: also SA's own type X'00', and a set of SA alone.
+            ("2902 41F3 C0C1", "2902 4100 C0C1"),
+            ("2902 42F1 42F0", "2902 42F1 4200"),
+            ("2902 43F1 C0C1", "2902 4300 C0C1"),
+            ("2902 4340 C0C1", "2902 4300 C0C1"),
+            ("2904 41F2 0000 4401 C0C1", "2902 41F2 C0C1"),
+            ("2901 4401", "2900"),
+            // MF: what it does not change stays.
+            (
+                "2903C0C141F242F2 114040 2C0141F3",
+                "2903C0C141F242F2 114040 2C014100",
+            ),
+            (
+                "2903C0C141F242F2 114040 2C0344010000FEFF C1",
+                "2903C0C141F242F2 114040 2C00 C1",
+            ),
+        ] {
+            assert_eq!(
+                written(colored(true), order),
+                written(colored(true), same),
+                "{order}"
+            );
+            // Without the buffer nothing is kept, and the address is the
+            // same.
+            let plain = || Screen::new(Model::M2);
+            assert_eq!(written(plain(), order), written(plain(), same), "{order}");
         }
         // Without graphic escape the APL/Text set is no value, and the
         // character of a Graphic Escape is taken as before.
-        let mut s = colored(false);
-        assert!(put(&mut s, WriteCommand::Write, "002843F1").is_err());
-        assert_eq!(put(&mut s, WriteCommand::Write, "00 08AD"), Ok(()));
-        assert_eq!(s.read_buffer(Start::Cursor)[3..5], [0xAD, 0x00]);
-        // MF, whose last value of a type counts.
+        assert_eq!(
+            written(colored(false), "2843F1 AD"),
+            written(colored(false), "AD")
+        );
+        assert_eq!(
+            written(colored(false), "08AD"),
+            written(colored(false), "AD")
+        );
+    }
+
+    /// What stays an operation check beside unknown attributes: an order
+    /// cut short, MF not at an attribute, a Graphic Escape without a
+    /// character, an address beyond the buffer, an unknown order; and for
+    /// a printer an unknown type.
+    #[test]
+    fn other_errors_stay_checks() {
+        for data in [
+            "28",
+            "2841",
+            "2828",
+            "29",
+            "2901",
+            "2902C0C141",
+            "29014400 2901",
+            "2C0142F2",
+            "2C014401",
+            "083F",
+            "08FF",
+            "3C40410800",
+            "115E40",
+            "125E40",
+            "3C5E4040",
+            "14",
+        ] {
+            for mut s in [colored(true), Screen::new(Model::M2)] {
+                let escape = matches!(data, "083F" | "08FF" | "3C40410800");
+                let checked = !escape || s.attributes().is_some();
+                let r = put(&mut s, WriteCommand::EraseWrite, &format!("02{data}"));
+                assert_eq!(r.is_err(), checked, "{data}");
+            }
+        }
+        for data in ["284440", "28C060", "29014401", "1D40 114040 2C014401"] {
+            let mut s = Screen::printer((24, 80), (24, 80));
+            let r = put(&mut s, WriteCommand::EraseWrite, &format!("02{data}"));
+            assert_eq!(r, Err(OperationCheck), "{data}");
+        }
+        let mut s = Screen::printer((24, 80), (24, 80));
+        assert_eq!(
+            put(&mut s, WriteCommand::EraseWrite, "02 284140 C1"),
+            Ok(())
+        );
+    }
+
+    /// The orders of two programs of MVS/CE's ISPF (D255): highlighting
+    /// X'40' before a text; and a field of 19 characters X'28', which are
+    /// six SA orders and a seventh with the SBA order behind the field and
+    /// its first address byte. The second address byte is a character then,
+    /// for the display as for its client.
+    #[test]
+    fn the_orders_of_two_programs() {
+        let first = "114040 1DE8 284140 E4E3 11C150 1D40";
+        let second = format!("{first} {} 11C1E5 1D60 C5", "28".repeat(19));
+        for s in [colored(true), Screen::new(Model::M2)] {
+            let (one, _) = written(s.clone(), first);
+            assert_eq!(one.cell(1), Cell::Char(0xE4));
+            assert_eq!(one.extended(1), Extended::default());
+            assert_eq!(one.address, 81);
+            let (two, read) = written(s, &second);
+            let cells: Vec<Cell> = (80..85).map(|a| two.cell(a)).collect();
+            assert_eq!(
+                cells,
+                [
+                    Cell::Attribute(0x40),
+                    Cell::Char(0xE5),
+                    Cell::Attribute(0x60),
+                    Cell::Char(0xC5),
+                    Cell::Char(0x00),
+                ]
+            );
+            assert!(!read.contains(&0x28), "{read:02X?}");
+        }
+    }
+
+    /// A client in character mode that sends back the unknown attributes it
+    /// was sent: no read gives them.
+    #[test]
+    fn unknown_attributes_of_a_client_are_the_defaults() {
         let mut s = colored(true);
-        put(&mut s, WriteCommand::Write, "00 1DC1 114040 2C02 42F1 42F2").unwrap();
-        assert_eq!(s.extended(0).foreground, 0xF2);
-        assert!(put(&mut s, WriteCommand::Write, "00 114040 2C01 42F0").is_err());
-        assert_eq!(s.extended(0).foreground, 0xF2);
+        put(&mut s, WriteCommand::EraseWrite, "02 1DC1").unwrap();
+        s.set_reply_mode(2, &[0x41, 0x42, 0x43]).unwrap();
+        s.apply_inbound(&hex("7D 4040 1140C1 284140 C1 2842F2 2843C1 284440 C2"));
+        assert_eq!(s.read_modified(), hex("7D 4040 1140C1 C1 2842F2 C2"));
     }
 
     /// Read Buffer and Read Modified in the three reply modes ([DS] pp.

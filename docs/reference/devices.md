@@ -173,13 +173,19 @@ stream in `crates/tn3270/src/ds3270.rs`.
     models of the 3278, and for another size Ferrite's own. A client with
     colors has the 3279's at every size (a model choice: the page has the
     models 2 and 3 only).
-- With the extended attribute buffer the display checks the values of
+- With the extended attribute buffer the display knows these values of
   highlighting (X'41'), color (X'42') and character set (X'43') in SA, SFE
-  and MF. It takes the default, the 3274's own, and the highlighting and
-  colors that the client's reply names; another is an operation check. The
-  APL/Text set (X'F1') is valid in SA only, a loadable set only while a
-  storage holds it. Without the buffer every value
-  is taken, and passed on to the client.
+  and MF: the default, the 3274's own, and the highlighting and colors that
+  the client's reply names. The APL/Text set (X'F1') is known in SA only, a
+  loadable set only while a storage holds it.
+- **Not as the 3274:** an attribute type or value that the display does not
+  know is no operation check (pp. 1-40 to 1-42 have one). The client gets
+  the order as it is. In the display's buffer an unknown value is the
+  default of its type (X'00'), and an unknown type has no effect, so that no
+  read gives either. Programs send such orders: ISPF of MVS/CE has a blank
+  as the highlighting, and a field of X'28', the code of SA, that reads as
+  orders. An order cut short, MF at a position without an attribute, and
+  the other errors of the data stream are operation checks.
 - **Not as the 3274:** background color, transparency, field validation and
   field outlining (types X'45', X'46', X'C1', X'C2'), which the manual
   refuses (p. 1-42), are taken and passed on, and never returned inbound.
@@ -375,6 +381,8 @@ chapter 8; `crates/devices/src/printer/ibm3287.rs`. The 3287's own manuals
 - A write with Start Print chained to another command prints nothing and
   ends with unit check, operation check. A B unit refuses the WCC X'88'
   with operation check, displays too.
+- An attribute type that SA, SFE or MF does not have is an operation check,
+  not as on the displays; the value of an attribute has no effect.
 - Model choices: no print time, also in virtual time; the printer is
   always ready; in an unformatted printout every buffer position takes a
   print position, a null printing as a blank; a carrier return becomes a

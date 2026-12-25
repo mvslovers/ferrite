@@ -1577,6 +1577,79 @@ mod tests {
         got
     }
 
+    /// Attribute orders with types and values that a 3274 does not know
+    /// (D255), as two programs of MVS/CE's ISPF send them: the write ends
+    /// without a check, and the client gets its bytes as they are, on a B
+    /// and a D unit, with and without an extended attribute buffer, by a
+    /// write command and by Outbound 3270DS. No read gives them.
+    #[test]
+    fn unknown_attributes_reach_the_client_as_they_are() {
+        use crate::ds3270::reply_attributes;
+        let attributes = reply_attributes(&hex(
+            "88 00168186 0008 00F4F1F1F2F2F3F3F4F4F5F5F6F6F7F7 000D8187 0400F0F1F1F2F2F4F4",
+        ));
+        assert!(attributes.is_some());
+        let field = "28".repeat(19);
+        let data = hex(&format!(
+            "C3 114040 1DE8 284140 E4E3 11C150 2903 C0C1 42C1 4401 {field} 11C1E5 1D60 C5
+             11C150 2C02 41F3 FE00"
+        ));
+        for (unit, with) in [
+            (ControlUnit::B, false),
+            (ControlUnit::D, false),
+            (ControlUnit::D, true),
+        ] {
+            let state = Arc::new(Mutex::new(RemoteState::new(unit, Model::M2)));
+            let mut d = Display::new(unit, Remote(Arc::clone(&state)));
+            state
+                .lock()
+                .unwrap()
+                .connect_with(None, (24, 80), attributes.clone().filter(|_| with));
+            assert_eq!(state.lock().unwrap().screen.attributes().is_some(), with);
+            assert_eq!(d.status(), Some(unit::DEVICE_END));
+            let _ = state.lock().unwrap().take_outbound();
+            let structured = [
+                &(data.len() as u16 + 5).to_be_bytes()[..],
+                &[0x40, 0x00, 0xF5],
+                &data[..],
+            ]
+            .concat();
+            for (command, stream) in [(0x05, &data), (0x11, &structured)] {
+                if command == 0x11 && unit == ControlUnit::B {
+                    continue;
+                }
+                let (s, _) = run(
+                    &mut d,
+                    &[ccw(command, 0x1000, 0, stream.len() as u16)],
+                    &[(0x1000, stream)],
+                );
+                ended(s);
+                assert_eq!(
+                    state.lock().unwrap().take_outbound(),
+                    [[&[0xF5][..], &data[..]].concat()],
+                    "{unit:?} {with} {command:02X}"
+                );
+                // The field's order, then the SBA's second address byte, a
+                // character for the display as for the client.
+                let mode = hex("0008 09 00 02 414243");
+                let field = if with {
+                    let (s, _) = run(&mut d, &[ccw(0x11, 0x1000, 0, 8)], &[(0x1000, &mode)]);
+                    ended(s);
+                    let _ = state.lock().unwrap().take_outbound();
+                    hex("2901C0C1 E5 2901C060 C5 00")
+                } else {
+                    hex("1DC1 E5 1D60 C5 00")
+                };
+                let buffer = read(&mut d, 0x02, 2000);
+                assert!(
+                    buffer.windows(field.len()).any(|w| w == field),
+                    "{unit:?} {with} {command:02X}"
+                );
+                assert!(!buffer.contains(&0x28));
+            }
+        }
+    }
+
     /// Set Reply Mode on a D unit (D253): it reaches the client, after the
     /// connect screen has gone, and takes effect in Read Buffer, in Read
     /// Modified, which gives what the client's record brings, and after
