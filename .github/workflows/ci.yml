@@ -2,9 +2,13 @@ name: CI
 
 # Every pull request and every push to main: tools/check.sh with all its
 # steps on Linux x86-64, a run of MVS/CE, and the tests on the other
-# platforms Ferrite is built for. The weekly run takes the newest Rust in
-# place of the oldest one supported, to find what a new one no longer
-# accepts.
+# platforms Ferrite is built for. A change of the CPU, the storage or the
+# channel is compared with Hercules in more random cases.
+#
+# The weekly run takes the newest Rust in place of the oldest one supported,
+# to find what a new one no longer accepts. Its random cases are other ones
+# each week, and it runs TK5 beside MVS/CE. A run started by hand does these
+# two as well.
 on:
   pull_request:
   push:
@@ -79,13 +83,95 @@ jobs:
           path: target/check/*.log
           if-no-files-found: ignore
 
-  # A real system: MVS/CE from its release, by tools/acceptance/accept.py.
-  # Two IPLs, a job from the card reader, a TSO logon at a display, and its
-  # own shutdown twice.
-  mvs:
-    name: MVS/CE (Linux x86-64)
+  # The comparison with Hercules once more, with 20,000 random cases in place
+  # of 3,000. It is for the paths that it executes: the CPU, the storage and
+  # the channel, the oracle, and what of the devices and the code pages its
+  # programs use. For any other change the job ends after its first step. A
+  # push to main has had it as a pull request.
+  fuzz:
+    name: 20,000 random cases (Linux x86-64)
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
+    env:
+      FERRITE_HERCULES_BIN: /home/runner/herc-oracle/bin
+      FERRITE_FUZZ_CASES: 20000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history: the change is compared with its base.
+          fetch-depth: 0
+      # The weekly run and one started by hand compare whatever changed.
+      - name: Whether the change is in the comparison
+        id: cases
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          paths='^(crates/(arch|isa|mem|ccw|oracle)/'
+          paths+='|crates/arch-s370/(Cargo\.toml$|src/|tests/(lockstep\.rs$|fuzz\.rs$|common/))'
+          paths+='|crates/devices/(Cargo\.toml$|src/(lib|printer)\.rs$)'
+          paths+='|crates/media/(Cargo\.toml$|src/ebcdic\.rs$)'
+          paths+='|rust-toolchain|\.cargo/'
+          paths+='|tools/oracle/|tools/check\.sh$|\.github/workflows/ci\.yml$)'
+          if [ -z "$BASE" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit
+          fi
+          # Both names of a renamed file count.
+          changed=$(git diff --name-only --no-renames "origin/$BASE...HEAD")
+          if grep -E "$paths" <<< "$changed"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Nothing of this change is in the comparison."
+          fi
+      - name: Rust
+        if: steps.cases.outputs.run
+        run: |
+          rustup toolchain install 1.89 --profile minimal --no-self-update --component rustfmt,clippy
+          rustup default 1.89
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.cases.outputs.run
+      - name: Install libltdl, zlib and libbz2
+        if: steps.cases.outputs.run
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libltdl-dev zlib1g-dev libbz2-dev
+      - name: Hercules' pinned commit
+        if: steps.cases.outputs.run
+        id: hercules
+        run: echo "commit=$(tools/oracle/hercules.sh --commit)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cases.outputs.run
+        id: cache
+        with:
+          path: ~/herc-oracle
+          key: hercules-oracle-${{ steps.hercules.outputs.commit }}-${{ hashFiles('tools/oracle/hercules.sh') }}
+      - name: Build Hercules with the oracle shim
+        if: steps.cases.outputs.run && steps.cache.outputs.cache-hit != 'true'
+        run: tools/oracle/hercules.sh ~/herc-oracle
+      - name: tools/check.sh --comparison
+        if: steps.cases.outputs.run
+        run: tools/check.sh --comparison
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: hercules-logs-20000
+          path: target/check/*.log
+          if-no-files-found: ignore
+
+  # A real system from its release, by tools/acceptance/accept.py: MVS/CE, and
+  # weekly TK5 too. Two IPLs, a job from the card reader, a TSO logon at a
+  # display, and its own shutdown twice.
+  mvs:
+    name: ${{ matrix.system == 'tk5' && 'TK5' || 'MVS/CE' }} (Linux x86-64)
+    strategy:
+      fail-fast: false
+      matrix:
+        system: >-
+          ${{ fromJSON(contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name)
+          && '["mvsce", "tk5"]' || '["mvsce"]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust
@@ -99,23 +185,38 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y s3270
-      # The release comes from its publisher once; the script checks it by
-      # its SHA-256 each time.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The release comes from its publisher once. It is kept before the
+      # system runs, so that a run that fails does not fetch it again.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: release
         with:
           path: ~/releases
-          key: releases-mvsce-${{ hashFiles('cpc-systems/mvsce/system.toml') }}
-      - name: Run MVS/CE
+          key: releases-${{ matrix.system }}-${{ hashFiles(format('cpc-systems/{0}/system.toml', matrix.system)) }}
+      - name: Fetch the release
+        if: steps.release.outputs.cache-hit != 'true'
+        env:
+          FERRITE_HOME: ${{ runner.temp }}/fetch
+        run: |
+          target/release/ferrite systems fetch ${{ matrix.system }}
+          mv "$FERRITE_HOME/downloads" ~/releases
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.release.outputs.cache-hit != 'true'
+        with:
+          path: ~/releases
+          key: ${{ steps.release.outputs.cache-primary-key }}
+      # It has less time than the job: a step that runs out of its time has
+      # failed, but a job is cancelled, as by a newer push.
+      - name: Run it
+        timeout-minutes: 55
         run: |
           mkdir -p "$RUNNER_TEMP/mvs"
-          python3 tools/acceptance/accept.py mvsce-A --programs target/release \
+          python3 tools/acceptance/accept.py ${{ matrix.system }}-A --programs target/release \
             --releases ~/releases --out "$RUNNER_TEMP/mvs" --slow 2
-      # The log, and what the system printed; also when the job ran out of
-      # its time.
+      # The log, and what the system printed.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !success() }}
+        if: failure()
         with:
-          name: mvs-log
+          name: ${{ matrix.system }}-log
           path: |
             ${{ runner.temp }}/mvs/**/*.log
             ${{ runner.temp }}/mvs/**/printers/*
