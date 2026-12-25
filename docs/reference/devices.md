@@ -150,15 +150,16 @@ stream in `crates/tn3270/src/ds3270.rs`.
   the size for a dynamic client without a usable size, and FE0504W for
   a client with fewer rows or columns than it. Other or no model, model
   2.
-- **Extended attributes.** A client whose terminal type ends in `-E`, or
-  that is `IBM-DYNAMIC`, is asked by the server for its query reply before
-  it gets the display. If the reply names Color or Highlighting, the display
-  has an extended attribute buffer. A client without `-E` is not asked; it
-  and a client whose whole reply is not there within 2 seconds
-  (`IBM-DYNAMIC`: 5 seconds) get a display without one. A reply that comes
-  later is dropped. The query follows an Erase/Write without data, as
-  the script of a client may begin at the first write (s3270 with the host
-  in its command).
+- **Extended attributes.** Each client of the terminal types `IBM-3278-n`
+  and `IBM-3279-n`, with or without `-E`, and `IBM-DYNAMIC` is asked by the
+  server for its query reply before it gets the display. If the reply names
+  Color or Highlighting, the display has an extended attribute buffer. A
+  client whose whole reply is not there within 2 seconds (`IBM-DYNAMIC`:
+  5 seconds) gets a display without one. A key pressed before the client
+  has its display, and a reply that comes later, are dropped. The reply does
+  not change the size of a client whose type names a model. The query
+  follows an Erase/Write without data, as the script of a client may begin
+  at the first write (s3270 with the host in its command).
 - The D unit answers Read Partition Query itself, with the display's size
   (GA23-0061-2 pp. 1-49 to 1-58); the client's reply is not passed on.
   - Without the extended attribute buffer: Usable Area and Implicit

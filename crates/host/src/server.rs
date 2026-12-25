@@ -4,9 +4,8 @@
 //! notice screen and is disconnected. A client that gives the name of the session menu ([`Registry::menu`])
 //! chooses its display there ([`crate::menu`]), and comes back to it by a Telnet IP. A client whose terminal type
 //! is no 3270's gets a 3215 or a 1052 with the telnet backend ([`crate::linecon`], D163); one that gives no
-//! terminal type is told so and closed. A client whose terminal type is `IBM-DYNAMIC` is asked its size, and it
-//! and one whose type ends in `-E` their extended attributes, by a Read Partition Query before it gets a display
-//! (D167, D253).
+//! terminal type is told so and closed. A 3278, a 3279 or an `IBM-DYNAMIC` client is asked its extended
+//! attributes, the last its size too, by a Read Partition Query before it gets a display (D167, D253).
 
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -73,9 +72,8 @@ pub enum Client {
 /// The time a dynamic client has for its query reply (D167, N78).
 pub const QUERY_TIME: Duration = Duration::from_secs(5);
 
-/// The time another client with the extended data stream (`-E`) has for
-/// it (D253, N127): its size is known, only its extended attributes are
-/// lost without a reply.
+/// The time another client has for it (D253, N127): its size is known,
+/// only its extended attributes are lost without a reply.
 pub const ATTRIBUTES_TIME: Duration = Duration::from_secs(2);
 
 /// Write Structured Field (the command code of a record) with Read
@@ -473,7 +471,7 @@ fn session<T: From<Event>>(
         }
     };
     let request = &negotiated.request;
-    let reply = if request.extended() {
+    let reply = if request.asked() {
         let time = registry.lock().unwrap().query_time;
         let time = time.unwrap_or(if request.dynamic() {
             QUERY_TIME
@@ -1111,12 +1109,14 @@ mod tests {
         }
     }
 
-    /// A client with the extended data stream is asked for its query reply
-    /// too, whose attributes go with Connected, its size by its type
-    /// (D253); without a reply in time it is a client without, and the
-    /// late reply reaches no display. A client without it is not asked.
+    /// A client of a named model is asked for its query reply too, whether
+    /// its type ends in `-E` or not: the attributes go with Connected, its
+    /// size by its type, also if the reply gives another (D253). Without a
+    /// reply in time it is a client without, and neither a key pressed
+    /// meanwhile nor the late reply reaches the display. A type that is no
+    /// 3278's or 3279's is not asked.
     #[test]
-    fn an_extended_client_is_asked_its_attributes() {
+    fn a_client_is_asked_its_attributes() {
         use crate::client::{Client as Tester, QUERY_REPLY, bytes};
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -1142,21 +1142,25 @@ mod tests {
             ));
         };
         let reply = bytes(QUERY_REPLY);
-        for (answers, late) in [(true, false), (false, true)] {
-            let mut client = Tester::connect_as(addr, "240", "IBM-3278-4-E");
+        let names = ["IBM-3278-4-E", "IBM-3278-4", "IBM-3279-4"];
+        for (name, answers) in names.iter().flat_map(|n| [(n, true), (n, false)]) {
+            let mut client = Tester::connect_as(addr, "240", name);
             client.queried();
+            // ENTER, before the reply.
+            client.send(&[aid::ENTER, 0x40, 0x40]);
             if answers {
+                // QUERY_REPLY gives 24 by 80.
                 client.send(&reply);
             }
             let (kind, attributes, outbound) = connected();
             assert_eq!(kind, Client::Model(4));
-            assert_eq!(attributes.is_some(), answers);
+            assert_eq!(attributes.is_some(), answers, "{name}");
             if let Some(a) = attributes {
                 assert!(a.color && a.graphic_escape);
                 assert_eq!(a.colors[..3], [0x00, 0xF1, 0xF2]);
                 assert_eq!(a.highlights, [0x00, 0xF1, 0xF2, 0xF4, 0xF8]);
             }
-            if late {
+            if !answers {
                 client.send(&reply);
             }
             client.send(&[aid::CLEAR]);
@@ -1167,7 +1171,7 @@ mod tests {
             drop((client, outbound));
             gone();
         }
-        let mut client = Tester::connect_as(addr, "240", "IBM-3278-2");
+        let mut client = Tester::connect_as(addr, "240", "IBM-3277-2");
         let (_, attributes, outbound) = connected();
         assert_eq!(attributes, None);
         outbound.send(vec![0xF5, 0xC3]).unwrap();
@@ -1188,7 +1192,7 @@ mod tests {
         registry.menu = Some("MENU".into());
         let (events, received) = channel();
         serve(listener, Arc::new(Mutex::new(registry)), events);
-        for kind in ["IBM-3278-2-E", "IBM-3279-4-E", "IBM-DYNAMIC"] {
+        for kind in ["IBM-3278-2-E", "IBM-3279-4-E", "IBM-3279-4", "IBM-DYNAMIC"] {
             let mut display = Tester::connect_as(addr, "240", kind);
             assert_eq!(display.record(), EMPTY);
             assert_eq!(display.record(), QUERY);

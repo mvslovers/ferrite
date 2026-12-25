@@ -40,19 +40,25 @@ impl Request {
         self.terminal_type == "IBM-DYNAMIC"
     }
 
-    /// Whether the client says it has the extended data stream, and is
-    /// asked for its query reply: a terminal type that ends in `-E`, or
-    /// `IBM-DYNAMIC` (RFC 2355; D253).
-    pub fn extended(&self) -> bool {
-        self.dynamic() || self.terminal_type.ends_with("-E")
+    /// Whether the server asks the client for its query reply: a 3278, a
+    /// 3279 or `IBM-DYNAMIC`, and any other terminal type that ends in
+    /// `-E`, the mark of the extended data stream (RFC 2355). Of a 3278 or
+    /// a 3279 the mark says nothing: clients that have the extended data
+    /// stream leave it out (D253).
+    pub fn asked(&self) -> bool {
+        self.dynamic() || self.display().is_some() || self.terminal_type.ends_with("-E")
+    }
+
+    /// The terminal type of a 3278 or a 3279 from its model on.
+    fn display(&self) -> Option<&str> {
+        ["IBM-3278-", "IBM-3279-"]
+            .iter()
+            .find_map(|p| self.terminal_type.strip_prefix(p))
     }
 
     /// The 3278 model of the terminal type: 2 to 5; 2 if not known.
     pub fn model(&self) -> u8 {
-        let t = self.terminal_type.as_str();
-        ["IBM-3278-", "IBM-3279-"]
-            .iter()
-            .find_map(|p| t.strip_prefix(p))
+        self.display()
             .and_then(|m| m.chars().next())
             .and_then(|c| c.to_digit(10))
             .filter(|m| (2..=5).contains(m))
@@ -436,6 +442,30 @@ mod tests {
         assert_eq!(c.stream().output, expected);
     }
 
+    /// The terminal types whose client is asked for its query reply (D253).
+    #[test]
+    fn the_clients_that_are_asked() {
+        for (terminal_type, asked) in [
+            ("IBM-3278-2", true),
+            ("IBM-3278-4", true),
+            ("IBM-3279-4", true),
+            ("IBM-3278-2-E", true),
+            ("IBM-3279-5-E", true),
+            ("IBM-DYNAMIC", true),
+            ("IBM-3277-2-E", true),
+            ("IBM-3277-2", false),
+            ("IBM-3287-1", false),
+            ("IBM-3278", false),
+            ("XTERM", false),
+        ] {
+            let r = Request {
+                terminal_type: terminal_type.into(),
+                name: None,
+            };
+            assert_eq!(r.asked(), asked, "{terminal_type}");
+        }
+    }
+
     /// The terminal types and what the server takes from them (D167 Q2).
     #[test]
     fn models_and_dynamic_terminal_types() {
@@ -610,6 +640,37 @@ mod tests {
             let mut notice = vec![0xF5, 0xC3, 0x11, 0xC1, 0x50];
             notice.extend(ferrite_media::ebcdic::encode(text));
             assert_eq!(client.record(), notice);
+        }
+    }
+
+    /// A TN3270 client, whose type has no `-E`, is asked for its query reply
+    /// as a TN3270E client is (D253).
+    #[test]
+    fn a_tn3270_client_is_asked_its_attributes() {
+        use crate::client::{QUERY_REPLY, bytes};
+        use crate::server::{Event as ServerEvent, Registry, serve};
+        use std::sync::{Arc, Mutex, mpsc::channel};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut registry = Registry::default();
+        registry.add(0x0C0, None, None);
+        let (events, received) = channel::<ServerEvent>();
+        serve(listener, Arc::new(Mutex::new(registry)), events);
+        let mut client = ClientSide::connect(addr, terminal(false, Some("0C0")));
+        assert_eq!(client.agreed.terminal_type, "IBM-3278-2");
+        assert_eq!(client.record(), [0xF5, 0xC3]);
+        assert_eq!(client.record(), [0xF3, 0x00, 0x05, 0x01, 0xFF, 0x02]);
+        client.send(&bytes(QUERY_REPLY));
+        let wait = std::time::Duration::from_secs(10);
+        match received.recv_timeout(wait).unwrap() {
+            ServerEvent::Connected {
+                device, attributes, ..
+            } => {
+                assert_eq!(device, 0x0C0);
+                assert!(attributes.unwrap().color);
+            }
+            e => panic!("{e:?}"),
         }
     }
 

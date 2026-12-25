@@ -21,9 +21,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
 
 ### Changed
 
-- A client with the extended data stream (a terminal type that ends in
-  `-E`) is asked for its query reply when it connects. One that does not
-  answer gets its display after 2 seconds, without extended attributes.
+- A 3270 client is asked for its query reply when it connects, whether its
+  terminal type ends in `-E` or not. One that does not answer gets its
+  display after 2 seconds, without extended attributes.
 - A 3270 display takes attribute orders (SA, SFE, MF) with a type it does
   not know, where a 3274 has an operation check. The client gets them as
   they are, and no read gives them; so it is with the values that a display
