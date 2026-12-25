@@ -1,9 +1,10 @@
 name: CI
 
 # Every pull request and every push to main: tools/check.sh with all its
-# steps on Linux x86-64, and the tests on the other platforms Ferrite is
-# built for. The weekly run takes the newest Rust in place of the oldest
-# one supported, to find what a new one no longer accepts.
+# steps on Linux x86-64, a run of MVS/CE, and the tests on the other
+# platforms Ferrite is built for. The weekly run takes the newest Rust in
+# place of the oldest one supported, to find what a new one no longer
+# accepts.
 on:
   pull_request:
   push:
@@ -76,6 +77,44 @@ jobs:
         with:
           name: hercules-logs
           path: target/check/*.log
+          if-no-files-found: ignore
+
+  # A real system: MVS/CE from its release, by tools/acceptance/accept.py.
+  # Two IPLs, a job from the card reader, a TSO logon at a display, and its
+  # own shutdown twice.
+  mvs:
+    name: MVS/CE (Linux x86-64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust
+        run: |
+          rustup toolchain install 1.89 --profile minimal --no-self-update
+          rustup default 1.89
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build ferrite and ferritectl
+        run: cargo build --release -p ferrite -p ferritectl
+      - name: Install s3270
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y s3270
+      # The release comes from its publisher once; the script checks it by
+      # its SHA-256 each time.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/releases
+          key: releases-mvsce-${{ hashFiles('cpc-systems/mvsce/system.toml') }}
+      - name: Run MVS/CE
+        run: |
+          mkdir -p "$RUNNER_TEMP/mvs"
+          python3 tools/acceptance/accept.py mvsce-A --programs target/release \
+            --releases ~/releases --out "$RUNNER_TEMP/mvs" --slow 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: mvs-log
+          path: ${{ runner.temp }}/mvs/*.log
           if-no-files-found: ignore
 
   tests:
