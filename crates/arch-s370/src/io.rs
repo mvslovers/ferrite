@@ -332,6 +332,9 @@ struct Shared {
     /// The thread of each CPU that runs on one (by CPU address), to wake
     /// it when something is pending for it.
     threads: Mutex<Vec<Option<std::thread::Thread>>>,
+    /// By CPU address: the CPU was woken since its thread last asked
+    /// ([`Io::woken`]).
+    woken: [AtomicBool; crate::mp::MAX_CPUS as usize],
     /// The devices take their mechanical times (feed cycles, print and
     /// carriage motion, seeks, rewinds) before device end: in virtual
     /// time, not in the real-time mode ([`Io::untimed`]).
@@ -376,6 +379,7 @@ impl Default for Shared {
             cpus: AtomicU32::new(1),
             idaws24: AtomicBool::new(false),
             threads: Mutex::default(),
+            woken: [const { AtomicBool::new(false) }; crate::mp::MAX_CPUS as usize],
             timed: AtomicBool::new(true),
             rotating: AtomicBool::new(false),
             epoch: Instant::now(),
@@ -921,8 +925,12 @@ impl Io {
 
     /// Wakes the thread of the CPU at `cpu`, if it sleeps: something may
     /// be pending for it (an I/O signal, an order of SIGNAL PROCESSOR, a
-    /// request of the service element).
+    /// request of the service element). It is made pending before the
+    /// call.
     pub fn wake(&self, cpu: u16) {
+        if let Some(woken) = self.0.woken.get(usize::from(cpu)) {
+            woken.store(true, Ordering::Release);
+        }
         let threads = self
             .0
             .threads
@@ -931,6 +939,21 @@ impl Io {
         if let Some(Some(t)) = threads.get(usize::from(cpu)) {
             t.unpark();
         }
+    }
+
+    /// Whether the CPU at `cpu` was woken since this was last asked. Its
+    /// thread asks right before it sleeps, and looks again at what is
+    /// pending instead if so; and right after, before that look, so that
+    /// a wake-up brings one look and not two. The unpark of
+    /// [`Self::wake`] does not do for that: its token is taken by any
+    /// park of the thread, and the host's library may park it as well. On
+    /// macOS the first use of a `LazyLock` does, while another thread is
+    /// at it.
+    pub fn woken(&self, cpu: u16) -> bool {
+        self.0
+            .woken
+            .get(usize::from(cpu))
+            .is_some_and(|woken| woken.swap(false, Ordering::AcqRel))
     }
 
     /// A device was signalled, and the devices of the channel set

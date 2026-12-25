@@ -55,6 +55,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
 
 ### Fixed
 
+- On macOS an operator's command, an I/O interruption or a SIGNAL PROCESSOR
+  order could reach a waiting or stopped CPU up to 250 ms late, now and
+  then, soon after the start of a CPC.
 - A TN3270 client that goes, or stops answering, while its session is
   negotiated no longer keeps its display in use. Whatever way a session
   ends, its display, or the console of a line-mode client, is free again,

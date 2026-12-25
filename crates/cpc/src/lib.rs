@@ -1568,7 +1568,14 @@ fn run_cpu(s: Setup) {
             // Waiting or stopped: what the devices keep of their media in
             // storage goes to the media.
             media(&s, s.config.io().write_back());
-            pause.take();
+            // What came since the look at the requests above has woken the
+            // CPU, whoever took the wake-up's token since: another look,
+            // and no sleep. After a sleep that look comes next, and what
+            // woke the CPU until now needs no further one.
+            if !s.config.io().woken(s.address) {
+                pause.take();
+                s.config.io().woken(s.address);
+            }
         }
     }
 }
