@@ -33,9 +33,12 @@ What is new in each version of Ferrite, the latest first. Versions follow
 ### Fixed
 
 - A TN3270 client that goes, or stops answering, while its session is
-  negotiated no longer keeps its display in use. The negotiation takes 30
-  seconds at most, and the query for the size of an `IBM-DYNAMIC` client 5,
-  also if the client sends single bytes all the time.
+  negotiated no longer keeps its display in use. Whatever way a session
+  ends, its display, or the console of a line-mode client, is free again,
+  also on macOS, where more calls fail on a connection that the client has
+  reset. The negotiation takes 30 seconds at most, and the query for the
+  size of an `IBM-DYNAMIC` client 5, also if the client sends single bytes
+  all the time.
 - A script that starts s3270 with the host in its command
   (`s3270 -oversize 100x40 HOST:3270`) no longer waits for ever where the
   client is an `IBM-DYNAMIC` one and the first screen has no input field.

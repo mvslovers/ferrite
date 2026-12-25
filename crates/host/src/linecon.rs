@@ -30,9 +30,10 @@
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
+use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use ferrite_arch_s370::Io;
@@ -169,9 +170,37 @@ impl LineConsole {
     }
 }
 
+/// A console that a session has, from its assignment on. Dropped, it is not
+/// ready, what was typed ahead is gone, a read that waits ends, and it is
+/// free again, whatever way the session ends, a panic of its thread
+/// included.
+#[derive(Debug)]
+pub struct Held(Arc<LineConsole>);
+
+impl Deref for Held {
+    type Target = LineConsole;
+
+    fn deref(&self) -> &LineConsole {
+        &self.0
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let lock = self.unit.lock();
+        lock.unwrap_or_else(PoisonError::into_inner).hang_up();
+        let lock = self.client.lock();
+        *lock.unwrap_or_else(PoisonError::into_inner) = None;
+        let lock = self.peer.lock();
+        *lock.unwrap_or_else(PoisonError::into_inner) = None;
+        self.in_use.store(false, Ordering::SeqCst);
+        self.io.signal();
+    }
+}
+
 /// Assigns a free console: the one the name names, or without a name the
 /// first by device number that has no name of its own.
-pub fn assign(consoles: &[Arc<LineConsole>], name: Option<&str>) -> Option<Arc<LineConsole>> {
+pub fn assign(consoles: &[Arc<LineConsole>], name: Option<&str>) -> Option<Held> {
     let name = name.map(str::to_uppercase);
     let mut sorted: Vec<&Arc<LineConsole>> = consoles.iter().collect();
     sorted.sort_by_key(|c| c.device);
@@ -180,7 +209,7 @@ pub fn assign(consoles: &[Arc<LineConsole>], name: Option<&str>) -> Option<Arc<L
             None => !c.reserved,
             Some(n) => c.named(n),
         };
-        (fits && !c.in_use.swap(true, Ordering::SeqCst)).then(|| Arc::clone(c))
+        (fits && !c.in_use.swap(true, Ordering::SeqCst)).then(|| Held(Arc::clone(c)))
     })
 }
 
@@ -224,7 +253,7 @@ impl Keyboard {
 /// had received and not taken, and the client's address. Returns when
 /// the client goes.
 pub fn session(
-    console: Arc<LineConsole>,
+    console: Held,
     stream: TcpStream,
     mut parser: Parser,
     mut pending: VecDeque<Event>,
@@ -296,13 +325,9 @@ pub fn session(
             }
         }
     }
-    // Gone: not ready, what was typed ahead is dropped, and a read that
-    // waits ends.
-    console.unit.lock().unwrap().hang_up();
-    *console.client.lock().unwrap() = None;
-    *console.peer.lock().unwrap() = None;
-    console.in_use.store(false, Ordering::SeqCst);
-    console.io.signal();
+    // Gone: the console is free, before the writer is waited for, which
+    // ends with the last sender.
+    drop(console);
     drop(sender);
     let _ = stream.shutdown(Shutdown::Both);
     if let Ok(w) = writer {
@@ -400,6 +425,43 @@ mod tests {
             .unwrap();
         let got = expect(&mut c, b")\r\n");
         (c, got)
+    }
+
+    /// A session's thread that panics leaves its console free, not ready,
+    /// and without what was typed ahead.
+    #[test]
+    fn a_panic_leaves_the_console_free() {
+        let unit = Arc::new(Mutex::new(Ibm3215::default()));
+        let consoles = [Arc::new(LineConsole::new(
+            0x01F,
+            None,
+            None,
+            Arc::clone(&unit),
+            Io::default(),
+            String::new(),
+            None,
+        ))];
+        let (sender, records) = channel();
+        let held = assign(&consoles, None).unwrap();
+        assert!(assign(&consoles, None).is_none());
+        let session = thread::spawn(move || {
+            *held.client.lock().unwrap() = Some(sender);
+            *held.peer.lock().unwrap() = Some("127.0.0.1:1".into());
+            let mut unit = held.unit.lock().unwrap();
+            unit.set_ready(true);
+            unit.type_line(vec![0xC1]).unwrap();
+            // With the unit's lock, which is poisoned then.
+            panic!("the test's panic");
+        });
+        assert!(session.join().is_err());
+        assert!(records.recv().is_err());
+        assert!(!consoles[0].in_use() && consoles[0].peer().is_none());
+        let mut device = unit.lock().unwrap_or_else(PoisonError::into_inner);
+        assert_eq!(device.typed_ahead(), 0);
+        let not_ready = device.execute(0x01, &mut Buffer(Vec::new()));
+        assert_eq!(not_ready, unit::UNIT_CHECK);
+        drop(device);
+        assert!(assign(&consoles, None).is_some());
     }
 
     fn wait(what: &str, mut ok: impl FnMut() -> bool) {

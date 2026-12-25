@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -108,6 +108,8 @@ impl Timed {
 
     /// Reads wait for the client again.
     fn unlimited(&mut self) -> io::Result<()> {
+        #[cfg(test)]
+        tests::fault()?;
         self.until = None;
         self.stream.set_read_timeout(None)
     }
@@ -115,6 +117,8 @@ impl Timed {
 
 impl Read for Timed {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        #[cfg(test)]
+        tests::fault()?;
         if let Some(until) = self.until {
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -128,12 +132,21 @@ impl Read for Timed {
 
 impl Write for Timed {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        #[cfg(test)]
+        tests::fault()?;
         self.stream.write(buf)
     }
 
     fn flush(&mut self) -> io::Result<()> {
         self.stream.flush()
     }
+}
+
+/// A second handle of a session's stream.
+fn duplicate(stream: &TcpStream) -> io::Result<TcpStream> {
+    #[cfg(test)]
+    tests::fault()?;
+    stream.try_clone()
 }
 
 /// Asks a client what it is: a Read Partition Query, after an Erase/Write
@@ -301,6 +314,61 @@ impl Registry {
     }
 }
 
+/// A display that a session has, from its assignment on. Dropped, it is free
+/// again, whatever way the session ends: a client that goes at any step, a
+/// call that fails, a panic of the session's thread.
+struct Seat<'a, T: From<Event>> {
+    registry: &'a Mutex<Registry>,
+    events: &'a Sender<T>,
+    device: u16,
+    name: String,
+    /// The machine was told of the session, and is told of its end.
+    connected: bool,
+}
+
+impl<'a, T: From<Event>> Seat<'a, T> {
+    /// The display that `assign` takes from the registry, for the client at
+    /// `peer`: seated under the one lock (D242), so that no one sees the
+    /// display in use without its client.
+    fn take(
+        registry: &'a Mutex<Registry>,
+        events: &'a Sender<T>,
+        peer: Option<&str>,
+        assign: impl FnOnce(&mut Registry) -> Option<(u16, String)>,
+    ) -> Option<Self> {
+        let (device, name) = {
+            let mut r = registry.lock().unwrap();
+            let assigned = assign(&mut r)?;
+            r.seat(assigned.0, peer.map(str::to_owned));
+            assigned
+        };
+        Some(Self {
+            registry,
+            events,
+            device,
+            name,
+            connected: false,
+        })
+    }
+}
+
+impl<T: From<Event>> Drop for Seat<'_, T> {
+    /// The machine learns of the end before the device can be assigned
+    /// again, so that the next session's Connected comes after it: the end
+    /// is sent and the device released under the registry's lock, which the
+    /// next session's assignment waits for. Released after the lock is let
+    /// go, a client that connects in between would find the device in use.
+    fn drop(&mut self) {
+        let lock = self.registry.lock();
+        let mut registry = lock.unwrap_or_else(PoisonError::into_inner);
+        if self.connected {
+            let device = self.device;
+            let _ = self.events.send(Event::Disconnected { device }.into());
+        }
+        registry.release(self.device);
+    }
+}
+
 /// Starts the server on `listener`; its events go to `events`, as they
 /// are or in the machine's own type of input.
 pub fn serve<T: From<Event> + Send + 'static>(
@@ -339,33 +407,24 @@ fn session<T: From<Event>>(
     // A read's time limit is set on the handle that reads: on Windows a
     // duplicate does not see one set on the other.
     let mut conn = Connection::new(Timed {
-        stream: stream.try_clone()?,
+        stream: duplicate(&stream)?,
         until: None,
     });
     conn.stream().limit(NEGOTIATION_TIME);
     let peer = stream.peer_addr().ok().map(|a| a.to_string());
-    let mut seated = None;
+    let menu = registry.lock().unwrap().menu.clone();
+    let mut seated: Option<Seat<T>> = None;
     let negotiated = conn.negotiate(|r| {
-        let mut registry = registry.lock().unwrap();
         // A client that asks once more in one negotiation (TN3270E) gives
         // back what it got.
-        if let Some(device) = seated.take() {
-            registry.release(device);
+        seated = None;
+        if menu.is_some() && menu == r.name {
+            return menu.clone().map(|name| (MENU_DEVICE, name));
         }
-        match (&registry.menu, &r.name) {
-            (Some(m), Some(n)) if m == n => Some((MENU_DEVICE, m.clone())),
-            _ => {
-                // The client is seated with the assignment, under the one
-                // lock (D242): no one sees the display in use without its
-                // client.
-                let assigned = registry.assign(r.name.as_deref());
-                if let Some((device, _)) = &assigned {
-                    registry.seat(*device, peer.clone());
-                    seated = Some(*device);
-                }
-                assigned
-            }
-        }
+        seated = Seat::take(registry, events, peer.as_deref(), |registry| {
+            registry.assign(r.name.as_deref())
+        });
+        seated.as_ref().map(|s| (s.device, s.name.clone()))
     });
     let negotiated = match negotiated {
         Ok(n) => n,
@@ -373,9 +432,7 @@ fn session<T: From<Event>>(
         // 3270 nor a line-mode client (D163).
         Err(e) => {
             // A client may go after it got its display (TN3270E).
-            if let Some(device) = seated {
-                registry.lock().unwrap().release(device);
-            }
+            drop(seated);
             let mut s = stream;
             let _ = s.write_all(
                 b"\r\nFERRITE: no terminal type; a TN3270 client, or a telnet client that \
@@ -406,9 +463,8 @@ fn session<T: From<Event>>(
         return Ok(());
     }
     let extended = negotiated.extended;
-    let (mut assigned, at_menu) = match negotiated.device {
-        Some((MENU_DEVICE, _)) => (None, true),
-        Some(d) => (Some(d), false),
+    let at_menu = match negotiated.device {
+        Some((device, _)) => device == MENU_DEVICE,
         None => {
             let mut s = stream;
             s.write_all(&frame(extended, &notice(&negotiated.request)))?;
@@ -424,16 +480,7 @@ fn session<T: From<Event>>(
         } else {
             ATTRIBUTES_TIME
         });
-        match query(&mut conn, extended, time) {
-            Ok(reply) => reply,
-            Err(e) => {
-                // The device assigned in the negotiation is free again.
-                if let Some((device, _)) = assigned {
-                    registry.lock().unwrap().release(device);
-                }
-                return Err(e);
-            }
-        }
+        query(&mut conn, extended, time)?
     } else {
         None
     };
@@ -444,26 +491,31 @@ fn session<T: From<Event>>(
     };
     let attributes = reply.as_deref().and_then(reply_attributes);
     loop {
-        let (device, name) = match assigned.take() {
-            Some(d) => d,
-            None => match choose(&mut conn, &stream, extended, registry, peer.as_deref())? {
-                Some(d) => d,
-                None => break,
-            },
+        let mut seat = match seated.take() {
+            Some(s) => s,
+            None => {
+                let peer = peer.as_deref();
+                match choose(&mut conn, &stream, extended, registry, events, peer)? {
+                    Some(s) => s,
+                    None => break,
+                }
+            }
         };
+        let device = seat.device;
         let (outbound, records) = channel();
         let detached = Arc::new(AtomicBool::new(false));
         let writer = writer(
-            stream.try_clone()?,
+            duplicate(&stream)?,
             extended,
             records,
             Arc::clone(&detached),
         );
         let group = registry.lock().unwrap().group(device);
+        seat.connected = true;
         let _ = events.send(
             Event::Connected {
                 device,
-                name,
+                name: seat.name.clone(),
                 group,
                 client,
                 attributes: attributes.clone(),
@@ -491,18 +543,10 @@ fn session<T: From<Event>>(
                 _ => break,
             }
         }
-        // The machine learns of the end before the device can be assigned
-        // again, so that the next session's Connected comes after it: the
-        // end is sent and the device released under the registry's lock,
-        // which the next session's assignment waits for. Released after
-        // the lock is let go, a client that connects in between would
-        // find the device in use.
         detached.store(back, Ordering::SeqCst);
-        {
-            let mut registry = registry.lock().unwrap();
-            let _ = events.send(Event::Disconnected { device }.into());
-            registry.release(device);
-        }
+        // Free again, before the writer is waited for: it goes on until the
+        // machine has learned of the end.
+        drop(seat);
         if !back {
             let _ = stream.shutdown(Shutdown::Both);
             let _ = writer.join();
@@ -516,15 +560,16 @@ fn session<T: From<Event>>(
 
 /// The session menu until the client chooses a free display (`Some`),
 /// seated for the client at `peer`, or ends (`None`).
-fn choose(
+fn choose<'a, T: From<Event>>(
     conn: &mut Connection<Timed>,
     stream: &TcpStream,
     extended: bool,
-    registry: &Mutex<Registry>,
+    registry: &'a Mutex<Registry>,
+    events: &'a Sender<T>,
     peer: Option<&str>,
-) -> io::Result<Option<(u16, String)>> {
+) -> io::Result<Option<Seat<'a, T>>> {
     let mut message = String::new();
-    let mut out = stream.try_clone()?;
+    let mut out = duplicate(stream)?;
     loop {
         let screen = {
             let r = registry.lock().unwrap();
@@ -541,13 +586,13 @@ fn choose(
             Choice::End => return Ok(None),
             Choice::Again => {}
             Choice::Display(text) => {
-                let mut r = registry.lock().unwrap();
-                let by_number = u16::from_str_radix(&text, 16)
-                    .ok()
-                    .and_then(|n| r.assign_device(n));
-                if let Some(d) = by_number.or_else(|| r.assign(Some(&text))) {
-                    r.seat(d.0, peer.map(str::to_owned));
-                    return Ok(Some(d));
+                let seat = Seat::take(registry, events, peer, |r| {
+                    let number = u16::from_str_radix(&text, 16).ok();
+                    let by_number = number.and_then(|n| r.assign_device(n));
+                    by_number.or_else(|| r.assign(Some(&text)))
+                });
+                if seat.is_some() {
+                    return Ok(seat);
                 }
                 message = format!("No free display named {text}");
             }
@@ -579,6 +624,262 @@ fn writer(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::telnet::{self, IAC, WILL, WONT, option, sub};
+    use crate::tn3270::code;
+    use ferrite_devices::console::Ibm3215;
+    use std::cell::Cell;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    /// What a call of a session does in place of its work.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Fault {
+        /// It fails, as a socket option does on macOS once the client has
+        /// reset the connection.
+        Error,
+        Panic,
+    }
+
+    thread_local! {
+        /// The calls of this thread's session before the one with the fault.
+        static FAULT: Cell<Option<(u32, Fault)>> = const { Cell::new(None) };
+    }
+
+    /// Called at each call of a session on its stream that can fail.
+    pub(super) fn fault() -> io::Result<()> {
+        match FAULT.take() {
+            None => Ok(()),
+            Some((0, Fault::Error)) => Err(io::ErrorKind::InvalidInput.into()),
+            Some((0, Fault::Panic)) => panic!("the test's panic"),
+            Some((n, fault)) => {
+                FAULT.set(Some((n - 1, fault)));
+                Ok(())
+            }
+        }
+    }
+
+    /// How a scripted client goes when it has sent its steps.
+    #[derive(Clone, Copy, Debug)]
+    enum End {
+        /// It sends no more, and takes what comes until the session ends.
+        Quiet,
+        /// It is gone at once: what the server sends then is answered by a
+        /// reset.
+        Gone,
+    }
+
+    /// Runs a session in this thread with a client that sends `steps`
+    /// without waiting and goes. Whether the session panicked.
+    fn scripted(
+        registry: &Mutex<Registry>,
+        events: &Sender<Event>,
+        steps: &[Vec<u8>],
+        end: End,
+    ) -> bool {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        client.write_all(&steps.concat()).unwrap();
+        let client = match end {
+            End::Quiet => {
+                client.shutdown(Shutdown::Write).unwrap();
+                Some(client)
+            }
+            End::Gone => {
+                drop(client);
+                None
+            }
+        };
+        let ended = catch_unwind(AssertUnwindSafe(|| session(stream, registry, events)));
+        drop(client);
+        ended.is_err()
+    }
+
+    /// What clients of each kind send, step by step: with TN3270E, one that
+    /// asks for a second display in the negotiation, answers the query, and
+    /// types; one of the session menu that takes a display, goes back and
+    /// takes another; one with TN3270; and a line-mode client.
+    fn scripts() -> Vec<(&'static str, Vec<Vec<u8>>)> {
+        use crate::client::{QUERY_REPLY, bytes};
+        use ferrite_devices::ds3270::{Model, Screen, Start, WriteCommand};
+        let request = |name: &str| {
+            let mut r = vec![code::DEVICE_TYPE, code::REQUEST];
+            r.extend_from_slice(b"IBM-3278-2-E");
+            r.push(code::CONNECT);
+            r.extend_from_slice(name.as_bytes());
+            sub(option::TN3270E, &r)
+        };
+        let functions = sub(option::TN3270E, &[code::FUNCTIONS, code::REQUEST]);
+        let reply = frame(true, &bytes(QUERY_REPLY));
+        let enter = [aid::ENTER, 0x40, 0x40];
+        let interrupt = vec![IAC, telnet::IP];
+        // The entry of a display in the menu.
+        let entry = |name: &str| {
+            let mut s = Screen::new(Model::M2);
+            let menu = menu::screen("", &[], "");
+            s.write(WriteCommand::EraseWrite, Start::Cursor, &menu[1..])
+                .unwrap();
+            s.type_text(name).unwrap();
+            s.press(aid::ENTER);
+            frame(true, &s.read_modified())
+        };
+        let tn3270e = vec![
+            telnet::option(WILL, option::TN3270E).to_vec(),
+            request("240"),
+            request("241"),
+            functions.clone(),
+            reply.clone(),
+            frame(true, &enter),
+        ];
+        let menu = vec![
+            telnet::option(WILL, option::TN3270E).to_vec(),
+            request("MENU"),
+            functions,
+            reply,
+            entry("240"),
+            frame(true, &enter),
+            interrupt,
+            entry("241"),
+            frame(true, &enter),
+        ];
+        let terminal = |t: &[u8]| {
+            vec![
+                telnet::option(WONT, option::TN3270E).to_vec(),
+                telnet::option(WILL, option::TERMINAL_TYPE).to_vec(),
+                sub(option::TERMINAL_TYPE, &[&[0], t].concat()),
+            ]
+        };
+        let mut tn3270 = terminal(b"IBM-3278-2@240");
+        for opt in [option::EOR, option::BINARY] {
+            tn3270.push(telnet::option(WILL, opt).to_vec());
+            tn3270.push(telnet::option(telnet::DO, opt).to_vec());
+        }
+        tn3270.push(frame(false, &enter));
+        let mut line = terminal(b"ansi");
+        line.push(b"hello\r\n".to_vec());
+        vec![
+            ("TN3270E", tn3270e),
+            ("menu", menu),
+            ("TN3270", tn3270),
+            ("line", line),
+        ]
+    }
+
+    /// The registry of the scripted clients, their console, and a machine
+    /// that lets go of a display's records when it learns of the end. It
+    /// gives the number of sessions it was told of, each with its end before
+    /// the next one's begin on the same display.
+    #[allow(clippy::type_complexity)]
+    fn scene() -> (
+        Mutex<Registry>,
+        Arc<Mutex<Ibm3215>>,
+        Sender<Event>,
+        JoinHandle<usize>,
+    ) {
+        let mut registry = Registry::default();
+        registry.add(0x240, None, None);
+        registry.add(0x241, None, None);
+        registry.menu = Some("MENU".into());
+        let unit = Arc::new(Mutex::new(Ibm3215::default()));
+        registry.consoles.push(Arc::new(LineConsole::new(
+            0x01F,
+            None,
+            None,
+            Arc::clone(&unit),
+            ferrite_arch_s370::Io::default(),
+            "console".into(),
+            None,
+        )));
+        let (events, received) = channel();
+        let machine = thread::spawn(move || {
+            let mut sessions = 0;
+            let mut connected = std::collections::BTreeMap::new();
+            for event in received {
+                match event {
+                    Event::Connected {
+                        device, outbound, ..
+                    } => {
+                        sessions += 1;
+                        assert!(connected.insert(device, outbound).is_none());
+                    }
+                    Event::Inbound { device, .. } => assert!(connected.contains_key(&device)),
+                    Event::Disconnected { device } => {
+                        assert!(connected.remove(&device).is_some());
+                    }
+                }
+            }
+            assert!(connected.is_empty(), "{connected:?}");
+            sessions
+        });
+        (Mutex::new(registry), unit, events, machine)
+    }
+
+    /// No session has a display or the console.
+    fn all_free(registry: &Mutex<Registry>, unit: &Mutex<Ibm3215>, when: &str) {
+        let r = registry.lock().unwrap();
+        for e in r.entries() {
+            assert!(!e.in_use() && e.client().is_none(), "{when}: {e:?}");
+        }
+        let console = &r.consoles[0];
+        assert!(!console.in_use() && console.peer().is_none(), "{when}");
+        assert_eq!(unit.lock().unwrap().typed_ahead(), 0, "{when}");
+    }
+
+    /// A client that goes after any part of what it has to send leaves no
+    /// display and no console in use.
+    #[test]
+    fn a_client_that_goes_at_any_step_leaves_nothing_in_use() {
+        let (registry, unit, events, machine) = scene();
+        for (kind, steps) in scripts() {
+            for n in 0..=steps.len() {
+                // After the step, and within the next one.
+                let mut parts = vec![steps[..n].to_vec()];
+                if let Some(next) = steps.get(n) {
+                    let mut part = steps[..n].to_vec();
+                    part.push(next[..next.len() - 1].to_vec());
+                    parts.push(part);
+                }
+                for part in parts {
+                    for end in [End::Quiet, End::Gone, End::Gone] {
+                        assert!(!scripted(&registry, &events, &part, end));
+                        let sent = part.concat().len();
+                        let when = format!("{kind}, {n} steps, {sent} bytes, {end:?}");
+                        all_free(&registry, &unit, &when);
+                    }
+                }
+            }
+        }
+        drop(events);
+        assert!(machine.join().unwrap() > 0);
+    }
+
+    /// Whichever call of a session on its stream fails, or panics, the
+    /// display and the console are free after it, and the machine has
+    /// learned of the end of each session it was told of.
+    #[test]
+    fn a_session_that_fails_at_any_call_leaves_nothing_in_use() {
+        let (registry, unit, events, machine) = scene();
+        for (kind, steps) in scripts() {
+            for fault in [Fault::Error, Fault::Panic] {
+                let mut calls = 0;
+                loop {
+                    FAULT.set(Some((calls, fault)));
+                    let panicked = scripted(&registry, &events, &steps, End::Quiet);
+                    let left = FAULT.take();
+                    all_free(&registry, &unit, &format!("{kind}, {fault:?} at {calls}"));
+                    // The session made fewer calls.
+                    if left.is_some() {
+                        assert!(!panicked);
+                        break;
+                    }
+                    assert_eq!(panicked, fault == Fault::Panic);
+                    calls += 1;
+                }
+                assert!(calls > 5, "{kind}: {calls} calls");
+            }
+        }
+        drop(events);
+        assert!(machine.join().unwrap() > 0);
+    }
 
     #[test]
     fn assigns_by_name_group_and_first_free() {
@@ -964,8 +1265,6 @@ mod tests {
     /// goes.
     #[test]
     fn a_broken_negotiation_leaves_no_display_in_use() {
-        use crate::telnet::{IAC, WILL, option, sub};
-        use crate::tn3270::code;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let mut registry = Registry::default();
