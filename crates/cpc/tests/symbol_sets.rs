@@ -53,7 +53,7 @@ fn a_loaded_set_reaches_the_client() {
     let (events, received) = channel();
     serve(listener, Arc::new(Mutex::new(registry)), events);
     let mut client = Client::connect_as(addr, "240", "IBM-3279-2-E");
-    client.record();
+    client.queried();
     client.send(&bytes(LOADABLE_REPLY));
     let Event::Connected {
         attributes,
@@ -165,7 +165,7 @@ fn the_way_to_the_menu_frees_the_sets() {
         while m.next(&received, &[true]).is_some() {}
     });
     let mut client = Client::connect_as(addr, "MENU", "IBM-3279-2-E");
-    client.record();
+    client.queried();
     client.send(&bytes(LOADABLE_REPLY));
     let menu = client.record();
     let mut s = Screen::new(Model::M2);

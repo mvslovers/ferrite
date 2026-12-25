@@ -19,6 +19,13 @@ pub struct Client {
     ahead: Option<Vec<u8>>,
 }
 
+/// The server's first record for a client it asks: an Erase/Write without
+/// data.
+const ERASE: [u8; 2] = [0xF5, 0xC3];
+
+/// Its second: Write Structured Field with Read Partition Query.
+const QUERY: [u8; 6] = [0xF3, 0x00, 0x05, 0x01, 0xFF, 0x02];
+
 /// The query reply of s3270 started with `-model 3279-2`: its colours and
 /// highlighting, reply modes, and no loadable character set.
 pub const QUERY_REPLY: &str = "88 000E81808081848586878895A1A6 \
@@ -65,12 +72,20 @@ impl Client {
     pub fn connect(addr: SocketAddr, lu: &str) -> Self {
         let mut c = Self::connect_as(addr, lu, "IBM-3278-2-E");
         let first = c.record();
-        if first == [0xF3, 0x00, 0x05, 0x01, 0xFF, 0x02] {
+        if first == ERASE {
+            assert_eq!(c.record(), QUERY);
             c.send(&bytes(QUERY_REPLY));
         } else {
             c.ahead = Some(first);
         }
         c
+    }
+
+    /// Takes the server's query, which follows an Erase/Write without data.
+    /// Panics at another record.
+    pub fn queried(&mut self) {
+        assert_eq!(self.record(), ERASE);
+        assert_eq!(self.record(), QUERY);
     }
 
     /// Connects and negotiates with the device type `device_type`, such as

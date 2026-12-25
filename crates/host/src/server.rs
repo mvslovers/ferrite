@@ -82,6 +82,13 @@ pub const ATTRIBUTES_TIME: Duration = Duration::from_secs(2);
 /// Partition Query ([CU] p. 1-36).
 const QUERY: [u8; 6] = [0xF3, 0x00, 0x05, 0x01, 0xFF, 0x02];
 
+/// Erase/Write without data, its write control character resetting the
+/// keyboard and the modified data tags: the record before the query. A
+/// client's script may begin at the first write: s3270 with the host in its
+/// command waits for an input field if the first record is the query, and
+/// the connect screen has none.
+const EMPTY: [u8; 2] = [0xF5, 0xC3];
+
 /// The time a client has for the whole negotiation.
 const NEGOTIATION_TIME: Duration = Duration::from_secs(30);
 
@@ -129,15 +136,16 @@ impl Write for Timed {
     }
 }
 
-/// Asks a client what it is: a Read Partition Query, and its query reply
-/// within `time`. Other records before the reply are dropped; the reply is
-/// the server's, no display sees it.
+/// Asks a client what it is: a Read Partition Query, after an Erase/Write
+/// without data, and its query reply within `time`. Other records before the
+/// reply are dropped; the reply is the server's, no display sees it.
 fn query(
     conn: &mut Connection<Timed>,
     extended: bool,
     time: Duration,
 ) -> io::Result<Option<Vec<u8>>> {
-    conn.stream().write_all(&frame(extended, &QUERY))?;
+    let records = [frame(extended, &EMPTY), frame(extended, &QUERY)].concat();
+    conn.stream().write_all(&records)?;
     conn.stream().limit(time);
     let reply = loop {
         match conn.read_record() {
@@ -720,7 +728,6 @@ mod tests {
         let (events, received) = channel();
         serve(listener, Arc::clone(&registry), events);
         let wait = Duration::from_secs(10);
-        let query = [0xF3, 0x00, 0x05, 0x01, 0xFF, 0x02];
         // s3270's Usable Area for 40x100, the Usable Area alone.
         let reply = [
             &[
@@ -732,7 +739,7 @@ mod tests {
         ]
         .concat();
         let mut client = crate::client::Client::connect_as(addr, "240", "IBM-DYNAMIC");
-        assert_eq!(client.record(), query);
+        client.queried();
         client.send(&[0x7D, 0x40, 0x40]);
         client.send(&reply);
         let outbound = match received.recv_timeout(wait).unwrap() {
@@ -759,7 +766,7 @@ mod tests {
         ));
         // No reply: no size, after the time.
         let mut client = crate::client::Client::connect_as(addr, "240", "IBM-DYNAMIC");
-        assert_eq!(client.record(), query);
+        client.queried();
         let outbound = match received.recv_timeout(wait).unwrap() {
             Event::Connected {
                 device: 0x240,
@@ -777,7 +784,7 @@ mod tests {
         // Gone while asked: no session, the device free again. While it
         // is asked, the display is in use with its client (D242).
         let mut client = crate::client::Client::connect_as(addr, "240", "IBM-DYNAMIC");
-        assert_eq!(client.record(), query);
+        client.queried();
         {
             let r = registry.lock().unwrap();
             let e = &r.entries()[0];
@@ -836,7 +843,7 @@ mod tests {
         let reply = bytes(QUERY_REPLY);
         for (answers, late) in [(true, false), (false, true)] {
             let mut client = Tester::connect_as(addr, "240", "IBM-3278-4-E");
-            assert_eq!(client.record(), QUERY);
+            client.queried();
             if answers {
                 client.send(&reply);
             }
@@ -866,6 +873,51 @@ mod tests {
         assert_eq!(client.record(), [0xF5, 0xC3]);
     }
 
+    /// The first record a client gets is a write, never the query (s3270
+    /// 4.1 with the host in its command takes no commands else): for a
+    /// display, for the session menu, and for the notice that no display is
+    /// free, which comes without a query.
+    #[test]
+    fn the_first_record_is_a_write() {
+        use crate::client::{Client as Tester, QUERY_REPLY, bytes};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut registry = Registry::default();
+        registry.add(0x240, None, None);
+        registry.menu = Some("MENU".into());
+        let (events, received) = channel();
+        serve(listener, Arc::new(Mutex::new(registry)), events);
+        for kind in ["IBM-3278-2-E", "IBM-3279-4-E", "IBM-DYNAMIC"] {
+            let mut display = Tester::connect_as(addr, "240", kind);
+            assert_eq!(display.record(), EMPTY);
+            assert_eq!(display.record(), QUERY);
+            display.send(&bytes(QUERY_REPLY));
+            let connected = received.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert!(
+                matches!(connected, Event::Connected { device: 0x240, .. }),
+                "{connected:?}"
+            );
+
+            let mut menu = Tester::connect_as(addr, "MENU", kind);
+            assert_eq!(menu.record(), EMPTY);
+            assert_eq!(menu.record(), QUERY);
+            menu.send(&bytes(QUERY_REPLY));
+            let screen = menu.record();
+            assert_eq!(screen[..2], EMPTY);
+            assert!(screen.len() > 100, "{screen:02X?}");
+
+            let mut none = Tester::connect_as(addr, "240", kind);
+            let screen = none.record();
+            assert_eq!(screen[..5], [0xF5, 0xC3, 0x11, 0xC1, 0x50]);
+
+            drop((display, connected));
+            assert!(matches!(
+                received.recv_timeout(Duration::from_secs(10)).unwrap(),
+                Event::Disconnected { device: 0x240 }
+            ));
+        }
+    }
+
     /// A client that sends its answer a byte at a time, without end, gets
     /// its display when the time for the query reply is over.
     #[test]
@@ -883,7 +935,7 @@ mod tests {
             ("IBM-DYNAMIC", Client::Dynamic(None)),
         ] {
             let mut client = Tester::connect_as(addr, "240", kind);
-            assert_eq!(client.record(), QUERY);
+            client.queried();
             // Bytes at a shorter distance than the time, for longer than
             // the test waits.
             let end = Instant::now() + Duration::from_secs(10);

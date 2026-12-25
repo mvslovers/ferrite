@@ -149,7 +149,9 @@ stream in `crates/tn3270/src/ds3270.rs`.
   has an extended attribute buffer. A client without `-E` is not asked; it
   and a client whose whole reply is not there within 2 seconds
   (`IBM-DYNAMIC`: 5 seconds) get a display without one. A reply that comes
-  later is dropped.
+  later is dropped. The query follows an Erase/Write without data, as
+  the script of a client may begin at the first write (s3270 with the host
+  in its command).
 - The D unit answers Read Partition Query itself, with the display's size
   (GA23-0061-2 pp. 1-49 to 1-58); the client's reply is not passed on.
   - Without the extended attribute buffer: Usable Area and Implicit
