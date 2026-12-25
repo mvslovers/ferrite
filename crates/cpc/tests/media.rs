@@ -403,6 +403,9 @@ struct Served {
     /// as it does.
     left: std::sync::atomic::AtomicUsize,
     late: std::sync::atomic::AtomicBool,
+    /// How many commits hand the next one over as they are made, whose
+    /// wake-up they take themselves.
+    chain: std::sync::atomic::AtomicUsize,
     /// How often the channel asked the drive for status of its own.
     asked: std::sync::atomic::AtomicUsize,
 }
@@ -469,6 +472,13 @@ impl ferrite_ccw::Compact for Serves {
             .swap(false, std::sync::atomic::Ordering::SeqCst);
         if handed {
             self.0.commits.lock().unwrap().push(Instant::now());
+            use std::sync::atomic::Ordering;
+            let left = self.0.chain.load(Ordering::SeqCst);
+            if left > 0 {
+                self.0.chain.store(left - 1, Ordering::SeqCst);
+                self.0.hand_over();
+                thread::park_timeout(Duration::ZERO);
+            }
         }
         handed
     }
@@ -541,5 +551,39 @@ fn a_writer_makes_commits_before_it_packs() {
     assert_eq!(drives[1].commits.lock().unwrap().len(), 1);
     assert_eq!(drives[0].commits.lock().unwrap().len(), 1);
     drop(m);
+    let _ = std::fs::remove_file(path);
+}
+
+/// A commit handed over while the writer makes another one is made right
+/// after it, also where that one took the wake-up: it does not wait for
+/// the writer's next pass, 250 ms later.
+#[test]
+fn a_commit_handed_over_during_a_commit_does_not_wait() {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+    const COMMITS: usize = 80;
+    let (mut m, _inputs, path) = machine("chain", &[0x47, 0xF0, 0x08, 0x04]);
+    let drive = Arc::new(Served::default());
+    let control = ferrite_ccw::ControlUnit::new(Some(0x021));
+    m.io().attach_to(
+        0,
+        0x250,
+        ChannelType::BlockMultiplexer,
+        &control,
+        Box::new(ServedDrive(Arc::clone(&drive))),
+    );
+    assert_eq!(m.start_writers(), 1);
+    drive.chain.store(COMMITS - 1, Ordering::SeqCst);
+    let begun = Instant::now();
+    drive.hand_over();
+    let made = || drive.commits.lock().unwrap().len();
+    while made() < COMMITS && begun.elapsed() < Duration::from_secs(20) {
+        thread::sleep(Duration::from_millis(1));
+    }
+    let took = begun.elapsed();
+    assert_eq!(made(), COMMITS);
+    // Three at each pass would be over 6 s.
+    assert!(took < Duration::from_millis(2500), "{took:?}");
+    m.stop();
     let _ = std::fs::remove_file(path);
 }
