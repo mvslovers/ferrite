@@ -1,0 +1,30 @@
+name: Review status
+
+# Sets the status `review`, which a commit needs to go to main. It runs
+# after Review, always from main and with main's script, so that a pull
+# request from a fork cannot set it itself.
+on:
+  workflow_run:
+    workflows: [Review]
+    types: [completed]
+
+permissions:
+  contents: read
+  checks: read
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: review-status-${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  status:
+    name: status
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: tools/review-status.sh "$GITHUB_REPOSITORY" "$SHA"
