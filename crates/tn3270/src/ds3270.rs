@@ -922,11 +922,15 @@ impl Screen {
     }
 
     /// Back to the default size, as at power-on or a system reset ([CU]
-    /// p. 1-20): the buffer erased if the alternate size was in effect.
-    pub fn default_size(&mut self) {
-        if self.alternate {
+    /// p. 1-20): as an Erase/Write without data if the alternate size was
+    /// in effect. Whether it was.
+    pub fn default_size(&mut self) -> bool {
+        let alternate = self.alternate;
+        if alternate {
             self.erase(false);
+            self.clear_layer();
         }
+        alternate
     }
 
     /// The alternate size, rows and columns.
@@ -999,6 +1003,21 @@ impl Screen {
 
     fn formatted(&self) -> bool {
         self.buffer.iter().any(|c| matches!(c, Cell::Attribute(_)))
+    }
+
+    /// Nulls the characters of the unprotected fields in the `count`
+    /// positions from `first` on, wrapping, in one pass; a buffer without
+    /// fields is unprotected.
+    fn null_unprotected(&mut self, first: u16, count: u16) {
+        let mut attribute = self.attribute(first).unwrap_or(0);
+        let (end, n) = (first + count, self.len());
+        for a in (first..end.min(n)).chain(0..end.saturating_sub(n)) {
+            match self.cell(a) {
+                Cell::Attribute(v) => attribute = v,
+                Cell::Char(_) if attribute & PROTECTED == 0 => self.null(a),
+                Cell::Char(_) => {}
+            }
+        }
     }
 
     /// Resets the modified data tags of all fields.
@@ -1256,18 +1275,14 @@ impl Screen {
                 // EUA: nulls in unprotected fields up to the stop address.
                 0x12 => {
                     let stop = self.take_address(stream)?;
-                    loop {
-                        let a = self.address;
-                        if let Cell::Char(_) = self.cell(a)
-                            && self.attribute(a).unwrap_or(0) & PROTECTED == 0
-                        {
-                            self.null(a);
-                        }
-                        self.address = self.next(a);
-                        if self.address == stop {
-                            break;
-                        }
-                    }
+                    let first = self.address;
+                    // Equal: everything.
+                    let count = match (stop + self.len() - first) % self.len() {
+                        0 => self.len(),
+                        n => n,
+                    };
+                    self.null_unprotected(first, count);
+                    self.address = stop;
                 }
                 // GE: one character.
                 0x08 => {
@@ -1288,13 +1303,7 @@ impl Screen {
 
     /// Erase All Unprotected ([CU] pp. 1-72, 1-73).
     pub fn erase_all_unprotected(&mut self) {
-        for a in 0..self.len() {
-            if let Cell::Char(_) = self.cell(a)
-                && self.attribute(a).unwrap_or(0) & PROTECTED == 0
-            {
-                self.null(a);
-            }
-        }
+        self.null_unprotected(0, self.len());
         self.reset_mdts();
         self.keyboard_locked = false;
         self.aid = self.no_aid;
@@ -1728,13 +1737,7 @@ impl Screen {
     /// is erased and the cursor goes to 0; without fields the whole
     /// buffer is nulled.
     pub fn erase_input(&mut self) {
-        for a in 0..self.len() {
-            if let Cell::Char(_) = self.cell(a)
-                && self.attribute(a).unwrap_or(0) & PROTECTED == 0
-            {
-                self.null(a);
-            }
-        }
+        self.null_unprotected(0, self.len());
         for c in &mut self.buffer {
             if let Cell::Attribute(v) = c
                 && *v & PROTECTED == 0
@@ -1893,6 +1896,93 @@ mod tests {
             .step_by(2)
             .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap())
             .collect()
+    }
+
+    /// The unprotected positions from `first` up to `stop`, everything if
+    /// equal, nulled by the definition: each character whose field, searched
+    /// back from it, is unprotected.
+    fn null_by_search(s: &mut Screen, first: u16, stop: u16) {
+        let mut a = first;
+        loop {
+            if let Cell::Char(_) = s.cell(a)
+                && s.attribute(a).unwrap_or(0) & PROTECTED == 0
+            {
+                s.null(a);
+            }
+            a = s.next(a);
+            if a == stop {
+                break;
+            }
+        }
+    }
+
+    /// Erase Unprotected to Address, Erase All Unprotected and ERASE INPUT
+    /// null in one pass what the definition says, on random buffers of all
+    /// densities: without fields, with one that wraps, and with many.
+    #[test]
+    fn unprotected_positions_in_one_pass() {
+        let attributes =
+            reply_attributes(&hex("88 00168186 0008 00F4F1F1F2F2F3F3F4F4F5F5F6F6F7F7"));
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut random = |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 20) % n
+        };
+        let (mut unformatted, mut wrapped) = (0, 0);
+        for round in 0..3000 {
+            let size = (1 + random(5) as u16, 2 + random(11) as u16);
+            let mut s = Screen::with_sizes(size, size).with_attributes(attributes.clone().unwrap());
+            let n = s.len();
+            // One attribute in 2, 8, 32 or 128 positions.
+            let density = 2 << (2 * (round % 4));
+            for a in 0..n {
+                s.buffer[usize::from(a)] = if random(density) == 0 {
+                    Cell::Attribute(random(64) as u8)
+                } else {
+                    Cell::Char(0xC1 + random(9) as u8)
+                };
+                let mut extended = Extended::default();
+                extended.set(0x42, 0xF1 + random(7) as u8);
+                s.set_extended(a, extended);
+            }
+            s.cursor = random(n.into()) as u16;
+            unformatted += u32::from(!s.formatted());
+            wrapped += u32::from(s.formatted() && !matches!(s.cell(0), Cell::Attribute(_)));
+
+            let (first, stop) = (random(n.into()) as u16, random(n.into()) as u16);
+            let mut expected = s.clone();
+            null_by_search(&mut expected, first, stop);
+            expected.address = stop;
+            let mut eua = s.clone();
+            eua.address = first;
+            let [high, low] = encode_address(stop);
+            eua.orders(&mut &[0x12, high, low][..]).unwrap();
+            assert_eq!(eua, expected, "{first} to {stop} of {s:?}");
+
+            // The rest of the two commands acts on the positions nulled.
+            let mut nulled = s.clone();
+            null_by_search(&mut nulled, 0, 0);
+            let mut all = s.clone();
+            all.erase_all_unprotected();
+            let mut input = s.clone();
+            input.erase_input();
+            for i in 0..n {
+                for done in [&all, &input] {
+                    assert_eq!(done.extended(i), nulled.extended(i), "{i} of {s:?}");
+                    if let Cell::Char(_) = nulled.cell(i) {
+                        assert_eq!(done.cell(i), nulled.cell(i), "{i} of {s:?}");
+                    } else {
+                        assert!(matches!(done.cell(i), Cell::Attribute(_)));
+                    }
+                }
+            }
+        }
+        assert!(
+            unformatted > 100 && wrapped > 100,
+            "{unformatted}, {wrapped}"
+        );
     }
 
     /// The query replies of s3270 4.5 as a 3279 of model 2 and of 4, and

@@ -86,7 +86,8 @@ pub trait Terminal {
     fn set_reply_mode(&mut self, _mode: u8, _types: &[u8]) -> Result<(), OperationCheck> {
         Ok(())
     }
-    /// The I/O-system reset: field mode again.
+    /// The I/O-system reset: the default size ([CU] p. 1-20) and field mode
+    /// (N127) again.
     fn reset(&mut self) {}
     /// Load PS on a D unit, the structured field with its length: an
     /// operation check without loadable symbol sets (D254).
@@ -148,7 +149,9 @@ impl Terminal for Shared {
     }
 
     fn reset(&mut self) {
-        self.screen.lock().unwrap().reset_reply_mode();
+        let mut screen = self.screen.lock().unwrap();
+        screen.default_size();
+        screen.reset_reply_mode();
     }
 
     fn load_symbols(&mut self, field: &[u8]) -> Result<(), OperationCheck> {
@@ -386,7 +389,16 @@ impl Terminal for Remote {
 
     fn reset(&mut self) {
         let mut state = self.0.lock().unwrap();
-        if state.screen.reset_reply_mode() && state.connected && !state.covered {
+        let mode = state.screen.reset_reply_mode();
+        let size = state.screen.default_size();
+        if !state.connected {
+            return;
+        }
+        if size {
+            // An Erase/Write without data gives the client the default size
+            // and field mode; the keyboard stays as it is.
+            state.outbound.push(vec![0xF5, 0x40]);
+        } else if mode && !state.covered {
             state.pass_reply_mode();
         }
     }
@@ -924,8 +936,8 @@ impl<T: Terminal + Send> Device for Display<T> {
     /// (GA22-7000-10, pp. 4-34, 4-43): a change to ready (a client's new
     /// session) or an operator's attention from before the reset is not
     /// presented after it, as the 3215's typed-ahead request is not. A
-    /// session that begins after the reset presents device end. The reply
-    /// mode is field mode again (N127).
+    /// session that begins after the reset presents device end. The display
+    /// has its default size ([CU] p. 1-20) and field mode (N127) again.
     fn reset(&mut self) {
         self.later = None;
         self.before = Before::Other;
@@ -1742,6 +1754,95 @@ mod tests {
         state.lock().unwrap().disconnect();
         d.reset();
         assert!(out().is_empty());
+    }
+
+    /// The I/O-system reset returns the display to its default size ([CU]
+    /// p. 1-20), and the client with it: the buffer is empty, the reply mode
+    /// field mode, the keyboard as it was. In the default size already, the
+    /// display keeps its contents and the client gets nothing.
+    #[test]
+    fn a_reset_returns_to_the_default_size() {
+        use crate::ds3270::reply_attributes;
+        let attributes =
+            reply_attributes(&hex("88 00168186 0008 00F4F1F1F2F2F3F3F4F4F5F5F6F6F7F7"));
+        for unit in [ControlUnit::D, ControlUnit::B] {
+            let state = Arc::new(Mutex::new(RemoteState::new(unit, Model::M2)));
+            let mut d = Display::new(unit, Remote(Arc::clone(&state)));
+            state
+                .lock()
+                .unwrap()
+                .connect_with(None, (43, 80), attributes.clone());
+            let out = || state.lock().unwrap().take_outbound();
+            let size = || state.lock().unwrap().screen.size();
+            let text = hex("C3 C1C2");
+            let mem = &[(0x1000, &text[..])];
+
+            // The default size: as before the reset.
+            run(&mut d, &[ccw(0x05, 0x1000, 0, 3)], mem);
+            out();
+            d.reset();
+            assert!(out().is_empty());
+            assert_eq!(read(&mut d, 0x02, 5), hex("60 4040 C1C2"));
+
+            // The alternate size, in character mode on the D unit, the
+            // keyboard locked by the operator's ENTER.
+            run(&mut d, &[ccw(0x0D, 0x1000, 0, 3)], mem);
+            assert_eq!(size(), (43, 80));
+            if unit == ControlUnit::D {
+                let character = hex("0006 09 00 02 42");
+                run(&mut d, &[ccw(0x11, 0x1000, 0, 6)], &[(0x1000, &character)]);
+            }
+            state.lock().unwrap().inbound(&hex("7D 40C2"));
+            out();
+            d.reset();
+            assert_eq!(out(), [hex("F5 40")]);
+            assert_eq!(size(), (24, 80));
+            assert!(state.lock().unwrap().screen.keyboard_locked);
+            assert_eq!(read(&mut d, 0x02, 5)[1..], hex("4040 0000"));
+            // Again: nothing more.
+            d.reset();
+            assert!(out().is_empty());
+
+            // A Write without erase finds the empty screen of 24 by 80.
+            run(&mut d, &[ccw(0x01, 0x1000, 0, 3)], mem);
+            assert_eq!(out(), [hex("F1 C3 C1C2")]);
+            assert_eq!(size(), (24, 80));
+            assert_eq!(read(&mut d, 0x02, 5), hex("60 4040 C1C2"));
+
+            // A client gone: nothing for the next one.
+            run(&mut d, &[ccw(0x0D, 0x1000, 0, 3)], mem);
+            state.lock().unwrap().disconnect();
+            d.reset();
+            assert!(out().is_empty());
+        }
+    }
+
+    /// One Write Structured Field full of Erase All Unprotected, and one
+    /// Write full of Erase Unprotected to Address over the whole buffer, on
+    /// the largest display: the time grows with the positions, not with
+    /// their square, on which the 500 of each took more than a minute.
+    #[test]
+    fn many_erasures_take_a_bounded_time() {
+        let state = Arc::new(Mutex::new(RemoteState::new(ControlUnit::D, Model::M2)));
+        let mut d = Display::new(ControlUnit::D, Remote(Arc::clone(&state)));
+        state.lock().unwrap().connect_with(None, (128, 128), None);
+        let fields = hex("0005 40 00 6F").repeat(500);
+        // From address 0 up to 0, which is everything.
+        let orders = [hex("40"), hex("12 0000").repeat(500)].concat();
+        run(&mut d, &[ccw(0x0D, 0x1000, 0, 1)], &[(0x1000, &[0x40])]);
+        let begin = std::time::Instant::now();
+        for (command, data) in [(0x11, fields), (0x01, orders)] {
+            let count = data.len() as u16;
+            let (s, _) = run(
+                &mut d,
+                &[ccw(command, 0x1000, 0, count)],
+                &[(0x1000, &data)],
+            );
+            assert!(matches!(s, Started::Completed(c)
+                if c.deferred.is_none_or(|(_, u)| u & unit::UNIT_CHECK == 0)));
+        }
+        let time = begin.elapsed();
+        assert!(time.as_secs() < 30, "{time:?}");
     }
 
     /// A display takes its client's size at each connect (D167 Q1, Q4):

@@ -26,6 +26,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
   answer gets its display after 2 seconds, without extended attributes.
 - On a display with extended attributes, a highlighting, color or character
   set that is neither the 3274's nor the client's is an operation check.
+- A system reset or a load returns a 3270 display in its alternate size to
+  24 by 80, with an empty screen: the last messages of the old system go
+  then, not at the next system's first write.
 
 ### Fixed
 
@@ -36,6 +39,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - A script that starts s3270 with the host in its command
   (`s3270 -oversize 100x40 HOST:3270`) no longer waits for ever where the
   client is an `IBM-DYNAMIC` one and the first screen has no input field.
+- Erase All Unprotected and Erase Unprotected to Address take a time that
+  grows with the size of the display, not with its square. A program that
+  sent thousands of them to a large display held it for minutes.
 
 ## [1.0.0] - 2026-12-24
 

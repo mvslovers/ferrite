@@ -139,6 +139,13 @@ stream in `crates/tn3270/src/ds3270.rs`.
   Implicit Partition, else of its Usable Area. That size needs at least 24
   rows and 80 columns and at most 16384 positions; without one the display
   takes the IOCP's. A new client is a new power-on, its size from then on.
+- **A system reset**, a load's too, returns a display in the alternate size
+  to 24 by 80 (p. 1-20). Its buffer is empty then, and Ferrite sends the
+  client an Erase/Write without data, so that it shows the same (a model
+  choice); what a program left on the screen is gone. A Write without an
+  erase, the next program's first command, finds the empty screen of 24 by
+  80. A display in the default size keeps its contents, and the client gets
+  nothing. The keyboard stays as it is.
 - `MODEL=2` to `5` in the IOCP names what the system was generated for:
   the size for a dynamic client without a usable size, and FE0504W for
   a client with fewer rows or columns than it. Other or no model, model
