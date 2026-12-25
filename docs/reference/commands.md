@@ -2193,3 +2193,4 @@ with what is missing on this host. The exit code is 1 if a step failed.
 | Option | Meaning |
 |---|---|
 | `--no-skip` | A step that is skipped fails too, as in CI |
+| `--comparison` | The comparison with Hercules alone, for a run with more cases (`FERRITE_FUZZ_CASES`) or another seed; it fails without `FERRITE_HERCULES_BIN` |

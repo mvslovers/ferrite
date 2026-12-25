@@ -3,10 +3,11 @@
 # from the format to the comparison with Hercules. It ends with a line per
 # step: PASS or FAIL with its seconds, or SKIP with what is missing here.
 #
-#   tools/check.sh [--no-skip]
+#   tools/check.sh [--no-skip | --comparison]
 #
 # The exit code is 1 if a step failed; a skipped step fails with --no-skip
-# alone, as in CI. The working tree is checked as it is, the commits
+# alone, as in CI. --comparison runs the comparison with Hercules alone, and
+# fails if it cannot. The working tree is checked as it is, the commits
 # (their sign-off) from the one CHECK_BASE names on.
 #
 # Everything is compiled with one toolchain, the oldest Ferrite is built
@@ -28,11 +29,13 @@
 # It runs under bash 3.2, macOS's /bin/bash.
 set -u
 no_skip=0
+comparison=0
 case "$#${1:-}" in
 0) ;;
 1--no-skip) no_skip=1 ;;
+1--comparison) no_skip=1 && comparison=1 ;;
 *)
-    echo "usage: tools/check.sh [--no-skip]" >&2
+    echo "usage: tools/check.sh [--no-skip | --comparison]" >&2
     exit 2
     ;;
 esac
@@ -50,8 +53,13 @@ fi
 results=()
 failed=0
 skipped=0
+# left_out NAME: --comparison leaves this step out.
+left_out() {
+    [ $comparison = 1 ] && [ "$1" != "comparison with Hercules" ]
+}
 # step NAME COMMAND...: runs COMMAND; its result is a line of the summary.
 step() {
+    left_out "$1" && return
     local name=$1 t0=$SECONDS result=PASS
     shift
     [ -n "${GITHUB_ACTIONS:-}" ] && echo "::group::$name"
@@ -63,6 +71,7 @@ step() {
 }
 # skip NAME WHY: the step cannot run here.
 skip() {
+    left_out "$1" && return
     results+=("SKIP  $1: $2")
     echo "== ${results[${#results[@]} - 1]}"
     skipped=$((skipped + 1))
