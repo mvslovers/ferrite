@@ -386,6 +386,8 @@ impl Device for Ibm3287 {
                         true
                     }
                     Structured::ReplyMode(..) => true,
+                    // The 3287 here has no loadable symbol sets.
+                    Structured::LoadSymbols(_) => false,
                 });
                 match result {
                     Ok(_) => self.after_write(print, stream.len(), data),

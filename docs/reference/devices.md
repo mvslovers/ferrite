@@ -157,8 +157,9 @@ stream in `crates/tn3270/src/ds3270.rs`.
   - With it: Color, Highlighting, Usable Area, Reply Modes, Symbol Sets and
     Implicit Partition; no Summary, which the 3274's list does not have.
     Color is the 3279's if the client shows colors, else the 3278's.
-    Symbol Sets names the base set, and the APL/Text set if the client
-    takes Graphic Escape; no loadable sets.
+    Symbol Sets names the base set, the APL/Text set if the client takes
+    Graphic Escape, and the storages for loadable sets if the client takes
+    Load Programmed Symbols.
   - The physical values of the Usable Area are those of p. 1-54 for the
     models of the 3278, and for another size Ferrite's own. A client with
     colors has the 3279's at every size (a model choice: the page has the
@@ -167,7 +168,8 @@ stream in `crates/tn3270/src/ds3270.rs`.
   highlighting (X'41'), color (X'42') and character set (X'43') in SA, SFE
   and MF. It takes the default, the 3274's own, and the highlighting and
   colors that the client's reply names; another is an operation check. The
-  APL/Text set (X'F1') is valid in SA only. Without the buffer every value
+  APL/Text set (X'F1') is valid in SA only, a loadable set only while a
+  storage holds it. Without the buffer every value
   is taken, and passed on to the client.
 - **Not as the 3274:** background color, transparency, field validation and
   field outlining (types X'45', X'46', X'C1', X'C2'), which the manual
@@ -181,6 +183,29 @@ stream in `crates/tn3270/src/ds3270.rs`.
   choice). An attribute type other than X'41', X'42' and X'43' is an
   operation check; one named more than once counts once. Without the buffer
   the order is taken without effect.
+- **Load Programmed Symbols** (X'06', pp. 1-29 to 1-33), if the client's
+  Symbol Sets reply says that it takes symbols of 18 bytes (type 1) and
+  names a loadable storage, X'02' to X'07'. The client says too which
+  storages have three planes, and whether it takes the extension and
+  compressed symbols (type 2). x3270, c3270 and s3270 take no Load
+  Programmed Symbols: it is an operation check then, as on a display
+  without the extended attribute buffer.
+  - The control unit checks the field, and keeps which set is in which
+    storage: the next query reply names it. A set is in one storage; loading
+    it into another frees the first. The symbols are the client's: the field
+    is passed on to it.
+  - A symbol that is not whole, or one beyond code point X'FE', is an
+    operation check after the symbols before it are loaded.
+  - CLEAR, Erase/Write, Erase/Reset and a system reset leave the sets; they
+    are gone when the client disconnects, and are freed at a client that goes
+    back to the session menu. A character keeps the number of its set when
+    the set is freed or replaced.
+  - Every storage is free to the program when a client connects, also if the
+    client's reply names a set in it.
+  - **Not as the 3274:** compressed symbols go to the client unchecked, so
+    an error in them is not reported; only a field of more than 65,535 bytes
+    is an operation check. A field that frees a storage (set X'FF') may have
+    symbols, which are passed on.
 - A character of the APL/Text set comes back with Graphic Escape (X'08') in
   every reply mode, if the client takes Graphic Escape; else, and on a
   display without the buffer, X'08' is taken and not returned.
@@ -214,7 +239,8 @@ stream in `crates/tn3270/src/ds3270.rs`.
   (X'0D'), Erase All Unprotected (X'0F'), Read Buffer (X'02'), Read
   Modified (X'06'), No-op (X'03'), Select (X'0B'), Sense (X'04', one
   byte), Sense ID (X'E4'); on the D unit Write Structured Field (X'11')
-  with 3270DS, Erase/Reset, Set Reply Mode and Read Partition Query, and
+  with 3270DS, Erase/Reset, Load Programmed Symbols, Set Reply Mode and
+  Read Partition Query, and
   Select RB (X'1B'), RMP (X'2B'), RBP (X'3B') and WRT (X'4B').
 - The D unit's Selects: channel end, device end later, as Select RM. Each
   expects the next command of its chain: RB a Read Buffer; RMP and RBP a
@@ -230,8 +256,8 @@ stream in `crates/tn3270/src/ds3270.rs`.
 - Host side: a TN3270 or TN3270E session; without a session the display is
   not ready (unit check, intervention required), and device end comes when
   a session connects.
-- Not modelled: Load Programmed Symbols, the 3174. The 3274's 3287 printer
-  is under [printers](#3287-printer-on-a-local-3274-unit3287).
+- Not modelled: the 3174. The 3274's 3287 printer is under
+  [printers](#3287-printer-on-a-local-3274-unit3287).
 
 ## Card readers
 

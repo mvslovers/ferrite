@@ -162,6 +162,167 @@ pub struct Attributes {
     pub colors: Vec<u8>,
     /// The highlighting (type X'41') its reply names.
     pub highlights: Vec<u8>,
+    /// Its loadable symbol sets, if it takes Load Programmed Symbols.
+    pub symbols: Option<Symbols>,
+}
+
+/// The loadable symbol sets of a display ([CU] pp. 1-29 to 1-33, 1-55,
+/// 1-56; D254): what its client takes, and the control unit's record of the
+/// sets that programs loaded. The symbols themselves are the client's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Symbols {
+    /// The client takes Load PS with its extension.
+    pub extension: bool,
+    /// The client takes compressed symbols (type 2).
+    pub compressed: bool,
+    /// The loadable storages, by number.
+    pub storages: Vec<SymbolStorage>,
+}
+
+/// A loadable storage of a display.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SymbolStorage {
+    /// Its number, X'02' to X'07'.
+    pub number: u8,
+    /// It has three planes, for symbols of more than one colour.
+    pub triple: bool,
+    /// The set may not be compared with a printer's: byte 8, bit 1 of the
+    /// last load.
+    no_comparison: bool,
+    /// The ID of the set in it, [`NO_SET`] for none.
+    set: u8,
+}
+
+/// The set ID of a storage without a set.
+const NO_SET: u8 = 0xFF;
+
+/// The bytes of a symbol in Load PS of type 1: 9 by 16 dots.
+const SYMBOL: usize = 18;
+
+/// The last code point of a symbol set.
+const LAST_CODE: u8 = 0xFE;
+
+impl Symbols {
+    /// The loadable sets of a client by its query reply Symbol Sets `sf`
+    /// ([CU] pp. 1-55, 1-56): `None` if it does not take Load PS of type 1
+    /// or names no loadable storage. No storage has a set yet.
+    fn of(sf: &[u8]) -> Option<Self> {
+        let flags = *sf.get(4)?;
+        let types = *sf.get(8)?;
+        let length = usize::from(*sf.get(12)?);
+        if flags & 0x20 == 0 || types & 0x40 == 0 || length < 3 {
+            return None;
+        }
+        let mut storages: Vec<SymbolStorage> = Vec::new();
+        for d in sf[13..].chunks_exact(length) {
+            if matches!(d[0], 0x02..=0x07)
+                && d[1] & 0x80 != 0
+                && storages.iter().all(|s| s.number != d[0])
+            {
+                storages.push(SymbolStorage {
+                    number: d[0],
+                    triple: d[1] & 0x40 != 0,
+                    no_comparison: false,
+                    set: NO_SET,
+                });
+            }
+        }
+        storages.sort_by_key(|s| s.number);
+        (!storages.is_empty()).then_some(Self {
+            extension: flags & 0x10 != 0,
+            compressed: types & 0x20 != 0,
+            storages,
+        })
+    }
+
+    /// Frees every storage with a set: the Load PS fields that free them at
+    /// the client, whose symbols they clear too.
+    fn free(&mut self) -> Vec<Vec<u8>> {
+        let loaded = self.storages.iter_mut().filter(|s| s.set != NO_SET);
+        loaded
+            .map(|s| {
+                s.set = NO_SET;
+                s.no_comparison = false;
+                vec![0x00, 0x07, 0x06, 0x41, NO_SET, 0x41, s.number]
+            })
+            .collect()
+    }
+
+    /// Load PS (X'06'), the structured field `sf` with its length: the
+    /// field for the client, and whether it was valid to its end. Refused
+    /// before it alters a storage, it is not for the client, and the sets
+    /// stay. An error in the symbols (a last one that is not whole, or one
+    /// beyond code point X'FE') comes after those before it are loaded: the
+    /// field for the client ends with them, and the set has its ID ([CU]
+    /// p. 1-31, [DS] pp. 5-18, 5-22). Compressed symbols go to the client
+    /// unchecked, but for a field too long for its length (N128).
+    fn load(&mut self, sf: &[u8]) -> Result<(Vec<u8>, bool), OperationCheck> {
+        // Byte 3: bit 0 the extension, bit 1 clear, bit 2 skip
+        // suppression, bit 3 zero, bits 4-7 the type.
+        let &[_, _, _, flags, set, code, number, ..] = sf else {
+            return Err(OperationCheck);
+        };
+        let compressed = match flags & 0x1F {
+            0x01 => false,
+            0x02 if self.compressed => true,
+            _ => return Err(OperationCheck),
+        };
+        if !matches!(set, 0x40..=0xEF | NO_SET) || !matches!(code, 0x41..=LAST_CODE) {
+            return Err(OperationCheck);
+        }
+        let at = self
+            .storages
+            .iter()
+            .position(|s| s.number == number)
+            .ok_or(OperationCheck)?;
+        let mut header = 7;
+        // The parameters of the extension, bytes 8 to 12; those left out
+        // are zero, and a zero for the slot's width or height is the
+        // 3274's own, each by itself ([CU] pp. 1-32, 1-33).
+        let mut p = [0u8; 5];
+        if flags & 0x80 != 0 {
+            let length = usize::from(*sf.get(header).ok_or(OperationCheck)?);
+            if !self.extension || !matches!(length, 1..=6) || sf.len() < header + length {
+                return Err(OperationCheck);
+            }
+            p[..length - 1].copy_from_slice(&sf[header + 1..header + length]);
+            header += length;
+        }
+        let [kind, width, height, reserved, plane] = p;
+        if kind & 0x1F != 0
+            || !matches!(width, 0x00 | 0x09)
+            || !matches!(height, 0x00 | 0x10)
+            || reserved != 0
+            || !matches!(plane, 0 | 1 | 2 | 4)
+            || (plane != 0 && !self.storages[at].triple)
+        {
+            return Err(OperationCheck);
+        }
+        let symbols = &sf[header..];
+        let (loaded, complete) = if compressed {
+            (symbols.len(), true)
+        } else {
+            let room = usize::from(LAST_CODE - code) + 1;
+            let loaded = (symbols.len() / SYMBOL).min(room) * SYMBOL;
+            (loaded, loaded == symbols.len())
+        };
+        // The last field of a Write Structured Field may be longer than a
+        // length can say. No set needs that, compressed ones included.
+        let end = header + loaded;
+        let length = u16::try_from(end).map_err(|_| OperationCheck)?;
+        // The set is in one storage: another that had its ID is free ([DS]
+        // p. 5-22).
+        for s in &mut self.storages {
+            if s.set == set {
+                s.set = NO_SET;
+            }
+        }
+        self.storages[at].set = set;
+        self.storages[at].no_comparison = kind & 0x40 != 0;
+        let mut field = length.to_be_bytes().to_vec();
+        field.extend_from_slice(&sf[2..end]);
+        Ok((field, complete))
+    }
 }
 
 /// The extended attributes a client's query reply names ([CU] pp. 1-51 to
@@ -170,6 +331,7 @@ pub struct Attributes {
 pub fn reply_attributes(record: &[u8]) -> Option<Attributes> {
     let mut found = None;
     let mut graphic_escape = false;
+    let mut symbols = None;
     // The pairs of attribute value and action from `at` on, the number
     // `n` of them given.
     let pairs = |sf: &[u8], n: Option<&u8>, at: usize| -> Vec<(u8, u8)> {
@@ -182,7 +344,10 @@ pub fn reply_attributes(record: &[u8]) -> Option<Attributes> {
     };
     for sf in query_replies(record) {
         match sf[3] {
-            0x85 => graphic_escape = sf.get(4).is_some_and(|f| f & 0x80 != 0),
+            0x85 => {
+                graphic_escape = sf.get(4).is_some_and(|f| f & 0x80 != 0);
+                symbols = Symbols::of(sf);
+            }
             0x86 => {
                 let a: &mut Attributes = found.get_or_insert_default();
                 let named = pairs(sf, sf.get(5), 6);
@@ -200,6 +365,7 @@ pub fn reply_attributes(record: &[u8]) -> Option<Attributes> {
     }
     found.map(|a| Attributes {
         graphic_escape,
+        symbols,
         ..a
     })
 }
@@ -208,8 +374,8 @@ impl Attributes {
     /// Whether the control unit takes the value of an attribute type from
     /// the program: of the highlighting and the colours the default, what
     /// its own query reply names and what the client's named (D253, N127);
-    /// of the character sets the base set, and in SA (`character`) the
-    /// APL/Text set with graphic escape. The types a 3274 does not know
+    /// of the character sets the base set, a loaded one, and in SA
+    /// (`character`) the APL/Text set with graphic escape. The types a 3274 does not know
     /// are taken unchecked.
     fn takes(&self, kind: u8, value: u8, character: bool) -> bool {
         match kind {
@@ -219,7 +385,16 @@ impl Attributes {
                     || self.highlights.contains(&value)
             }
             0x42 => matches!(value, 0x00 | 0xF1..=0xF7) || self.colors.contains(&value),
-            0x43 => value == 0 || (value == APL_TEXT && character && self.graphic_escape),
+            0x43 => match value {
+                0x00 => true,
+                APL_TEXT => character && self.graphic_escape,
+                0x40..=0xEF => self
+                    .symbols
+                    .iter()
+                    .flat_map(|s| &s.storages)
+                    .any(|s| s.set == value),
+                _ => false,
+            },
             _ => true,
         }
     }
@@ -283,8 +458,8 @@ pub fn implicit_partition((rows, columns): (u16, u16)) -> Vec<u8> {
 /// buffer, without the AID ([CU] pp. 1-49 to 1-58): Color, Highlighting,
 /// Usable Area, Reply Modes, Symbol Sets and Implicit Partition; no
 /// Summary, which the 3274 does not have. Color is the 3279's or the
-/// 3278's (p. 1-51), Symbol Sets without loadable sets, the APL/Text set
-/// with graphic escape (D253).
+/// 3278's (p. 1-51); Symbol Sets has the APL/Text set with graphic escape
+/// (D253), and the loadable storages with the sets in them (D254).
 pub fn attribute_replies(size: (u16, u16), a: &Attributes) -> Vec<u8> {
     let mut r = Vec::new();
     let mut sf = |body: &[u8]| {
@@ -301,13 +476,23 @@ pub fn attribute_replies(size: (u16, u16), a: &Attributes) -> Vec<u8> {
     ]);
     sf(&usable_area(size, a.color)[2..]);
     sf(&[0x81, 0x88, 0x00, 0x01, 0x02]);
-    let escape = if a.graphic_escape { 0x80 } else { 0x00 };
+    let mut flags = if a.graphic_escape { 0x80 } else { 0x00 };
+    let mut types = 0x00;
+    if let Some(s) = &a.symbols {
+        flags |= if s.extension { 0x30 } else { 0x20 };
+        types = if s.compressed { 0x60 } else { 0x40 };
+    }
     let mut sets = vec![
-        0x81, 0x85, escape, 0x00, 0x09, 0x10, 0x00, 0x00, 0x00, 0x00, 0x03,
+        0x81, 0x85, flags, 0x00, 0x09, 0x10, types, 0x00, 0x00, 0x00, 0x03,
     ];
     sets.extend_from_slice(&[0x00, 0x00, 0x00]);
     if a.graphic_escape {
         sets.extend_from_slice(&[0x01, 0x00, APL_TEXT]);
+    }
+    for s in a.symbols.iter().flat_map(|s| &s.storages) {
+        let triple = if s.triple { 0x40 } else { 0x00 };
+        let no_comparison = if s.no_comparison { 0x10 } else { 0x00 };
+        sets.extend_from_slice(&[s.number, 0x80 | triple | no_comparison, s.set]);
     }
     sf(&sets);
     sf(&implicit_partition(size)[2..]);
@@ -665,6 +850,29 @@ impl Screen {
             l.field_mode();
         }
         other
+    }
+
+    /// Frees the storages that programs loaded: the structured fields that
+    /// do so at the client.
+    pub fn free_symbols(&mut self) -> Vec<Vec<u8>> {
+        self.layer
+            .as_mut()
+            .and_then(|l| l.unit.as_mut())
+            .and_then(|u| u.1.symbols.as_mut())
+            .map_or_else(Vec::new, Symbols::free)
+    }
+
+    /// Load PS (X'06'), the structured field `field` with its length: what
+    /// of it is for the client, and whether it was valid to its end (as
+    /// `Symbols::load`; [CU] pp. 1-29 to 1-33). An operation check for a
+    /// display whose client does not take it.
+    pub fn load_symbols(&mut self, field: &[u8]) -> Result<(Vec<u8>, bool), OperationCheck> {
+        self.layer
+            .as_mut()
+            .and_then(|l| l.unit.as_mut())
+            .and_then(|u| u.1.symbols.as_mut())
+            .ok_or(OperationCheck)?
+            .load(field)
     }
 
     /// The extended attributes at `address`: all defaults without the
@@ -1727,6 +1935,232 @@ mod tests {
         assert!(reply_attributes(&hex("88 0004 8186")).is_some());
     }
 
+    /// The query reply Symbol Sets of a client with loadable sets: `flags`,
+    /// the `types` of Load PS, and six storages, 04, 05 and 07 of three
+    /// planes.
+    fn symbol_sets(flags: &str, types: &str) -> Vec<u8> {
+        hex(&format!(
+            "0025 8185 {flags} 00 0910 {types}000000 03 000000 0100F1
+             0280FF 0380FF 04C0FF 05C0FF 0680FF 07C0FF"
+        ))
+    }
+
+    /// A 3279 whose client takes Load PS as `flags` and `types` say.
+    fn loadable(flags: &str, types: &str) -> Screen {
+        let mut record = hex("88 0016 8186 0008 00F4 F1F1F2F2F3F3F4F4F5F5F6F6F7F7");
+        record.extend(symbol_sets(flags, types));
+        Screen::new(Model::M2).with_attributes(reply_attributes(&record).unwrap())
+    }
+
+    /// The Symbol Sets that the control unit answers for `s`.
+    fn answered(s: &Screen) -> Vec<u8> {
+        let mut record = vec![aid::STRUCTURED_FIELD];
+        record.extend(attribute_replies((24, 80), s.attributes().unwrap()));
+        query_replies(&record)
+            .into_iter()
+            .find(|sf| sf[3] == 0x85)
+            .unwrap()
+            .to_vec()
+    }
+
+    /// A Load PS of `head` (its bytes from 3 on) and `count` symbols.
+    fn load_ps(head: &str, count: usize) -> Vec<u8> {
+        let mut sf = vec![0x00, 0x00, 0x06];
+        sf.extend(hex(head));
+        for i in 0..count * SYMBOL {
+            sf.push(i as u8);
+        }
+        let length = (sf.len() as u16).to_be_bytes();
+        sf[..2].copy_from_slice(&length);
+        sf
+    }
+
+    /// The loadable sets a client names are the display's, and none without
+    /// Load PS, its type 1, or a loadable storage ([CU] pp. 1-55, 1-56).
+    #[test]
+    fn the_loadable_sets_in_a_query_reply() {
+        for (flags, types) in [("B0", "40"), ("B0", "60"), ("A0", "40"), ("30", "40")] {
+            let mut expected = symbol_sets(flags, types);
+            if flags == "30" {
+                // No graphic escape: no APL/Text set.
+                expected.drain(16..19);
+                expected[1] -= 3;
+            }
+            assert_eq!(answered(&loadable(flags, types)), expected, "{flags}");
+        }
+        let none = hex("0013 8185 80 00 0910 00000000 03 000000 0100F1");
+        for (flags, types) in [("80", "40"), ("90", "40"), ("B0", "20"), ("B0", "00")] {
+            let mut s = loadable(flags, types);
+            assert_eq!(answered(&s), none, "{flags} {types}");
+            assert!(s.load_symbols(&load_ps("41 D6 41 02", 1)).is_err());
+        }
+        // Descriptors of another length, as s3270's of 7 bytes, not
+        // loadable or not a loadable storage's number.
+        let record = hex("88 0004 8187 0029 8185 B0 00 090C 40000000 07
+             00 10 00 02B90025 03 80 FF 00000000 02 00 FF 00000000 08 80 FF 00000000");
+        let a = reply_attributes(&record).unwrap();
+        let numbers = |s: Symbols| s.storages.iter().map(|s| s.number).collect::<Vec<_>>();
+        assert_eq!(a.symbols.map(numbers), Some(vec![0x03]));
+        assert!(
+            Screen::new(Model::M2)
+                .load_symbols(&load_ps("41 D6 41 02", 1))
+                .is_err()
+        );
+    }
+
+    /// Load PS as DUCHESS sends it, the basic form, and as IMON/370, the
+    /// extension with a colour plane: the set may then be used in SA and
+    /// SFE, its ID is in the next query reply, and one ID is in one storage
+    /// ([CU] pp. 1-29 to 1-33; [DS] p. 5-22).
+    #[test]
+    fn load_ps_names_the_set() {
+        let mut s = loadable("B0", "40");
+        for order in ["00 2843D6", "00 2901 43D6"] {
+            assert!(put(&mut s, WriteCommand::Write, order).is_err());
+        }
+        let sf = load_ps("41 D6 41 02", 49);
+        assert_eq!(sf[..2], [0x03, 0x79]);
+        assert_eq!(s.load_symbols(&sf), Ok((sf.clone(), true)));
+        for order in ["02 114040 2843D6 C1 284300 C2", "00 1140C5 2902 C0C1 43D6"] {
+            assert_eq!(put(&mut s, WriteCommand::Write, order), Ok(()));
+        }
+        s.set_reply_mode(2, &[0x43]).unwrap();
+        assert_eq!(
+            s.read_buffer(Start::Cursor)[3..20],
+            hex("2843D6 C1 284300 C2 000000 2902C0C143D6")[..]
+        );
+        for plane in ["01", "02", "04"] {
+            let sf = load_ps(&format!("C1 CB 41 07 06 00 0910 00 {plane}"), 41);
+            assert_eq!(sf[..2], [0x02, 0xEF]);
+            assert_eq!(s.load_symbols(&sf), Ok((sf.clone(), true)));
+        }
+        let sets = |s: &Screen| -> Vec<u8> { answered(s)[19..].to_vec() };
+        assert_eq!(sets(&s), hex("0280D6 0380FF 04C0FF 05C0FF 0680FF 07C0CB"));
+        // D6 in another storage frees the first; another ID renames; no
+        // symbols are needed; byte 8 bit 1 is in the reply.
+        assert!(s.load_symbols(&load_ps("81 D6 FE 04 02 40", 0)).is_ok());
+        assert!(s.load_symbols(&load_ps("01 40 41 07", 0)).is_ok());
+        assert_eq!(sets(&s), hex("0280FF 0380FF 04D0D6 05C0FF 0680FF 07C040"));
+        assert!(put(&mut s, WriteCommand::Write, "00 2843CB").is_err());
+        // X'FF' frees the storage; the characters keep their set.
+        assert!(s.load_symbols(&load_ps("01 FF 41 04", 0)).is_ok());
+        assert_eq!(sets(&s), hex("0280FF 0380FF 04C0FF 05C0FF 0680FF 07C040"));
+        assert!(put(&mut s, WriteCommand::Write, "00 2843D6").is_err());
+        assert_eq!(s.extended(0).charset, 0xD6);
+        // CLEAR, Erase/Write and a system reset leave the sets.
+        s.press(aid::CLEAR);
+        s.reset_reply_mode();
+        put(&mut s, WriteCommand::EraseWrite, "42").unwrap();
+        assert_eq!(put(&mut s, WriteCommand::Write, "00 284340"), Ok(()));
+    }
+
+    /// The fields that are refused before a storage is altered ([CU] pp.
+    /// 1-29 to 1-33).
+    #[test]
+    fn load_ps_checks_its_parameters() {
+        for (head, flags, types) in [
+            ("41 D6 41", "B0", "40"),
+            ("51 D6 41 02", "B0", "40"),
+            ("40 D6 41 02", "B0", "40"),
+            ("43 D6 41 02", "B0", "60"),
+            ("45 D6 41 02", "B0", "60"),
+            ("46 D6 41 02", "B0", "60"),
+            ("42 D6 41 02", "B0", "40"),
+            ("41 3F 41 02", "B0", "40"),
+            ("41 F0 41 02", "B0", "40"),
+            ("41 D6 40 02", "B0", "40"),
+            ("41 D6 FF 02", "B0", "40"),
+            ("41 FF 40 02", "B0", "40"),
+            ("41 D6 41 01", "B0", "40"),
+            ("41 D6 41 08", "B0", "40"),
+            ("C1 D6 41 02", "B0", "40"),
+            ("C1 D6 41 02 01", "A0", "40"),
+            ("C1 D6 41 02 00", "B0", "40"),
+            ("C1 D6 41 02 07 000910000000", "B0", "40"),
+            ("C1 D6 41 02 06 00091000", "B0", "40"),
+            ("C1 D6 41 02 06 0109100000", "B0", "40"),
+            ("C1 D6 41 02 06 0008100000", "B0", "40"),
+            ("C1 D6 41 02 06 0009090000", "B0", "40"),
+            ("C1 D6 41 02 03 0010", "B0", "40"),
+            ("C1 D6 41 02 06 0009100100", "B0", "40"),
+            ("C1 D6 41 04 06 0009100003", "B0", "40"),
+            ("C1 D6 41 04 06 0009100008", "B0", "40"),
+            ("C1 D6 41 02 06 0009100001", "B0", "40"),
+        ] {
+            let mut s = loadable(flags, types);
+            // A field cut within its parameters has no symbols.
+            let before = s.clone();
+            let r = s.load_symbols(&load_ps(head, 0));
+            assert_eq!(r, Err(OperationCheck), "{head}");
+            assert_eq!(s, before, "{head}");
+        }
+        for (head, types) in [
+            ("C1 D6 41 02 01", "40"),
+            ("C1 D6 41 02 03 0009", "40"),
+            ("C1 D6 41 02 06 0009000000", "40"),
+            ("C1 D6 41 02 06 0000100000", "40"),
+            ("E1 D6 FE 03 06 E000000000", "40"),
+            ("41 40 41 06", "40"),
+            ("01 EF 41 05", "40"),
+            ("42 D6 41 02", "60"),
+        ] {
+            let sf = load_ps(head, 1);
+            let r = loadable("B0", types).load_symbols(&sf);
+            assert_eq!(r, Ok((sf, true)), "{head}");
+        }
+    }
+
+    /// An error in the symbols: those before it are loaded, and the set has
+    /// its ID ([CU] p. 1-31, [DS] p. 5-22); compressed ones are not
+    /// checked.
+    #[test]
+    fn load_ps_loads_the_symbols_before_an_error() {
+        let whole = load_ps("41 D6 FD 02", 2);
+        // A third symbol, beyond X'FE', and a part of one.
+        let over = load_ps("41 D6 FD 02", 3);
+        let mut part = whole.clone();
+        part.extend([0xAA; 17]);
+        part[1] += 17;
+        for sf in [over, part] {
+            let mut s = loadable("B0", "40");
+            assert_eq!(s.load_symbols(&sf), Ok((whole.clone(), false)));
+            assert_eq!(put(&mut s, WriteCommand::Write, "00 2843D6"), Ok(()));
+        }
+        let mut sf = load_ps("42 D6 FE 02", 1);
+        sf.extend([0xAA; 5]);
+        sf[1] += 5;
+        let r = loadable("B0", "60").load_symbols(&sf);
+        assert_eq!(r, Ok((sf, true)));
+    }
+
+    /// A field longer than its length can say, the last one with the
+    /// length 0: its own length goes to the client, or the field is refused.
+    #[test]
+    fn load_ps_longer_than_its_length() {
+        let long = |head: &str, bytes: usize| {
+            let mut sf = load_ps(head, 0);
+            sf[..2].fill(0);
+            sf.resize(bytes, 0xAA);
+            sf
+        };
+        // Compressed symbols: as many as a length can say.
+        let mut s = loadable("B0", "60");
+        let mut sf = long("42 D6 41 02", 65_535);
+        let sent = s.load_symbols(&sf);
+        sf[..2].fill(0xFF);
+        assert_eq!(sent, Ok((sf, true)));
+        let before = s.clone();
+        for bytes in [65_536, 65_546, 70_000] {
+            let r = s.load_symbols(&long("42 C1 41 02", bytes));
+            assert_eq!(r, Err(OperationCheck), "{bytes}");
+            assert_eq!(s, before);
+        }
+        // Others: the 190 symbols of a set, and an operation check.
+        let (sent, complete) = s.load_symbols(&long("41 C1 41 02", 70_000)).unwrap();
+        assert_eq!((sent.len(), complete), (7 + 190 * SYMBOL, false));
+        assert_eq!(sent[..2], (sent.len() as u16).to_be_bytes());
+    }
+
     /// A display with the attributes of s3270 as a 3279.
     fn colored(graphic_escape: bool) -> Screen {
         let mut colors = vec![0x00];
@@ -1736,6 +2170,7 @@ mod tests {
             graphic_escape,
             colors,
             highlights: vec![0x00, 0xF1, 0xF2, 0xF4, 0xF8],
+            symbols: None,
         })
     }
 

@@ -88,6 +88,11 @@ pub trait Terminal {
     }
     /// The I/O-system reset: field mode again.
     fn reset(&mut self) {}
+    /// Load PS on a D unit, the structured field with its length: an
+    /// operation check without loadable symbol sets (D254).
+    fn load_symbols(&mut self, _field: &[u8]) -> Result<(), OperationCheck> {
+        Err(OperationCheck)
+    }
     /// The display was powered on (a new session) since last asked,
     /// taken: device end is presented even if it was ready before, as
     /// when it was switched off and on between two looks.
@@ -146,6 +151,15 @@ impl Terminal for Shared {
         self.screen.lock().unwrap().reset_reply_mode();
     }
 
+    fn load_symbols(&mut self, field: &[u8]) -> Result<(), OperationCheck> {
+        let (_, complete) = self.screen.lock().unwrap().load_symbols(field)?;
+        if complete {
+            Ok(())
+        } else {
+            Err(OperationCheck)
+        }
+    }
+
     fn write(
         &mut self,
         command: WriteCommand,
@@ -185,7 +199,8 @@ impl Terminal for Shared {
 ///
 /// Set Reply Mode is passed on too, to a client with extended attributes
 /// (Write Structured Field, X'F3'), so that its records bring the character
-/// attributes that the reads then give (D253).
+/// attributes that the reads then give (D253). So is Load PS, to a client
+/// that takes it, at once, as only a power-on resets the sets (D254).
 ///
 /// A client may be shown a screen of Ferrite's own when it connects (the
 /// connect screen): it covers the display until the program first writes
@@ -299,12 +314,16 @@ impl RemoteState {
         self.outbound.push(record);
     }
 
-    /// The client disconnects.
-    pub fn disconnect(&mut self) {
+    /// The client disconnects: the last records for it, which free the
+    /// symbol sets that programs loaded. It may go to the session menu and
+    /// take another display, whose storages are free (D254).
+    pub fn disconnect(&mut self) -> Vec<Vec<u8>> {
         self.connected = false;
         self.outbound.clear();
         self.attention = false;
         self.covered = false;
+        let fields = self.screen.free_symbols();
+        fields.iter().map(|f| [&[0xF3], &f[..]].concat()).collect()
     }
 
     /// Whether a client is connected.
@@ -369,6 +388,19 @@ impl Terminal for Remote {
         let mut state = self.0.lock().unwrap();
         if state.screen.reset_reply_mode() && state.connected && !state.covered {
             state.pass_reply_mode();
+        }
+    }
+
+    fn load_symbols(&mut self, field: &[u8]) -> Result<(), OperationCheck> {
+        let mut state = self.0.lock().unwrap();
+        let (field, complete) = state.screen.load_symbols(field)?;
+        let mut record = vec![0xF3];
+        record.extend(field);
+        state.outbound.push(record);
+        if complete {
+            Ok(())
+        } else {
+            Err(OperationCheck)
         }
     }
 
@@ -546,8 +578,8 @@ impl<T: Terminal> Display<T> {
 
     /// Write Structured Field on a D unit ([CU] pp. 1-25 to 1-36, Figs.
     /// 3-5 and 3-6): the structured fields 3270DS (X'40'), Erase/Reset
-    /// (X'03'), Set Reply Mode (X'09') and Read Partition Query (X'01',
-    /// the last one only). Channel end after the data; device end when
+    /// (X'03'), Load PS (X'06'), Set Reply Mode (X'09') and Read Partition
+    /// Query (X'01', the last one only). Channel end after the data; device end when
     /// the display has it, with unit check and operation check if a
     /// structured field is invalid (fields before it are executed). A
     /// query makes the replies ready: attention follows device end. A
@@ -565,6 +597,7 @@ impl<T: Terminal> Display<T> {
                 true
             }
             Structured::ReplyMode(mode, types) => terminal.set_reply_mode(mode, types).is_ok(),
+            Structured::LoadSymbols(field) => terminal.load_symbols(field).is_ok(),
         });
         match result {
             Ok(query) => {
@@ -626,11 +659,13 @@ pub(crate) enum Structured<'a> {
     EraseAllUnprotected,
     /// Set Reply Mode: the mode and the attribute types of character mode.
     ReplyMode(u8, &'a [u8]),
+    /// Load PS, the whole structured field.
+    LoadSymbols(&'a [u8]),
 }
 
 /// The structured fields of a Write Structured Field on a D unit ([CU]
-/// pp. 1-25 to 1-36): 3270DS (X'40'), Erase/Reset (X'03'), Set Reply
-/// Mode (X'09') and, where `query` allows it, Read Partition Query (X'01',
+/// pp. 1-25 to 1-36): 3270DS (X'40'), Erase/Reset (X'03'), Load PS
+/// (X'06'), Set Reply Mode (X'09') and, where `query` allows it, Read Partition Query (X'01',
 /// the last one only). `apply` performs a write and tells whether it was
 /// valid. The fields before an invalid one are performed: operation
 /// check. Ok(true) when a query was asked for.
@@ -680,6 +715,7 @@ pub(crate) fn structured_fields(
                 };
                 apply(Structured::Write(command, &[0x40]))
             }
+            0x06 => apply(Structured::LoadSymbols(sf)),
             0x09 => {
                 sf.len() >= 5
                     && sf[3] == 0

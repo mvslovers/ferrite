@@ -12,7 +12,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
   highlighting, the reply modes and the character sets, where it was told
   of a plain 3278 before. Programs that ask, as IMON/370 on TK5, show
   their colors. Set Reply Mode takes effect in Read Buffer and Read
-  Modified. ([The display in the
+  Modified.
+- A program can load symbol sets into a 3270 display (Load Programmed
+  Symbols), if its TN3270 client takes them, as x3270 does not. Symbol sets
+  of one color and of three color planes; what the client can take is what
+  the program is told. ([The display in the
   reference](docs/reference/devices.md#3278-display-on-a-local-3274-unit3277-3278-3279))
 
 ### Changed

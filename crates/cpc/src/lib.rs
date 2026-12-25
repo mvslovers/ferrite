@@ -1230,8 +1230,12 @@ impl Machine {
                 }
                 Event::Disconnected { device } => {
                     if let Some(c) = consoles.get_mut(&device) {
-                        c.state.lock().unwrap().disconnect();
-                        c.outbound = None;
+                        let last = c.state.lock().unwrap().disconnect();
+                        if let Some(client) = c.outbound.take() {
+                            for record in last {
+                                let _ = client.send(record);
+                            }
+                        }
                     }
                 }
             }
