@@ -386,8 +386,9 @@ chapter 8; `crates/devices/src/printer/ibm3287.rs`. The 3287's own manuals
 - A write with Start Print chained to another command prints nothing and
   ends with unit check, operation check. A B unit refuses the WCC X'88'
   with operation check, displays too.
-- An attribute type that SA, SFE or MF does not have is an operation check,
-  not as on the displays; the value of an attribute has no effect.
+- The attributes of SA, SFE and MF have no effect, but for the field
+  attribute of SFE and MF. **Not as the 3287:** a type that the order does
+  not have is taken, as on the displays; what follows is printed.
 - Model choices: no print time, also in virtual time; the printer is
   always ready; in an unformatted printout every buffer position takes a
   print position, a null printing as a blank; a carrier return becomes a

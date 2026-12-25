@@ -761,27 +761,40 @@ mod tests {
         }
     }
 
-    /// An attribute type that is none of the order's is an operation check
-    /// for a printer, and nothing is printed; a value is not looked at. A
-    /// display takes both (D255).
+    /// An attribute type or value that the printer does not know is taken,
+    /// as on a display (D255): nothing of it prints, and what follows does.
+    /// An order cut short stays an operation check, and nothing prints.
     #[test]
-    fn unknown_attribute_types() {
-        let mut p = Ibm3287::new(ControlUnit::B, Settings::default());
-        for order in [&[0x28, 0x28, 0x28][..], &[0x29, 0x01, 0x44, 0x01]] {
-            let data = [&[0x48][..], order, &e("X"), &[EM]].concat();
-            assert_eq!(
-                write(&mut p, 0x05, &data),
-                unit::CHANNEL_END | unit::DEVICE_END | unit::UNIT_CHECK
-            );
-            assert_eq!(sense(&mut p), OPERATION_CHECK);
-            assert_eq!(p.take_text(), "");
+    fn unknown_attributes_are_taken() {
+        let done = unit::CHANNEL_END | unit::DEVICE_END;
+        let write_text = |p: &mut Ibm3287, orders: &[u8], text: &str| {
+            write(p, 0x05, &[&[0x48][..], orders, &e(text), &[EM]].concat())
+        };
+        for unit in [ControlUnit::B, ControlUnit::D] {
+            let mut p = Ibm3287::new(unit, Settings::default());
+            for (orders, printed) in [
+                (&[0x28, 0x28, 0x28][..], "XY\n"),
+                (&[0x28, 0x44, 0x40], "XY\n"),
+                (&[0x28, 0x41, 0x40], "XY\n"),
+                // The field attribute prints as a blank.
+                (&[0x29, 0x01, 0x44, 0x01], " XY\n"),
+                (&[0x29, 0x02, 0x44, 0x01, 0xC0, 0x40], " XY\n"),
+                (
+                    &[0x1D, 0x40, 0x11, 0x40, 0x40, 0x2C, 0x01, 0x44, 0x01],
+                    " XY\n",
+                ),
+            ] {
+                assert_eq!(write_text(&mut p, orders, "XY"), done, "{orders:02X?}");
+                assert_eq!(p.take_text(), printed, "{orders:02X?}");
+            }
         }
-        let data = [&[0x48, 0x28, 0x41, 0x40][..], &e("X"), &[EM]].concat();
+        let mut p = Ibm3287::new(ControlUnit::B, Settings::default());
         assert_eq!(
-            write(&mut p, 0x05, &data),
-            unit::CHANNEL_END | unit::DEVICE_END
+            write(&mut p, 0x05, &[0x48, 0xE7, 0x28, 0x44]),
+            done | unit::UNIT_CHECK
         );
-        assert_eq!(p.take_text(), "X\n");
+        assert_eq!(sense(&mut p), OPERATION_CHECK);
+        assert_eq!(p.take_text(), "");
     }
 
     #[test]

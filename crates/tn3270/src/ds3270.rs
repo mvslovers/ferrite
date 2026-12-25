@@ -1129,39 +1129,36 @@ impl Screen {
 
     /// The (type, value) pairs of SFE and MF: the field attribute value,
     /// if one is given, and the pairs.
-    fn pairs<'a>(&self, stream: &mut &'a [u8]) -> Result<(Option<u8>, &'a [u8]), OperationCheck> {
+    fn pairs<'a>(stream: &mut &'a [u8]) -> Result<(Option<u8>, &'a [u8]), OperationCheck> {
         let n = Self::take(stream, 1)?[0];
         let all = *stream;
         let mut attribute = None;
         for _ in 0..n {
             let p = Self::take(stream, 2)?;
-            match p[0] {
-                0xC0 => attribute = Some(p[1]),
-                _ => {
-                    self.known(p, false)?;
-                }
+            if p[0] == 0xC0 {
+                attribute = Some(p[1]);
             }
         }
         Ok((attribute, &all[..2 * usize::from(n)]))
     }
 
-    /// The attribute type and value `pair` as the display has it, of an SA
+    /// The attribute type and value `pair` as the buffer has it, of an SA
     /// with `character`: a value that a display with an extended attribute
     /// buffer does not know is the type's default, X'00', and a type that
     /// is none of the order's has no effect (`None`). A 3274 refuses both
     /// with an operation check ([CU] pp. 1-40 to 1-42); programs send them,
-    /// and the client takes them (D255). A printer refuses the type.
-    fn known(&self, pair: &[u8], character: bool) -> Result<Option<(u8, u8)>, OperationCheck> {
+    /// and the client takes them (D255). So it is for a printer, which has
+    /// no extended attribute buffer.
+    fn known(&self, pair: &[u8], character: bool) -> Option<(u8, u8)> {
         let (kind, value) = (pair[0], pair[1]);
         match (kind, character) {
             (0x41 | 0x42 | 0x43 | 0x45 | 0x46, _) | (0x00, true) | (0xC1 | 0xC2, false) => {
                 let known = self
                     .attributes()
                     .is_none_or(|a| a.knows(kind, value, character));
-                Ok(Some((kind, if known { value } else { 0 })))
+                Some((kind, if known { value } else { 0 }))
             }
-            _ if self.no_aid == aid::PRINTER => Err(OperationCheck),
-            _ => Ok(None),
+            _ => None,
         }
     }
 
@@ -1198,9 +1195,9 @@ impl Screen {
 
     /// Applies the pairs of an SFE or MF to the extended field attributes
     /// at `address`, with the extended layer.
-    fn apply_pairs(&mut self, address: u16, pairs: &[u8]) -> Result<(), OperationCheck> {
+    fn apply_pairs(&mut self, address: u16, pairs: &[u8]) {
         for p in pairs.chunks(2) {
-            let Some((kind, value)) = self.known(p, false)? else {
+            let Some((kind, value)) = self.known(p, false) else {
                 continue;
             };
             if let Some(l) = &mut self.layer {
@@ -1208,7 +1205,6 @@ impl Screen {
                 l.color |= kind == 0x42;
             }
         }
-        Ok(())
     }
 
     fn put(&mut self, cell: Cell) {
@@ -1240,17 +1236,17 @@ impl Screen {
                 // SFE: the field attribute among the pairs, the types not
                 // given their defaults.
                 0x29 => {
-                    let (a, pairs) = self.pairs(stream)?;
+                    let (a, pairs) = Self::pairs(stream)?;
                     let at = self.address;
                     self.put(Cell::Attribute(a.unwrap_or(0)));
-                    self.apply_pairs(at, pairs)?;
+                    self.apply_pairs(at, pairs);
                 }
                 // SBA.
                 0x11 => self.address = self.take_address(stream)?,
                 // SA: the value is kept with the extended layer.
                 0x28 => {
                     let p = Self::take(stream, 2)?;
-                    if let Some((kind, value)) = self.known(p, true)?
+                    if let Some((kind, value)) = self.known(p, true)
                         && let Some(l) = &mut self.layer
                     {
                         l.current.set(kind, value);
@@ -1263,12 +1259,12 @@ impl Screen {
                     let Cell::Attribute(old) = self.cell(self.address) else {
                         return Err(OperationCheck);
                     };
-                    let (a, pairs) = self.pairs(stream)?;
+                    let (a, pairs) = Self::pairs(stream)?;
                     let at = self.address;
                     let kept = self.extended(at);
                     self.put(Cell::Attribute(a.unwrap_or(old)));
                     self.set_extended(at, kept);
-                    self.apply_pairs(at, pairs)?;
+                    self.apply_pairs(at, pairs);
                 }
                 // IC.
                 0x13 => self.cursor = self.address,
@@ -1542,7 +1538,7 @@ impl Screen {
                 }
                 0x28 if stream.len() >= 2 => {
                     // A client may send back what it was sent.
-                    if let Ok(Some((kind, value))) = self.known(stream, true) {
+                    if let Some((kind, value)) = self.known(stream, true) {
                         set.set(kind, value);
                     }
                     stream = &stream[2..];
@@ -2406,8 +2402,8 @@ mod tests {
 
     /// What stays an operation check beside unknown attributes: an order
     /// cut short, MF not at an attribute, a Graphic Escape without a
-    /// character, an address beyond the buffer, an unknown order; and for
-    /// a printer an unknown type.
+    /// character, an address beyond the buffer, an unknown order. A printer
+    /// has the same checks.
     #[test]
     fn other_errors_stay_checks() {
         for data in [
@@ -2428,23 +2424,14 @@ mod tests {
             "3C5E4040",
             "14",
         ] {
-            for mut s in [colored(true), Screen::new(Model::M2)] {
+            let printer = Screen::printer((24, 80), (24, 80));
+            for mut s in [colored(true), Screen::new(Model::M2), printer] {
                 let escape = matches!(data, "083F" | "08FF" | "3C40410800");
                 let checked = !escape || s.attributes().is_some();
                 let r = put(&mut s, WriteCommand::EraseWrite, &format!("02{data}"));
                 assert_eq!(r.is_err(), checked, "{data}");
             }
         }
-        for data in ["284440", "28C060", "29014401", "1D40 114040 2C014401"] {
-            let mut s = Screen::printer((24, 80), (24, 80));
-            let r = put(&mut s, WriteCommand::EraseWrite, &format!("02{data}"));
-            assert_eq!(r, Err(OperationCheck), "{data}");
-        }
-        let mut s = Screen::printer((24, 80), (24, 80));
-        assert_eq!(
-            put(&mut s, WriteCommand::EraseWrite, "02 284140 C1"),
-            Ok(())
-        );
     }
 
     /// The orders of two programs of MVS/CE's ISPF (D255): highlighting
@@ -2456,7 +2443,8 @@ mod tests {
     fn the_orders_of_two_programs() {
         let first = "114040 1DE8 284140 E4E3 11C150 1D40";
         let second = format!("{first} {} 11C1E5 1D60 C5", "28".repeat(19));
-        for s in [colored(true), Screen::new(Model::M2)] {
+        let printer = Screen::printer((24, 80), (24, 80));
+        for s in [colored(true), Screen::new(Model::M2), printer] {
             let (one, _) = written(s.clone(), first);
             assert_eq!(one.cell(1), Cell::Char(0xE4));
             assert_eq!(one.extended(1), Extended::default());
