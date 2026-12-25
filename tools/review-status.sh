@@ -15,7 +15,8 @@
 #   pending  none of these: a review is missing.
 #
 # The automatic review does not count for a pull request from a fork, nor
-# for one that changes .github/, the review itself.
+# for one that changes the review itself: .github/, REVIEW.md, this script,
+# or what would instruct the program that reviews.
 #
 # An OK is for its commit alone, so a new commit needs a new one. Whoever
 # reviewed in another way, and may write, sets the status by hand:
@@ -54,15 +55,12 @@ number=${pull%% *} from=${pull#* }
 # Whether a user may write to the repository. GitHub does not know a program
 # there (404); any other error ends the script.
 writes() {
-    local may
-    if ! may=$(gh api "repos/$repo/collaborators/$1/permission" --jq .permission 2>&1); then
-        case $may in
-        *"HTTP 404"*) return 1 ;;
-        *)
-            echo "the rights of $1: $may" >&2
-            exit 1
-            ;;
-        esac
+    local may error
+    error=$(mktemp)
+    if ! may=$(gh api "repos/$repo/collaborators/$1/permission" --jq .permission 2> "$error"); then
+        grep -q "HTTP 404" "$error" && return 1
+        echo "the rights of $1: $(cat "$error")" >&2
+        exit 1
     fi
     [ "$may" = admin ] || [ "$may" = write ]
 }
@@ -83,12 +81,14 @@ done < <(awk 'NF { last[$3] = $0 } END { for (u in last) print last[u] }' <<< "$
 
 # The automatic review of this commit: of all its runs, as a run for a
 # person's review skips the job, the last one with a verdict. A fork could
-# name a job of its own so, and a change of the workflows change its verdict:
-# there it does not count.
+# name a job of its own so, and a change of the review its own verdict: there
+# it does not count, nor where GitHub does not list all files (3000 at most).
 automatic=''
+own='^(\.github/|\.claude|CLAUDE|AGENTS|\.mcp\.json$|REVIEW\.md$|tools/review-status\.sh$)'
 files=$(gh api --paginate "repos/$repo/pulls/$number/files?per_page=100" \
     --jq '.[] | .filename, .previous_filename // empty')
-if [ "$from" = "$repo" ] && ! grep -q '^\.github/' <<< "$files"; then
+if [ "$from" = "$repo" ] && ! grep -qE "$own" <<< "$files" &&
+    [ "$(wc -l <<< "$files")" -lt 3000 ]; then
     runs=$(gh api --paginate "repos/$repo/commits/$sha/check-runs?check_name=automatic%20review&filter=all&per_page=100" \
         --jq '.check_runs[] | select(.app.slug == "github-actions")
             | select(.conclusion == "success" or .conclusion == "failure")

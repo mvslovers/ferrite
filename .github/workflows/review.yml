@@ -54,7 +54,8 @@ jobs:
           persist-credentials: false
       # The review takes REVIEW.md from the remote's default branch.
       - run: git remote set-head origin "$GITHUB_BASE_REF"
-      # The prompt and the answer's form are the base's, not the change's.
+      # The prompt and the answer's form are the base's, not the change's,
+      # but for the change that brings them.
       - name: The prompt
         id: prompt
         env:
@@ -78,13 +79,15 @@ jobs:
           claude_args: |
             --model opus
             --permission-mode default
-            --allowedTools "Read,Grep,Glob,Skill,Agent,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git grep:*),Bash(git rev-parse:*),Bash(git merge-base:*),Bash(git status:*)"
+            --allowedTools "Read,Grep,Glob,Skill,Agent,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git rev-parse:*),Bash(git merge-base:*),Bash(git status:*)"
             --json-schema '${{ steps.prompt.outputs.schema }}'
 
   # Posts the answer, and fails if something has to be repaired first.
   verdict:
     name: automatic review
     needs: read
+    # Also when `read` failed: a review that did not happen is no OK.
+    if: ${{ !cancelled() && needs.read.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -99,7 +102,7 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$(jq -r '.complete' <<< "${ANSWER:-null}")" != true ]; then
-            echo "::error::The change was not reviewed in full: run the job again, or have a person review it."
+            echo "::error::The change was not reviewed in full: run all jobs again, or have a person review it."
             exit 1
           fi
           jq -r --arg sha "$SHA" '

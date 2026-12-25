@@ -66,5 +66,6 @@ dependencies are not accepted.
    the status `review`. One OK is enough for it: the approval of someone who
    may write to the repository, or an automatic review that found nothing to
    repair. The automatic review does not count for a pull request from a fork
-   or one that changes `.github/`: there a maintainer reviews. What a review
-   looks for is in [REVIEW.md](REVIEW.md).
+   or one that changes the review itself (`.github/`, `REVIEW.md`,
+   `tools/review-status.sh`): there a maintainer reviews. What a review looks
+   for is in [REVIEW.md](REVIEW.md).
