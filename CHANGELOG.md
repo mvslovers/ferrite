@@ -25,6 +25,19 @@ What is new in each version of Ferrite, the latest first. Versions follow
 
 ### Changed
 
+- The TN3270 server, card readers that take decks from a socket, and the
+  telnet and BSC lines of a 2703 listen on `localhost` by default: on
+  127.0.0.1 and, new, on the IPv6 address `::1`, so that a client that is
+  given `localhost` reaches them whichever of the two it tries. No other
+  host reaches either. A host without `::1` has 127.0.0.1 alone, as before,
+  and where another program has the port on `::1`, FE0847W says so and the
+  CPC runs on. The templates and `ferrite import hercules` write
+  `bind = "localhost"`.
+  **A CPC that you have already** keeps its `bind = "127.0.0.1"`, and so
+  that address alone: change it to `bind = "localhost"` under `[tn3270]` in
+  `cpc.toml`, and at each device in `emio.toml` that has it, and start the
+  CPC again. A device without a `bind`, as the card readers of the
+  templates, needs no change.
 - A 3270 client of the terminal types `IBM-3278-n` and `IBM-3279-n`, with
   or without `-E`, is asked for its query reply when it connects, as an
   `IBM-DYNAMIC` one was before. One that does not answer gets its display

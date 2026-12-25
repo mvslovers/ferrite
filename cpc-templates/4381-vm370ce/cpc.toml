@@ -13,7 +13,7 @@ facilities = ["vm-assist", "vm-timer-assist", "cp-assist", "expanded-vm-assist"]
 
 [tn3270]
 port = 3270
-bind = "127.0.0.1"
+bind = "localhost"
 
 # The 3274s are B units, set here as a 3274 without a model is a D unit:
 # VM/370 CE needs B units for its MODEL=DYNAMIC displays (0C0-0DF in

@@ -350,9 +350,12 @@ pub mod number {
     /// `ferrite run` or `ferrite se` with a CPC's name: the directory in
     /// `$FERRITE_HOME/cpcs/` taken (I; D251 Q5).
     pub const DIRECTORY_TAKEN: u16 = 845;
+    /// A listener on `localhost` whose port ::1 does not give: it listens
+    /// on 127.0.0.1 alone (W; D257).
+    pub const NOT_ON_IPV6: u16 = 847;
 
     /// All numbers, for the test that they differ.
-    pub const ALL: [u16; 120] = [
+    pub const ALL: [u16; 121] = [
         FAILED,
         IOCP,
         NO_PATH,
@@ -473,6 +476,7 @@ pub mod number {
         PORT_HELD,
         PORTS_MOVED,
         DIRECTORY_TAKEN,
+        NOT_ON_IPV6,
     ];
 }
 

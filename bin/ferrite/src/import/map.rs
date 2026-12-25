@@ -16,6 +16,7 @@ use ferrite_devices::dasd::{
     MODELS_3340, MODELS_3375, MODELS_3380, MODELS_3390, model_of,
 };
 use ferrite_devices::fba::{self, Model as FbaModel};
+use ferrite_host::listen::{LOCALHOST, is_localhost};
 use ferrite_media::fba::FbaImage;
 
 use super::hercules::{self, Origin, Statement, device_numbers, device_symbols};
@@ -327,14 +328,27 @@ fn port(v: &str) -> Option<u16> {
     v.parse::<u16>().ok().filter(|p| *p > 0)
 }
 
-/// An address to bind to: `localhost` as 127.0.0.1, `*` as all of the
-/// host's addresses.
+/// An address to bind to: `*` as all of the host's addresses, another as
+/// it is, `localhost` too, which is 127.0.0.1 and ::1 (D257).
 fn bind_address(host: &str) -> String {
     match host {
-        "localhost" => "127.0.0.1".into(),
         "*" => "0.0.0.0".into(),
         h => h.into(),
     }
+}
+
+/// Whether listeners on one port of `a` and `b` are in each other's way.
+fn overlap(a: &str, b: &str) -> bool {
+    let within =
+        |a: &str, b: &str| a == "0.0.0.0" || (is_localhost(a) && matches!(b, "127.0.0.1" | "::1"));
+    a.eq_ignore_ascii_case(b) || within(a, b) || within(b, a)
+}
+
+/// Whether the telnet lines on one port of `a` and `b` are one group
+/// (`TelnetLines`).
+fn one_group(a: &str, b: &str) -> bool {
+    let loopback = |a: &str| is_localhost(a) || a == "127.0.0.1";
+    a == b || (loopback(a) && loopback(b))
 }
 
 /// Whether `v` is an IPv4 address.
@@ -2462,7 +2476,9 @@ impl Mapper<'_> {
             ("rport", Value::Int(rport.into())),
         ];
         if let Some(h) = field("LHOST").filter(|h| h != "*") {
-            t.push(("bind", vs(bind_address(&h))));
+            // A tcpnje binds one address, not a name.
+            let bind = if is_localhost(&h) { "127.0.0.1" } else { &h };
+            t.push(("bind", vs(bind)));
         }
         for k in o.keys() {
             if !["LNODE", "RNODE", "LPORT", "RHOST", "RPORT", "LHOST"].contains(&k.as_str()) {
@@ -2724,14 +2740,15 @@ impl Mapper<'_> {
         let defaults: Vec<String> = self
             .listeners()
             .into_iter()
-            .filter(|(b, _, _)| b == "127.0.0.1")
+            .filter(|(b, _, _)| b == "127.0.0.1" || is_localhost(b))
             .map(|(_, _, w)| w)
             .collect();
         if !defaults.is_empty() {
             self.general(
                 Kind::Choice,
-                "Ferrite listens on 127.0.0.1 where the configuration names no address \
-                 (Hercules on all of the host's): this host only. Wider: `[tn3270] bind` in \
+                "Ferrite listens on localhost where the configuration names no address \
+                 (Hercules on all of the host's): this host only, at 127.0.0.1 and, but for a \
+                 ctce, ctct or tcpnje, at ::1. Wider: `[tn3270] bind` in \
                  cpc.toml for the TN3270 server, `bind` of the device's entry in emio.toml for \
                  a socket-reader, telnet-line, bsc-line, ctce, ctct or tcpnje",
             );
@@ -2934,7 +2951,7 @@ impl Mapper<'_> {
     fn listeners(&self) -> Vec<(String, u16, String)> {
         let (p, b) = &self.cpc.tn3270;
         let mut out = vec![(
-            b.clone().unwrap_or_else(|| "127.0.0.1".into()),
+            b.clone().unwrap_or_else(|| LOCALHOST.into()),
             p.unwrap_or(3270),
             "the TN3270 server".to_string(),
         )];
@@ -2947,9 +2964,9 @@ impl Mapper<'_> {
             let Some(Value::Str(backend)) = get("backend") else {
                 continue;
             };
-            let key = match backend.as_str() {
-                "socket-reader" | "telnet-line" | "bsc-line" => "port",
-                "ctce" | "ctct" | "tcpnje" => "lport",
+            let (key, default) = match backend.as_str() {
+                "socket-reader" | "telnet-line" | "bsc-line" => ("port", LOCALHOST),
+                "ctce" | "ctct" | "tcpnje" => ("lport", "127.0.0.1"),
                 _ => continue,
             };
             let Some(Value::Int(port)) = get(key) else {
@@ -2957,7 +2974,7 @@ impl Mapper<'_> {
             };
             let bind = match get("bind") {
                 Some(Value::Str(b)) => b,
-                _ => "127.0.0.1".into(),
+                _ => default.into(),
             };
             let what = if backend == "telnet-line" {
                 "the telnet lines".to_string()
@@ -2977,8 +2994,10 @@ impl Mapper<'_> {
         for (bind, port, what) in listeners {
             let clash = seen.iter().find(|(b, p, w)| {
                 *p == port
-                    && (*b == bind || b == "0.0.0.0" || bind == "0.0.0.0")
-                    && !(w == "the telnet lines" && what == "the telnet lines" && *b == bind)
+                    && overlap(b, &bind)
+                    && !(w == "the telnet lines"
+                        && what == "the telnet lines"
+                        && one_group(b, &bind))
             });
             if let Some((_, _, other)) = clash {
                 let text = format!("port {port}: {what} and {other} both listen on it");
@@ -3573,6 +3592,25 @@ mod tests {
         assert!(c.facilities.is_empty());
     }
 
+    /// `localhost` is 127.0.0.1 and ::1, so that a listener on the one is in
+    /// the way of one on the other, but telnet lines on both are one group.
+    #[test]
+    fn listeners_on_one_port() {
+        for (a, b, both, group) in [
+            ("localhost", "LOCALHOST", true, true),
+            ("localhost", "127.0.0.1", true, true),
+            ("localhost", "::1", true, false),
+            ("localhost", "0.0.0.0", true, false),
+            ("localhost", "192.0.2.1", false, false),
+            ("127.0.0.1", "0.0.0.0", true, false),
+            ("127.0.0.1", "::1", false, false),
+            ("192.0.2.1", "192.0.2.1", true, true),
+        ] {
+            assert_eq!((overlap(a, b), overlap(b, a)), (both, both), "{a} {b}");
+            assert_eq!((one_group(a, b), one_group(b, a)), (group, group));
+        }
+    }
+
     #[test]
     fn unit_record() {
         let d = scratch(
@@ -3600,7 +3638,7 @@ mod tests {
         );
         assert_eq!(
             b(0x01A),
-            "backend=Str(\"socket-reader\") port=Int(3506) bind=Str(\"127.0.0.1\") \
+            "backend=Str(\"socket-reader\") port=Int(3506) bind=Str(\"localhost\") \
              format=Str(\"binary\") eof=Bool(false)"
         );
         let dummy = ferrite_se::config::plain(&std::fs::canonicalize(d.join("jcl/dummy")).unwrap());
@@ -4099,6 +4137,7 @@ mod tests {
             cpc.contains("\n[device-server]\nport = 3991\nbind = \"127.0.0.1\"\n"),
             "{cpc}"
         );
+        assert!(cpc.contains("bind = \"localhost\"\n"), "{cpc}");
         assert!(
             cpc.contains("features = [\"two-channel-switch-pair\"]"),
             "{cpc}"

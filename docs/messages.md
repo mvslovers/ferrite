@@ -3,7 +3,7 @@
 Every message of `ferrite` begins with its identifier `FEnnnnS`: `FE`, a
 number of four digits, and the severity, followed by the text:
 
-    FE0201I CPC MVSCE up; TN3270 on 127.0.0.1:3270, devices CONSOLE 400 401
+    FE0201I CPC MVSCE up; TN3270 on 127.0.0.1:3270 and [::1]:3270, devices CONSOLE 400 401
 
 The first two digits of the number give the part of Ferrite the message
 comes from, the last two the message. The severities:
@@ -60,7 +60,7 @@ standard output. The numbers are defined in
 
 | Message | Text |
 |---|---|
-| FE0201I | The CPC is up, with the address its TN3270 server bound (for port 0, the port it was given) and the names of its displays |
+| FE0201I | The CPC is up, with the address its TN3270 server bound (for port 0, the port it was given), both addresses for `localhost`, and the names of its displays |
 | FE0202I | A card reader takes decks from a socket |
 | FE0203I | The integrated console: lines that begin with `/` go to it |
 | FE0204I | The CPC was reset and not loaded (the reset profile's `load = false`, or `--no-load`): `load [profile]` loads, and with which load profile by default |
@@ -165,7 +165,7 @@ message of a statement names its file and line and shows the statement.
 | FE0606W | A value mapped otherwise than the configuration has it: more storage or CPUs than Ferrite has, another control unit (a 3390 on a 3990), a print file for a socket, a volume larger than Ferrite's model of it |
 | FE0607W | A port Ferrite listens on that another device of the import takes as well, or that is not free on this host (`--port-offset <n>` or `--free-ports` moves the ports; FE0838W then tells of the moved ones) |
 | FE0608W | A file the configuration names that is not there, or not of the device's type, an image larger than every model of its type, or a missing directory of a volume's shadow files: the device without it (the directory: attached, the first write needs it) |
-| FE0609I | A choice of the import that the configuration does not settle: the displays' model 4 and the client it needs, the 3274 D units and how to set a B unit, the facilities of Hercules' S/370, the four of ECPS:VM for `ECPSVM YES` (`cp-assist` and `expanded-vm-assist` are VM/370's; a CP of the VM/SP line takes `cp-assist-vmsp` in their place), `SHRDPORT`'s device server and its channel-switch features, a drive of another CPC's device server and the order of power-on, the binding to 127.0.0.1, the 2703's features, no IPL device, an IPL device without a load at power-on, the scripts of DIAGNOSE X'008', no integrated console, the empty card reader for a configuration without a card reader or a tape; a volume's shadow files (`sf=`): which are read and where the writes go; a volume `ro` without `sf=`, read-only, and for a 3370 that Hercules refuses `ro` there; the CPU version code 00 for `CPUVERID FD` or none, with both values; the 1403's UCS feature; the storage control of a 3350 or a 3390 without `cu=`, where Hercules' default would be a 3830 or a 2107 |
+| FE0609I | A choice of the import that the configuration does not settle: the displays' model 4 and the client it needs, the 3274 D units and how to set a B unit, the facilities of Hercules' S/370, the four of ECPS:VM for `ECPSVM YES` (`cp-assist` and `expanded-vm-assist` are VM/370's; a CP of the VM/SP line takes `cp-assist-vmsp` in their place), `SHRDPORT`'s device server and its channel-switch features, a drive of another CPC's device server and the order of power-on, the binding to `localhost`, the 2703's features, no IPL device, an IPL device without a load at power-on, the scripts of DIAGNOSE X'008', no integrated console, the empty card reader for a configuration without a card reader or a tape; a volume's shadow files (`sf=`): which are read and where the writes go; a volume `ro` without `sf=`, read-only, and for a 3370 that Hercules refuses `ro` there; the CPU version code 00 for `CPUVERID FD` or none, with both values; the 1403's UCS feature; the storage control of a 3350 or a 3390 without `cu=`, where Hercules' default would be a 3830 or a 2107 |
 
 ## 07: the control connection
 
@@ -258,3 +258,4 @@ job's. 0811 is `ferrite run --api`'s.
 | FE0844I | The SE starts, but is not recorded as running: the CPC directory's file system has no locks, `run/se.lock` cannot be made or is not the user's alone, the `run/se.address` that an SE killed before left cannot be removed (the SE then runs without the lock), or this one's cannot be written, or the record cannot be written to the user's directory of them ([configuration](reference/configuration.md#where-the-files-are)), which must be the user's alone (0700) and no link, and which a user without a home directory does not have. The message says which and why; a client then does not find the SE by its CPC's name, and needs its address |
 | FE0845I | `ferrite run` and `ferrite se` with a CPC's name in place of a directory: the name as given and the directory of `$FERRITE_HOME/cpcs/` taken for it, after the build's line (FE0004I). Not said where the directory itself was given |
 | FE0846E | A CPC process that the SE took over at its start (FE0804I) did not end at its power-off, for the reasons and after the times of FE0807W; the SE did not start it and cannot kill it. The job of the power-off fails, or that of the power-on reset, which starts no second process beside it; the CPC is `status-check`. Its media stay in use until the process ends: power the CPC off again, or end the process (`ferrite cpc`) by the host's means. The last FE0717I, if any, names the disk images not closed |
+| FE0847W | The TN3270 server, a card reader, 2703 lines or a BSC line with `bind = "localhost"` is not on `::1`, and why: another program has the port there, or the host does not give it. It is on 127.0.0.1 alone, and the CPC runs on. A client that connects to `localhost` may reach the other program: connect to `127.0.0.1`, or choose another port |

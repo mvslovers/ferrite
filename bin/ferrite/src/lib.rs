@@ -45,6 +45,7 @@ use ferrite_devices::tape::Tape;
 use ferrite_host::bsc;
 use ferrite_host::ibm2741;
 use ferrite_host::linecon::{self, LineConsole};
+use ferrite_host::listen::{LOCALHOST, is_localhost};
 use ferrite_host::nat::{self, Nat};
 use ferrite_host::server::{Client, QUERY_TIME, Registry, Reply, Unattributed, Why};
 use ferrite_host::teletype::{self, Station, Terminal};
@@ -687,7 +688,9 @@ pub struct SocketReader {
 }
 
 /// The 2703 lines of one port and address (`telnet-line` in `emio.toml`,
-/// D69): a connection is a call on the first that answers.
+/// D69): a connection is a call on the first that answers. Lines of one
+/// port on `localhost` and on 127.0.0.1 are together, on `localhost`: the
+/// one is part of the other (D257).
 pub struct TelnetLines {
     /// The address to bind to.
     pub bind: String,
@@ -725,12 +728,12 @@ pub struct BscLine {
 }
 
 impl BscLine {
-    /// Serves the line, taking calls on `listener`.
-    pub fn serve(&self, listener: Option<TcpListener>) {
+    /// Serves the line, taking calls on `listeners`.
+    pub fn serve(&self, listeners: Vec<TcpListener>) {
         bsc::serve(
             Arc::clone(&self.line),
             bsc::Endpoints {
-                listen: listener,
+                listen: listeners,
                 connect: self.connect.clone(),
                 dial: self.dial,
             },
@@ -3738,6 +3741,13 @@ fn lines(
         });
     }
     let mut groups: BTreeMap<(String, u16), TelnetLines> = BTreeMap::new();
+    let on_localhost: BTreeSet<u16> = backends
+        .values()
+        .filter_map(|b| match b {
+            Backend::TelnetLine { port, bind, .. } if is_localhost(bind) => Some(*port),
+            _ => None,
+        })
+        .collect();
     for (&n, b) in backends {
         let Backend::TelnetLine {
             port,
@@ -3837,10 +3847,12 @@ fn lines(
                 ));
             }
         };
+        let together = on_localhost.contains(port) && (is_localhost(bind) || bind == "127.0.0.1");
+        let bind = if together { LOCALHOST } else { bind };
         groups
-            .entry((bind.clone(), *port))
+            .entry((bind.to_string(), *port))
             .or_insert_with(|| TelnetLines {
-                bind: bind.clone(),
+                bind: bind.to_string(),
                 port: *port,
                 lines: Vec::new(),
             })

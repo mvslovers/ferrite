@@ -257,7 +257,8 @@ ports, so they cannot run at the same time. Without an option,
 `ferrite cpc new` writes the template's ports and names, in FE0838W, each
 CPC under `$FERRITE_HOME/cpcs/` that has some of them as well (with its
 directory, and each port with its place), and the ports in use on this
-host now, by a bind tried at once; the CPC is written all the same.
+host now, by a bind tried at once (for `localhost` at both its addresses); the
+CPC is written all the same.
 
 - `--port-offset <n>` adds `n` to each of these ports (FE0839I lists
   them, from and to). `[se] listen` keeps its host (`[::1]`, `0.0.0.0`);
@@ -1177,7 +1178,7 @@ not settle are told (FE0609I): the displays' model 2 and where MVS/SP and
 TK5 need 4, the 3274 D or B units, the facilities of Hercules' S/370 and the
 four of ECPS:VM for `ECPSVM YES`, the 2703's 2741 Break and Autocall
 features where it has 2741 or switched BSC lines (Hercules' 2703 takes Break
-and Dial), the binding to 127.0.0.1. The ports Ferrite listens on are tried:
+and Dial), the binding to `localhost`. The ports Ferrite listens on are tried:
 one taken by another device of the import, or not free on this host, is told
 (FE0607W); a port of the configuration is kept, else Ferrite's default. With
 `--port-offset` or `--free-ports` the ports are tried where they are moved
@@ -1185,8 +1186,9 @@ to: FE0839I lists them, from and to, the SE's own too, and FE0838W names
 those that are another CPC's of `$FERRITE_HOME/cpcs/` or not free, and each
 moved `lport` whose partner is elsewhere and is to follow. The messages
 before these name the configuration's ports. A listener binds the address
-the configuration names, else 127.0.0.1 (Hercules listens on all of the
-host's): `[tn3270] bind` in `cpc.toml` and the `bind` of a `socket-reader`,
+the configuration names, else `localhost`, which is 127.0.0.1 and `::1`, or
+127.0.0.1 alone for a `ctce`, `ctct` or `tcpnje` (Hercules listens on all of
+the host's): `[tn3270] bind` in `cpc.toml` and the `bind` of a `socket-reader`,
 `telnet-line`, `bsc-line`, `ctce`, `ctct` or `tcpnje` entry in `emio.toml`
 widen it.
 

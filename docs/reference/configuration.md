@@ -43,7 +43,7 @@ On Windows a host path may use `/` or `\`.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `port` | integer | `3270` | The TCP port of the TN3270 server; `0`: a free port the system chooses |
-| `bind` | string | `127.0.0.1` | The address to bind to. The default is this host only, and IPv4 only: nothing listens on `::1`, so a client that does not connect to `localhost` is given `127.0.0.1` |
+| `bind` | string | `localhost` | The address to bind to. `localhost` is this host only, at 127.0.0.1 and at `::1`, whatever the host's resolver says, so that a client reaches the server by that name whichever of the two it tries. A host without `::1` has 127.0.0.1 alone. A port in use on 127.0.0.1 is an error; one in use on `::1` alone is told (FE0847W), and the server goes on with 127.0.0.1. Another address is taken as it is: `127.0.0.1` is that address only, and a client that tries `::1` does not reach it |
 | `connect_screen` | string | `connect-screen.txt` if the directory has one, else Ferrite's own | The connect screen file, or `none` for no screen (the format is below) |
 | `menu` | string | `MENU` | The LU name of the session menu, or `none` for no menu |
 
@@ -476,7 +476,7 @@ The keys of the backends:
 | `format` | `card-reader`, `socket-reader`, `punch-file` | string | `text` | `text`: ASCII, one card a line, translated to and from EBCDIC (a punched card's trailing blanks removed); `binary`: 80 bytes of EBCDIC a card |
 | `eof` | `card-reader`, `socket-reader` | boolean | `true` | `card-reader`: End of File is pressed after the deck; `false` leaves the reader not ready after the last card, for more decks. `socket-reader`: End of File is pressed at the power-on reset with the hopper empty, so that a read gets unit exception as after a deck; `false` leaves the reader not ready until its first deck |
 | `port` | `socket-reader`, `telnet-line`, `bsc-line` | integer | required (`bsc-line`: none) | The TCP port |
-| `bind` | `socket-reader`, `ctca`, `ctct`, `ctce`, `telnet-line`, `bsc-line`, `tcpnje` | string | `127.0.0.1` | The address to bind to; for `ctct`, `ctce` and `tcpnje` the address `lport` is bound on (a partner on another host needs an address of this host that reaches it) |
+| `bind` | `socket-reader`, `ctca`, `ctct`, `ctce`, `telnet-line`, `bsc-line`, `tcpnje` | string | `localhost` for `socket-reader`, `telnet-line` and `bsc-line`, `127.0.0.1` for the others | The address to bind to. For the first three `localhost` is 127.0.0.1 and `::1`, as for `[tn3270]`, and telnet lines of one port on `localhost` and on `127.0.0.1` are one group, on both. The others bind one address; for `ctct`, `ctce` and `tcpnje` it is the address `lport` is bound on (a partner on another host needs an address of this host that reaches it) |
 | `peer` | `ctca` | string | none | The device number (hexadecimal) of the other side in this CPC, whose own `peer` names this device |
 | `listen` | `ctca` | integer | none | The TCP port another Ferrite's side connects to |
 | `network` | `ctci` | string | required | The network of `[network.NAME]` the device's interface uses |

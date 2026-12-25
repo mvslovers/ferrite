@@ -32,8 +32,11 @@ use socket2::{Domain, Socket, Type};
 use crate::compose::toml_inside;
 
 /// The address a listener of `emio.toml` binds where its entry names
-/// none.
+/// none, but for the `port` of a socket-reader, telnet-line or bsc-line.
 const LOOPBACK: &str = "127.0.0.1";
+
+/// What those bind then, and the TN3270 server: 127.0.0.1 and ::1 (D257).
+const LOCALHOST: &str = "localhost";
 
 /// The keys of an entry of `emio.toml` that name a port it listens on.
 const LISTENING: [&str; 3] = ["port", "lport", "listen"];
@@ -132,11 +135,12 @@ pub fn of_texts(cpc: &str, emio: Option<&str>) -> Result<Vec<Port>, String> {
     if let Some(emio) = emio {
         let t: toml::Table = emio.parse().map_err(|e| format!("emio.toml: {e}"))?;
         for (number, entry) in tables(&t, "device") {
-            let bind = entry
-                .get("bind")
-                .and_then(|v| v.as_str())
-                .unwrap_or(LOOPBACK);
             for key in LISTENING {
+                let default = if key == "port" { LOCALHOST } else { LOOPBACK };
+                let bind = entry
+                    .get("bind")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(default);
                 let Some(port) = int(entry, key) else {
                     continue;
                 };
@@ -238,16 +242,23 @@ pub fn in_use(bind: &str, port: u16, udp: bool) -> bool {
 
 /// Why this host would not give the port `port` on `bind`, TCP or UDP as
 /// `udp`, to a listener of its own, by a bind tried now: `None` where it
-/// is free. Not on Linux another address is tried too (`beside`).
+/// is free. For `localhost` both its addresses are tried, but a host
+/// without ::1 is not in the way. Not on Linux another address is tried too
+/// (`beside`).
 pub fn refused(bind: &str, port: u16, udp: bool) -> Option<Error> {
     let host = if bind.is_empty() { LOOPBACK } else { bind };
     let bound = |host: &str| bind_alone(host, port, udp);
+    let (host, six): (_, &[&str]) = if host.eq_ignore_ascii_case(LOCALHOST) {
+        (LOOPBACK, &["::1"])
+    } else {
+        (host, &[])
+    };
     if let Err(e) = bound(host) {
         return Some(e);
     }
     // A host without IPv6 refuses its addresses for another reason.
-    beside(host, cfg!(target_os = "linux"))
-        .iter()
+    six.iter()
+        .chain(beside(host, cfg!(target_os = "linux")))
         .filter_map(|other| bound(other).err())
         .find(means_in_use)
 }
@@ -1221,6 +1232,29 @@ forward = [
             let busy = |p: &Port, q: u16| in_use(&p.bind, q, p.udp);
             assert_ne!(free_offset(&[ours], &[], &busy), Ok(0));
         }
+    }
+
+    /// `localhost` is in use if one of its two addresses is.
+    #[test]
+    fn a_port_in_use_on_localhost() {
+        let l = TcpListener::bind((LOOPBACK, 0)).unwrap();
+        let port = l.local_addr().unwrap().port();
+        assert!(in_use("LocalHost", port, false));
+        drop(l);
+        assert!(!in_use(LOCALHOST, port, false));
+        let Ok(l) = TcpListener::bind(("::1", 0)) else {
+            assert!(
+                std::env::var_os("FERRITE_TEST_IPV6").is_none(),
+                "FERRITE_TEST_IPV6 is set, and this host does not have ::1"
+            );
+            let _ = std::io::Write::write_all(
+                &mut std::io::stderr(),
+                b"SKIPPED in a_port_in_use_on_localhost: this host does not have ::1\n",
+            );
+            return;
+        };
+        let port = l.local_addr().unwrap().port();
+        assert!(in_use(LOCALHOST, port, false));
     }
 
     /// The addresses tried beside the listener's own.

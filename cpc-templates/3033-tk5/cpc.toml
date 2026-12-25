@@ -20,7 +20,7 @@ facilities = ["tcpip", "diag8", "hercules-370-extension", "hercules-ipm-dxr"]
 
 [tn3270]
 port = 3270
-bind = "127.0.0.1"
+bind = "localhost"
 
 [tcpip]
 bind = "127.0.0.1"

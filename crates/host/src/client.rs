@@ -3,7 +3,7 @@
 //! records.
 
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::{Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::time::Duration;
 
 use crate::telnet::{self, DO, Event, IAC, Parser, WILL, option, sub};
@@ -17,6 +17,25 @@ pub struct Client {
     record: Vec<u8>,
     /// An outbound record read already.
     ahead: Option<Vec<u8>>,
+}
+
+/// Whether this host has ::1, for the test `test`, which without it leaves
+/// out what it cannot try, and says so also where the output of a test that
+/// passes is not shown. With `FERRITE_TEST_IPV6` set, as on a host that is
+/// known to have ::1, that is a failure.
+pub fn ipv6_loopback(test: &str) -> bool {
+    let has = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).is_ok();
+    if !has {
+        assert!(
+            std::env::var_os("FERRITE_TEST_IPV6").is_none(),
+            "{test}: FERRITE_TEST_IPV6 is set, and this host does not have ::1"
+        );
+        let _ = writeln!(
+            std::io::stderr(),
+            "SKIPPED in {test}: this host does not have ::1"
+        );
+    }
+    has
 }
 
 /// The server's first record for a client it asks: an Erase/Write without

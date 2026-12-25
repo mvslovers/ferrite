@@ -180,7 +180,7 @@ pub fn files(
     let _ = writeln!(
         c,
         "bind = {}",
-        quoted(cpc.tn3270.1.as_deref().unwrap_or("127.0.0.1"))
+        quoted(cpc.tn3270.1.as_deref().unwrap_or("localhost"))
     );
     if cpc.shell {
         let _ = writeln!(c, "\n[diag8]\nshell = true");

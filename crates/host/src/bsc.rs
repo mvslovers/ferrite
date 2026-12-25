@@ -38,7 +38,7 @@ pub const DIALING: Duration = Duration::from_secs(30);
 #[derive(Debug, Default)]
 pub struct Endpoints {
     /// The connections that come here are calls.
-    pub listen: Option<TcpListener>,
+    pub listen: Vec<TcpListener>,
     /// A leased line's other end, at `host:port`, called while there is
     /// no call.
     pub connect: Option<String>,
@@ -48,7 +48,7 @@ pub struct Endpoints {
 
 /// Serves `line` through `endpoints`, on threads of their own.
 pub fn serve(line: Arc<Line>, endpoints: Endpoints) {
-    if let Some(listener) = endpoints.listen {
+    for listener in endpoints.listen {
         let line = Arc::clone(&line);
         thread::spawn(move || {
             for stream in listener.incoming() {
@@ -264,7 +264,7 @@ mod tests {
         serve(
             Arc::clone(&l),
             Endpoints {
-                listen: Some(listen),
+                listen: vec![listen],
                 ..Endpoints::default()
             },
         );
@@ -341,7 +341,7 @@ mod tests {
         serve(
             Arc::clone(&l),
             Endpoints {
-                listen: Some(listen),
+                listen: vec![listen],
                 ..Endpoints::default()
             },
         );

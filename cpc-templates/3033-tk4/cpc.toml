@@ -15,7 +15,7 @@ facilities = ["mvs-assists", "mvs-assists-3033x", "hercules-ipm-dxr", "diag8"]
 
 [tn3270]
 port = 3270
-bind = "127.0.0.1"
+bind = "localhost"
 
 # The 3274s of VTAM's local 3270s (0C0-0C7) and TCAM's (3C0-3C7) are D
 # units, which take Write Structured Field as Hercules' 3270s do.

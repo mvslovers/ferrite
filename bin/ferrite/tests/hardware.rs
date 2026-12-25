@@ -1920,7 +1920,8 @@ fn telnet_line_backends() {
             )
             + &telnet("084", 4001, "parity = \"odd\"\neol = \"cr-xoff\"\n")
             + &telnet("085", 4001, "parity = \"space\"\n")
-            + &telnet("086", 4001, "")
+            // With the lines of the default, which is localhost.
+            + &telnet("086", 4001, "bind = \"127.0.0.1\"\n")
             + &telnet(
                 "088",
                 4003,
@@ -1942,32 +1943,32 @@ fn telnet_line_backends() {
     assert_eq!(
         groups,
         [
+            ("127.0.0.2".to_string(), 4002, vec![0x081]),
             (
-                "127.0.0.1".to_string(),
+                "localhost".to_string(),
                 4001,
                 vec![0x080, 0x082, 0x084, 0x085, 0x086]
             ),
-            ("127.0.0.1".to_string(), 4003, vec![0x088]),
-            ("127.0.0.2".to_string(), 4002, vec![0x081]),
+            ("localhost".to_string(), 4003, vec![0x088]),
         ]
     );
     let teletype = |s: &Station| match s {
         Station::Teletype(t) => t.clone(),
         other => panic!("{other:?}"),
     };
-    let t = &teletype(&on.telnet_lines[0].lines[1].2);
+    let t = &teletype(&on.telnet_lines[1].lines[1].2);
     assert_eq!(
         (t.parity, t.break_key, t.answerback.as_deref()),
         (ferrite_host::teletype::Parity::Even, Some(2), Some("FE"))
     );
     assert_eq!(t.skip, [0xDF, 0x88]);
-    assert!(teletype(&on.telnet_lines[0].lines[0].2).skip.is_empty());
+    assert!(teletype(&on.telnet_lines[1].lines[0].2).skip.is_empty());
     assert_eq!(
-        teletype(&on.telnet_lines[2].lines[0].2).eol,
+        teletype(&on.telnet_lines[0].lines[0].2).eol,
         ferrite_host::teletype::Eol::Cr
     );
     use ferrite_host::teletype::{Eol, Parity};
-    let group = &on.telnet_lines[0].lines;
+    let group = &on.telnet_lines[1].lines;
     let terminals: Vec<(Eol, Parity)> = group
         .iter()
         .map(|(_, _, t)| (teletype(t).eol, teletype(t).parity))
@@ -1995,7 +1996,7 @@ fn telnet_line_backends() {
         "{notes:?}"
     );
     // 088 is a 2741 of EBCD code without Print Inhibit.
-    match &on.telnet_lines[1].lines[0].2 {
+    match &on.telnet_lines[2].lines[0].2 {
         Station::Ibm2741(t) => {
             assert_eq!(t.code, ferrite_host::ibm2741::Code::Ebcd);
             assert!(!t.print_inhibit && t.receive_interrupt && t.transmit_interrupt);
@@ -2035,7 +2036,7 @@ fn telnet_line_backends() {
         (
             all_bsc.clone(),
             bsc("port = 3780\n"),
-            Some(("127.0.0.1", 3780)),
+            Some(("localhost", 3780)),
             None,
             false,
         ),
@@ -2058,7 +2059,7 @@ fn telnet_line_backends() {
         (
             leased.clone() + autocall,
             bsc("port = 3780\nconnect = \"host:3780\"\n"),
-            Some(("127.0.0.1", 3780)),
+            Some(("localhost", 3780)),
             Some("host:3780"),
             false,
         ),

@@ -108,8 +108,7 @@ TSO is the part of MVS that a user works with at a display. Leave
   between them, asks for a certain display. @ug-connect-tn3270 tells which
   names there are.) MVS has written nothing to this display yet.
 
-  If the client does not connect to #cmd("localhost"), give it
-  #cmd("127.0.0.1") instead (@ug-trouble-connect).
+  If the client does not connect, @ug-trouble-connect helps.
 
 + Press Enter, and type nothing before it. MVS now knows that somebody is
   there, and shows its own screen.

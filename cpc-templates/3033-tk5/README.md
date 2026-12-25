@@ -20,7 +20,7 @@ it.
   and 688-68F (2741, Break), the 3390s 190-192, 290-293, 298, 299 and
   390-392, the 3380 380 and the 3350s 248 and 249.
 - `emio.toml` gives the devices without a medium their host side: the
-  console and displays on the TN3270 server (127.0.0.1:3270, LU
+  console and displays on the TN3270 server (localhost:3270, LU
   `CONSOLE`, groups `VTAM` and `TCAM`), the readers on ports 3505 and
   3506, the print and punch files in `printers/` and `punchcards/`, the
   CTCs and the 2703's lines at the release's ports. The DASD devices are

@@ -19,7 +19,7 @@ cpc new <name> --from mvsce <directory>` puts MVS/CE's volumes on it.
   150-153 and 250-253, the 3380 180 on a 3880, the 3390 190 on a 3990,
   the 2314s 220-225, and the 2703 line 602.
 - `emio.toml` gives the devices without a medium their host side: the
-  consoles and displays on the TN3270 server (127.0.0.1:3270), the
+  consoles and displays on the TN3270 server (localhost:3270), the
   readers on ports 3505 and 3506, the print and punch files in
   `printers/` and `punchcards/`, NJE38's line on port 1175. The DASD
   devices are not attached until a system puts its volumes on them; the

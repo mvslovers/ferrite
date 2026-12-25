@@ -18,7 +18,7 @@ VM/370 CE's packs on it.
   tapes 480, 481, 580 and 581, the 3350s 6A0-6A8, 6AC, 6AD, 6B0 and 6B1
   and the 2314s 6D0-6D3.
 - `emio.toml` gives the devices without a medium their host side: the
-  displays on the TN3270 server (127.0.0.1:3270, group `VM`), the 1052
+  displays on the TN3270 server (localhost:3270, group `VM`), the 1052
   to a telnet client in line mode on that port, the reader on port
   3505, the print and punch files in `printers/` and `punchcards/`. The
   DASD devices are not attached until a system puts its packs on them;

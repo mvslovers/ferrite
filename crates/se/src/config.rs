@@ -353,8 +353,9 @@ pub struct Tn3270 {
     /// The port.
     #[serde(default = "default_port")]
     pub port: u16,
-    /// The address to bind to.
-    #[serde(default = "default_bind")]
+    /// The address to bind to; `localhost`, the default, is 127.0.0.1 and
+    /// ::1.
+    #[serde(default = "localhost")]
     pub bind: String,
     /// The connect screen: a file of the CPC directory, or `none`; by
     /// default `connect-screen.txt` if the directory has one, otherwise
@@ -375,6 +376,13 @@ fn end_of_file() -> bool {
     true
 }
 
+/// The default address of the listeners whose clients are not Ferrite's or
+/// Hercules' own: both loopback addresses (D257).
+fn localhost() -> String {
+    "localhost".into()
+}
+
+/// The default address of the others.
 fn default_bind() -> String {
     "127.0.0.1".into()
 }
@@ -383,7 +391,7 @@ impl Default for Tn3270 {
     fn default() -> Self {
         Self {
             port: default_port(),
-            bind: default_bind(),
+            bind: localhost(),
             connect_screen: None,
             menu: None,
         }
@@ -728,8 +736,8 @@ pub enum Backend {
     SocketReader {
         /// The port.
         port: u16,
-        /// The address to bind to (default 127.0.0.1).
-        #[serde(default = "default_bind")]
+        /// The address to bind to (default `localhost`: 127.0.0.1 and ::1).
+        #[serde(default = "localhost")]
         bind: String,
         /// Text or binary.
         #[serde(default)]
@@ -770,8 +778,8 @@ pub enum Backend {
     TelnetLine {
         /// The port.
         port: u16,
-        /// The address to bind to (default 127.0.0.1).
-        #[serde(default = "default_bind")]
+        /// The address to bind to (default `localhost`: 127.0.0.1 and ::1).
+        #[serde(default = "localhost")]
         bind: String,
         /// A TWX line: what the client's Enter sends, `xoff` (default),
         /// `cr`, `cr-xoff`.
@@ -825,8 +833,8 @@ pub enum Backend {
         /// The port the line takes calls on.
         #[serde(default)]
         port: Option<u16>,
-        /// The address to bind to (default 127.0.0.1).
-        #[serde(default = "default_bind")]
+        /// The address to bind to (default `localhost`: 127.0.0.1 and ::1).
+        #[serde(default = "localhost")]
         bind: String,
         /// A leased line: the other end it calls.
         #[serde(default)]
@@ -1505,7 +1513,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             (cpc.storage, cpc.tn3270.port, cpc.tn3270.bind.as_str()),
-            (16, 3271, "127.0.0.1")
+            (16, 3271, "localhost")
         );
         let emio: Emio = toml::from_str(
             r#"
@@ -1599,7 +1607,7 @@ port = 3505
             d[&0x01A],
             Backend::SocketReader {
                 port: 3505,
-                bind: "127.0.0.1".into(),
+                bind: "localhost".into(),
                 format: DeckFormat::Text,
                 eof: true
             }

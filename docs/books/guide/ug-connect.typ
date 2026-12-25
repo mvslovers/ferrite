@@ -321,7 +321,7 @@ begins to wait, and when the partner is there.
 
 #idx("security")
 #idx("bind")
-What Ferrite offers is open on your own host only, at the address 127.0.0.1, unless you change
+What Ferrite offers is open on your own host only, at #cmd("localhost"), unless you change
 it. That means every user of this host: if others work on it, they reach the displays, the card
 readers and the device server as you do. Only the Support Element asks for a token. And there is
 one exception.

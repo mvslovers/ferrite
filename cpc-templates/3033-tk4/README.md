@@ -20,7 +20,7 @@ it.
   688-68F (2741, Break), and the DASD of every type TK4- uses: 2314,
   3330, 3340, 3350, 3375, 3380 and 3390.
 - `emio.toml` gives the devices without a medium their host side: the
-  displays on the TN3270 server (127.0.0.1:3270, group `TCAM` for
+  displays on the TN3270 server (localhost:3270, group `TCAM` for
   3C0-3C7), the reader 00C on port 3505 and 10C on the empty deck
   `jcl/dummy`, the print and punch files in `printers/` and
   `punchcards/`, the CTCs and the 2703's lines at the release's ports.

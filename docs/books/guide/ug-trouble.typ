@@ -147,14 +147,16 @@ copy of the CPC directory helps to find it: start the old one and see (@ug-media
 
 #idx("display", "does not connect")
 #idx("localhost")
-*The client gets no connection.* #cmd("FE0201I") names the address and the port of the displays. Unless
-#cmd("bind") in the section #cmd("[tn3270]") of #cmd("cpc.toml") says otherwise, Ferrite listens at
-127.0.0.1 only, and not at the IPv6 address #cmd("::1"). If your client does not connect to
-#cmd("localhost"), give it this address:
+*The client gets no connection.* #cmd("FE0201I") names the addresses and the port of the displays. If it
+names 127.0.0.1 only, and not #cmd("::1") too, some clients do not find #cmd("localhost"). A CPC made
+with Ferrite 1.0.0 has #cmd("bind = \"127.0.0.1\"") in the section #cmd("[tn3270]") of #cmd("cpc.toml").
+Change it to this, and start the CPC again:
 
-#screen("127.0.0.1:3270")
+#screen("bind = \"localhost\"")
 
-A client on another host does not reach this address at all. @ug-connect-security shows what to do.
+Or give the client the address #cmd("127.0.0.1:3270").
+
+A client on another host reaches neither address. @ug-connect-security shows what to do.
 
 *The client connects and is sent away:*
 

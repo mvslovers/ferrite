@@ -28,7 +28,6 @@
 //! position (Q6); the dump at a disabled wait (D63).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
@@ -45,6 +44,7 @@ use ferrite_control::{
 };
 use ferrite_cpc::{Hold, Input, Request};
 use ferrite_devices::dasd::faults as medium_faults;
+use ferrite_host::listen::{self, Listeners};
 use ferrite_host::server::serve;
 use ferrite_se::config::{Backend, CpcDirectory, LoadProfile};
 use ferrite_system::stamp;
@@ -275,12 +275,29 @@ fn listen(
     say: &dyn Fn(Message),
 ) -> Result<String, String> {
     let t = &dir.cpc.tn3270;
-    let listener = TcpListener::bind((t.bind.as_str(), t.port))
-        .map_err(|e| format!("TN3270 port {}:{}: {e}", t.bind, t.port))?;
-    // The port the system chose for port 0.
-    let tn3270 = listener
+    let beside = |what: &str, l: &Listeners| {
+        if let Some(why) = &l.refused {
+            say(Message::warning(
+                number::NOT_ON_IPV6,
+                format!(
+                    "{what}: not on {why}; it is on {} alone, and a client that connects to \
+                     localhost may reach another program",
+                    l.at
+                ),
+            ));
+        }
+    };
+    let listeners = listen::listen(&t.bind, t.port).map_err(|e| format!("TN3270 port {e}"))?;
+    // The port the system chose for port 0; for `localhost` 127.0.0.1's
+    // address is the one told to the SE.
+    let tn3270 = listeners.all[0]
         .local_addr()
-        .map_or_else(|_| format!("{}:{}", t.bind, t.port), |a| a.to_string());
+        .map_or_else(|_| listeners.at.clone(), |a| a.to_string());
+    let at = if listeners.all.len() > 1 {
+        &listeners.at
+    } else {
+        &tn3270
+    };
     let displays: Vec<String> = on
         .registry
         .entries()
@@ -307,7 +324,7 @@ fn listen(
     say(Message::info(
         number::UP,
         format!(
-            "CPC {} up; TN3270 on {tn3270}{menu}, devices {}",
+            "CPC {} up; TN3270 on {at}{menu}, devices {}",
             dir.cpc.name,
             if displays.is_empty() {
                 "none".into()
@@ -316,6 +333,7 @@ fn listen(
             }
         ) + &consoles,
     ));
+    beside("the TN3270 server", &listeners);
     if let Some(c) = &on.console {
         say(Message::info(
             number::INTEGRATED,
@@ -325,22 +343,23 @@ fn listen(
             ),
         ));
     }
-    serve(listener, Arc::clone(&on.sessions), reports.clone());
+    for listener in listeners.all {
+        serve(listener, Arc::clone(&on.sessions), reports.clone());
+    }
     for r in &on.socket_readers {
-        let listener = TcpListener::bind((r.bind.as_str(), r.port)).map_err(|e| {
-            format!(
-                "device {:03X}: socket reader port {}:{}: {e}",
-                r.device, r.bind, r.port
-            )
-        })?;
+        let listeners = listen::listen(&r.bind, r.port)
+            .map_err(|e| format!("device {:03X}: socket reader port {e}", r.device))?;
         say(Message::info(
             number::SOCKET_READER,
             format!(
-                "card reader {:03X} takes decks on {}:{}",
-                r.device, r.bind, r.port
+                "card reader {:03X} takes decks on {}",
+                r.device, listeners.at
             ),
         ));
-        serve_reader(listener, r, reports.clone());
+        beside(&format!("card reader {:03X}", r.device), &listeners);
+        for listener in listeners.all {
+            serve_reader(listener, r, reports.clone());
+        }
     }
     for group in &on.telnet_lines {
         let devices: Vec<String> = group
@@ -348,36 +367,37 @@ fn listen(
             .iter()
             .map(|(n, _, _)| format!("{n:03X}"))
             .collect();
-        let listener = TcpListener::bind((group.bind.as_str(), group.port)).map_err(|e| {
+        let listeners = listen::listen(&group.bind, group.port).map_err(|e| {
             format!(
-                "device{} {}: telnet-line port {}:{}: {e}",
+                "device{} {}: telnet-line port {e}",
                 if devices.len() == 1 { "" } else { "s" },
-                devices.join(", "),
-                group.bind,
-                group.port
+                devices.join(", ")
             )
         })?;
         say(Message::info(
             number::LINES,
             format!(
-                "2703 lines {} take calls by telnet on {}:{}",
+                "2703 lines {} take calls by telnet on {}",
                 devices.join(", "),
-                group.bind,
-                group.port
+                listeners.at
             ),
         ));
-        group.serve(listener);
+        beside(&format!("2703 lines {}", devices.join(", ")), &listeners);
+        for listener in listeners.all {
+            group.serve(listener);
+        }
     }
     for b in &on.bsc_lines {
-        let listener = match &b.listen {
-            Some((bind, port)) => Some(TcpListener::bind((bind.as_str(), *port)).map_err(|e| {
-                format!("device {:03X}: bsc-line port {bind}:{port}: {e}", b.device)
-            })?),
+        let listeners = match &b.listen {
+            Some((bind, port)) => Some(
+                listen::listen(bind, *port)
+                    .map_err(|e| format!("device {:03X}: bsc-line port {e}", b.device))?,
+            ),
             None => None,
         };
         let mut what = Vec::new();
-        if let Some((bind, port)) = &b.listen {
-            what.push(format!("takes calls on {bind}:{port}"));
+        if let Some(l) = &listeners {
+            what.push(format!("takes calls on {}", l.at));
         }
         if let Some(address) = &b.connect {
             what.push(format!("calls {address} while it has no call"));
@@ -389,7 +409,10 @@ fn listen(
             number::BSC_LINE,
             format!("2703 BSC line {:03X} {}", b.device, what.join(", ")),
         ));
-        b.serve(listener);
+        if let Some(l) = &listeners {
+            beside(&format!("2703 BSC line {:03X}", b.device), l);
+        }
+        b.serve(listeners.map_or_else(Vec::new, |l| l.all));
     }
     for n in &on.networks {
         say(Message::info(number::NETWORK, crate::network(n)));

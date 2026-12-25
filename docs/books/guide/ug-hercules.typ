@@ -40,7 +40,7 @@ What is different:
   semi-graphical panel and no web console.
 - *Scripts in a syntax of its own* (@ug-hercules-hand).
 - *Local ports only.* Where your configuration names no address, Ferrite
-  listens on the host itself, #cmd("127.0.0.1"), and Hercules on all of its
+  listens on the host itself, #cmd("localhost"), and Hercules on all of its
   addresses. @ug-connect-security tells how to open a port, and has the one exception:
   the servers inside the system.
 

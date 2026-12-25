@@ -5,4 +5,4 @@ storage = 1
 
 [tn3270]
 port = 3270
-bind = "127.0.0.1"
+bind = "localhost"
