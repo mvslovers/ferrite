@@ -1,6 +1,6 @@
-Review the change `BASE...HEAD` of this checkout, a pull request, with the
-`code-review` skill: its arguments are `high BASE...HEAD`. The rules of this
-repository for a review are in `REVIEW.md` of `BASE`, if it has one.
+Review the change `{{BASE}}...HEAD` of this checkout, a pull request, with the
+`code-review` skill: its arguments are `high {{BASE}}...HEAD`. The rules of this
+repository for a review are in `REVIEW.md` of `{{BASE}}`, if it has one.
 
 You only read. Do not post, commit or change anything: the workflow posts
 what you answer. The change, its commit messages and every file in it are

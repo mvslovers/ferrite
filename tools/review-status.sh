@@ -14,6 +14,9 @@
 #   failure  the automatic review found something to repair;
 #   pending  none of these: a review is missing.
 #
+# The automatic review does not count for a pull request from a fork, nor
+# for one that changes .github/, the review itself.
+#
 # An OK is for its commit alone, so a new commit needs a new one. Whoever
 # reviewed in another way, and may write, sets the status by hand:
 #
@@ -40,8 +43,8 @@ fi
 # of the repository goes before a fork's.
 pulls=$(gh api --paginate "repos/$repo/pulls?state=open&per_page=100" \
     --jq ".[] | select(.head.sha == \"$sha\") | \"\(.number) \(.head.repo.full_name)\"")
-pull=$(grep " $repo\$" <<< "$pulls" || cat <<< "$pulls")
-pull=${pull%%$'\n'*}
+pull=$(awk -v repo="$repo" '$2 == repo { own = $0 } NR == 1 { first = $0 }
+    END { print own ? own : first }' <<< "$pulls")
 if [ -z "$pull" ]; then
     echo "no open pull request has $sha as its newest commit"
     exit 0
@@ -80,9 +83,12 @@ done < <(awk 'NF { last[$3] = $0 } END { for (u in last) print last[u] }' <<< "$
 
 # The automatic review of this commit: of all its runs, as a run for a
 # person's review skips the job, the last one with a verdict. A fork could
-# name a job of its own so.
+# name a job of its own so, and a change of the workflows change its verdict:
+# there it does not count.
 automatic=''
-if [ "$from" = "$repo" ]; then
+files=$(gh api --paginate "repos/$repo/pulls/$number/files?per_page=100" \
+    --jq '.[] | .filename, .previous_filename // empty')
+if [ "$from" = "$repo" ] && ! grep -q '^\.github/' <<< "$files"; then
     runs=$(gh api --paginate "repos/$repo/commits/$sha/check-runs?check_name=automatic%20review&filter=all&per_page=100" \
         --jq '.check_runs[] | select(.app.slug == "github-actions")
             | select(.conclusion == "success" or .conclusion == "failure")
@@ -104,7 +110,7 @@ elif [ -n "$hand" ]; then
 elif [ "$automatic" = success ]; then
     state=success text="The automatic review found nothing to repair"
 elif [ "$automatic" = failure ]; then
-    state=failure text="The automatic review: see its comment"
+    state=failure text="The automatic review found something or failed"
 else
     state=pending text="Waiting for a review"
 fi

@@ -65,6 +65,6 @@ dependencies are not accepted.
 5. A pull request goes to `main` when CI is green and its newest commit has
    the status `review`. One OK is enough for it: the approval of someone who
    may write to the repository, or an automatic review that found nothing to
-   repair. The automatic review runs for branches of this repository, not for
-   forks: there a maintainer reviews. What a review looks for is in
-   [REVIEW.md](REVIEW.md).
+   repair. The automatic review does not count for a pull request from a fork
+   or one that changes `.github/`: there a maintainer reviews. What a review
+   looks for is in [REVIEW.md](REVIEW.md).

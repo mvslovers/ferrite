@@ -64,7 +64,8 @@ jobs:
           git cat-file -e "$BASE:.github/review-prompt.md" 2> /dev/null || from=HEAD
           {
             echo 'prompt<<END-OF-PROMPT'
-            git show "$from:.github/review-prompt.md" | sed "s|BASE|$BASE|g"
+            git show "$from:.github/review-prompt.md" |
+              jq -Rrs --arg base "$BASE" 'split("{{BASE}}") | join($base)'
             echo 'END-OF-PROMPT'
             echo "schema=$(git show "$from:.github/review-schema.json" | jq -c .)"
           } >> "$GITHUB_OUTPUT"
