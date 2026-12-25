@@ -9,7 +9,8 @@ name: Review
 # person reviews it.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    # `edited` is for a new base: the change is another one then.
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   pull_request_review:
     types: [submitted, dismissed]
 
@@ -17,8 +18,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: review-${{ github.event_name }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A new title or text (`edited` without a new base) must not end a review
+  # that runs: it is in a group of its own.
+  group: >-
+    review-${{ github.event.pull_request.number }}-${{
+    (github.event_name != 'pull_request' ||
+    (github.event.action == 'edited' && !github.event.changes.base))
+    && github.run_id || 'read' }}
+  cancel-in-progress: true
 
 jobs:
   # A run for a person's review does nothing itself: its end starts
@@ -37,6 +44,7 @@ jobs:
     name: read the change
     if: >-
       github.event_name == 'pull_request' &&
+      (github.event.action != 'edited' || github.event.changes.base) &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       !github.event.pull_request.draft
     runs-on: ubuntu-24.04
@@ -115,5 +123,6 @@ jobs:
               (if $may != [] then "", "Worth a look:", "", ($may | list) else empty end)
           ' <<< "$ANSWER" > comment.md
           cat comment.md >> "$GITHUB_STEP_SUMMARY"
-          gh pr comment "$NUMBER" --body-file comment.md
+          gh pr comment "$NUMBER" --body-file comment.md ||
+            echo "::warning::The answer could not be posted: it is in this run's summary."
           [ "$(jq '[.findings[] | select(.blocking)] | length' <<< "$ANSWER")" = 0 ]
