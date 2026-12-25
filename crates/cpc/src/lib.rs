@@ -84,6 +84,13 @@ enum Pause {
 }
 
 impl Pause {
+    /// How long it is, unless a request ends it.
+    fn length(self) -> Duration {
+        match self {
+            Self::Park(d) | Self::Sleep(d) => d,
+        }
+    }
+
     /// Waits as `self` says.
     fn take(self) {
         match self {
@@ -606,6 +613,7 @@ struct Setup {
     executed: Arc<Vec<AtomicU64>>,
     busy: Arc<Vec<AtomicU64>>,
     looks: Arc<AtomicU64>,
+    longest: Arc<AtomicU64>,
     consoles: Consoles,
     quit: Arc<AtomicBool>,
 }
@@ -630,6 +638,8 @@ pub struct Machine {
     epoch: Instant,
     /// The looks of the CPUs in the wait state for what they wait for.
     looks: Arc<AtomicU64>,
+    /// The longest sleep one of them chose after a look, in nanoseconds.
+    longest: Arc<AtomicU64>,
     /// The operator's console is open: commands may still come.
     pub console_open: bool,
     /// The connect screen shown to a client until the program writes to
@@ -787,6 +797,7 @@ impl Machine {
         let executed = Arc::new((0..cpus).map(|_| AtomicU64::new(0)).collect::<Vec<_>>());
         let busy = Arc::new((0..cpus).map(|_| AtomicU64::new(0)).collect::<Vec<_>>());
         let looks = Arc::new(AtomicU64::new(0));
+        let longest = Arc::new(AtomicU64::new(0));
         let consoles = Consoles::default();
         let quit = Arc::new(AtomicBool::new(false));
         let epoch = Instant::now();
@@ -806,6 +817,7 @@ impl Machine {
                     executed: Arc::clone(&executed),
                     busy: Arc::clone(&busy),
                     looks: Arc::clone(&looks),
+                    longest: Arc::clone(&longest),
                     consoles: consoles.clone(),
                     quit: Arc::clone(&quit),
                 };
@@ -829,6 +841,7 @@ impl Machine {
             busy,
             epoch,
             looks,
+            longest,
             console_open: true,
             connect_screen: None,
             consoles,
@@ -942,6 +955,13 @@ impl Machine {
     /// the tests of the sleeps count.
     pub fn looks(&self) -> u64 {
         self.looks.load(Ordering::Relaxed)
+    }
+
+    /// The longest sleep a CPU in the wait state chose after a look, of
+    /// all CPUs since the power-on reset: what it chose, not how long the
+    /// host let it sleep. For the tests of the sleeps, too.
+    pub fn longest_sleep(&self) -> Duration {
+        Duration::from_nanos(self.longest.load(Ordering::Relaxed))
     }
 
     /// Has the CPU at `cpu` carry out `f` on its thread, between two
@@ -1522,7 +1542,10 @@ fn run_cpu(s: Setup) {
                 }
                 Step::Wait => {
                     s.looks.fetch_add(1, Ordering::Relaxed);
-                    Some(wait_pause(cpu.next_event(&s.mem)))
+                    let pause = wait_pause(cpu.next_event(&s.mem));
+                    s.longest
+                        .fetch_max(nanos(pause.length()), Ordering::Relaxed);
+                    Some(pause)
                 }
                 Step::Stopped => {
                     report(&mut last, Report::Ended(not_operating(&cpu)));

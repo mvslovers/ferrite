@@ -19,9 +19,11 @@ const MICROSECOND: u64 = 1 << 12;
 const MILLISECOND: u64 = 1000 * MICROSECOND;
 
 /// A CPU that waits for its clock comparator, 160 ms ahead: its thread
-/// looks several times on the way (one sleep of all the time would be one
-/// look), not all the time (a thread that did not sleep would look
-/// thousands of times), and the interruption comes when it is due.
+/// chooses no sleep of more than half the way, sleeps between its looks
+/// (a thread that did not would look thousands of times), and the
+/// interruption comes when it is due. The sleeps are judged as the thread
+/// chose them: a host under load lets them run over, and then there are
+/// fewer of them, and shorter ones, but no longer one.
 #[test]
 fn a_waiting_cpu_goes_to_its_event_in_halves() {
     let mem = MainStorage::new(64 * 1024);
@@ -48,8 +50,10 @@ fn a_waiting_cpu_goes_to_its_event_in_halves() {
     assert_eq!(psw.address, 0x0DAD);
     assert!(took >= Duration::from_millis(160), "after {took:?}");
     let looks = m.looks() - before;
-    eprintln!("{looks} looks in {took:?}");
-    assert!((6..=60).contains(&looks), "{looks} looks");
+    let longest = m.longest_sleep();
+    eprintln!("{looks} looks in {took:?}, the longest sleep {longest:?}");
+    assert!(longest <= Duration::from_millis(80), "{longest:?}");
+    assert!(looks <= 60, "{looks} looks");
     m.stop();
 }
 
