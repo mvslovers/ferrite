@@ -37,6 +37,7 @@ fn connect(client: Client, display: Model) -> Option<Request> {
             name: "010".into(),
             group: None,
             client,
+            attributes: None,
             outbound,
         }))
         .unwrap();

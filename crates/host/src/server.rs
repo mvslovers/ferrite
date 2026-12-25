@@ -4,10 +4,11 @@
 //! notice screen and is disconnected. A client that gives the name of the session menu ([`Registry::menu`])
 //! chooses its display there ([`crate::menu`]), and comes back to it by a Telnet IP. A client whose terminal type
 //! is no 3270's gets a 3215 or a 1052 with the telnet backend ([`crate::linecon`], D163); one that gives no
-//! terminal type is told so and closed. A client whose terminal type is `IBM-DYNAMIC` is asked its size by a Read
-//! Partition Query before it gets a display (D167).
+//! terminal type is told so and closed. A client whose terminal type is `IBM-DYNAMIC` is asked its size, and it
+//! and one whose type ends in `-E` their extended attributes, by a Read Partition Query before it gets a display
+//! (D167, D253).
 
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -15,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use ferrite_devices::ds3270::{aid, reply_size};
+use ferrite_devices::ds3270::{Attributes, aid, reply_attributes, reply_size};
 
 use crate::linecon::{self, LineConsole};
 use crate::menu::{self, Choice};
@@ -39,6 +40,8 @@ pub enum Event {
         group: Option<String>,
         /// The client's screen: its model or its size (D167).
         client: Client,
+        /// The client's extended attributes, if it has any (D253).
+        attributes: Option<Attributes>,
         /// Outbound records (command code and data) for the client.
         outbound: Sender<Vec<u8>>,
     },
@@ -70,28 +73,75 @@ pub enum Client {
 /// The time a dynamic client has for its query reply (D167, N78).
 pub const QUERY_TIME: Duration = Duration::from_secs(5);
 
+/// The time another client with the extended data stream (`-E`) has for
+/// it (D253, N127): its size is known, only its extended attributes are
+/// lost without a reply.
+pub const ATTRIBUTES_TIME: Duration = Duration::from_secs(2);
+
 /// Write Structured Field (the command code of a record) with Read
 /// Partition Query ([CU] p. 1-36).
 const QUERY: [u8; 6] = [0xF3, 0x00, 0x05, 0x01, 0xFF, 0x02];
 
-/// Asks a dynamic client its size: a Read Partition Query, and the size
-/// in its reply, within `time`. Other records before the reply are
-/// dropped; the reply is the server's, no display sees it.
-fn query_size(
-    conn: &mut Connection<TcpStream>,
+/// The time a client has for the whole negotiation.
+const NEGOTIATION_TIME: Duration = Duration::from_secs(30);
+
+/// A session's stream, with the time its reads end by: a limit for each
+/// read alone would let a client that sends a byte now and then go on
+/// without end.
+struct Timed {
+    stream: TcpStream,
+    until: Option<Instant>,
+}
+
+impl Timed {
+    /// Reads end `time` from now, all together.
+    fn limit(&mut self, time: Duration) {
+        self.until = Some(Instant::now() + time);
+    }
+
+    /// Reads wait for the client again.
+    fn unlimited(&mut self) -> io::Result<()> {
+        self.until = None;
+        self.stream.set_read_timeout(None)
+    }
+}
+
+impl Read for Timed {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if let Some(until) = self.until {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            self.stream.set_read_timeout(Some(left))?;
+        }
+        self.stream.read(buf)
+    }
+}
+
+impl Write for Timed {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.stream.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
+    }
+}
+
+/// Asks a client what it is: a Read Partition Query, and its query reply
+/// within `time`. Other records before the reply are dropped; the reply is
+/// the server's, no display sees it.
+fn query(
+    conn: &mut Connection<Timed>,
     extended: bool,
     time: Duration,
-) -> io::Result<Option<(u16, u16)>> {
+) -> io::Result<Option<Vec<u8>>> {
     conn.stream().write_all(&frame(extended, &QUERY))?;
-    let deadline = Instant::now() + time;
-    let size = loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            break None;
-        }
-        conn.stream().set_read_timeout(Some(left))?;
+    conn.stream().limit(time);
+    let reply = loop {
         match conn.read_record() {
-            Ok(Some(r)) if r.first() == Some(&aid::STRUCTURED_FIELD) => break reply_size(&r),
+            Ok(Some(r)) if r.first() == Some(&aid::STRUCTURED_FIELD) => break Some(r),
             Ok(Some(_)) => {}
             Ok(None) => return Err(io::ErrorKind::UnexpectedEof.into()),
             Err(e)
@@ -105,8 +155,20 @@ fn query_size(
             Err(e) => return Err(e),
         }
     };
-    conn.stream().set_read_timeout(None)?;
-    Ok(size)
+    conn.stream().unlimited()?;
+    Ok(reply)
+}
+
+/// The client's next record or interrupt. A query reply is no operator's:
+/// it comes too late for the server's query, and the control unit answers a
+/// program's query itself, so it is dropped (D253).
+fn inbound(conn: &mut Connection<Timed>) -> io::Result<Option<Inbound>> {
+    loop {
+        match conn.read_inbound()? {
+            Some(Inbound::Record(r)) if r.first() == Some(&aid::STRUCTURED_FIELD) => {}
+            other => return Ok(other),
+        }
+    }
 }
 
 /// A device that TN3270 clients may use.
@@ -149,8 +211,8 @@ pub struct Registry {
     pub menu: Option<String>,
     /// The CPC's name, for the menu.
     pub title: String,
-    /// The time a dynamic client has for its query reply; none,
-    /// [`QUERY_TIME`].
+    /// The time a client has for its query reply; none, [`QUERY_TIME`] for
+    /// a dynamic client and [`ATTRIBUTES_TIME`] for another.
     pub query_time: Option<Duration>,
 }
 
@@ -268,12 +330,20 @@ fn session<T: From<Event>>(
 ) -> io::Result<()> {
     // A read's time limit is set on the handle that reads: on Windows a
     // duplicate does not see one set on the other.
-    let mut conn = Connection::new(stream.try_clone()?);
-    conn.stream()
-        .set_read_timeout(Some(Duration::from_secs(30)))?;
+    let mut conn = Connection::new(Timed {
+        stream: stream.try_clone()?,
+        until: None,
+    });
+    conn.stream().limit(NEGOTIATION_TIME);
     let peer = stream.peer_addr().ok().map(|a| a.to_string());
+    let mut seated = None;
     let negotiated = conn.negotiate(|r| {
         let mut registry = registry.lock().unwrap();
+        // A client that asks once more in one negotiation (TN3270E) gives
+        // back what it got.
+        if let Some(device) = seated.take() {
+            registry.release(device);
+        }
         match (&registry.menu, &r.name) {
             (Some(m), Some(n)) if m == n => Some((MENU_DEVICE, m.clone())),
             _ => {
@@ -283,6 +353,7 @@ fn session<T: From<Event>>(
                 let assigned = registry.assign(r.name.as_deref());
                 if let Some((device, _)) = &assigned {
                     registry.seat(*device, peer.clone());
+                    seated = Some(*device);
                 }
                 assigned
             }
@@ -293,6 +364,10 @@ fn session<T: From<Event>>(
         // No terminal type (refused, or none within the time): neither a
         // 3270 nor a line-mode client (D163).
         Err(e) => {
+            // A client may go after it got its display (TN3270E).
+            if let Some(device) = seated {
+                registry.lock().unwrap().release(device);
+            }
             let mut s = stream;
             let _ = s.write_all(
                 b"\r\nFERRITE: no terminal type; a TN3270 client, or a telnet client that \
@@ -302,7 +377,7 @@ fn session<T: From<Event>>(
             return Err(e);
         }
     };
-    conn.stream().set_read_timeout(None)?;
+    conn.stream().unlimited()?;
     if negotiated.line {
         let console = {
             let r = registry.lock().unwrap();
@@ -333,10 +408,16 @@ fn session<T: From<Event>>(
             return s.shutdown(Shutdown::Both);
         }
     };
-    let client = if negotiated.request.dynamic() {
-        let time = registry.lock().unwrap().query_time.unwrap_or(QUERY_TIME);
-        match query_size(&mut conn, extended, time) {
-            Ok(size) => Client::Dynamic(size),
+    let request = &negotiated.request;
+    let reply = if request.extended() {
+        let time = registry.lock().unwrap().query_time;
+        let time = time.unwrap_or(if request.dynamic() {
+            QUERY_TIME
+        } else {
+            ATTRIBUTES_TIME
+        });
+        match query(&mut conn, extended, time) {
+            Ok(reply) => reply,
             Err(e) => {
                 // The device assigned in the negotiation is free again.
                 if let Some((device, _)) = assigned {
@@ -346,8 +427,14 @@ fn session<T: From<Event>>(
             }
         }
     } else {
-        Client::Model(negotiated.request.model())
+        None
     };
+    let client = if request.dynamic() {
+        Client::Dynamic(reply.as_deref().and_then(reply_size))
+    } else {
+        Client::Model(request.model())
+    };
+    let attributes = reply.as_deref().and_then(reply_attributes);
     loop {
         let (device, name) = match assigned.take() {
             Some(d) => d,
@@ -371,13 +458,14 @@ fn session<T: From<Event>>(
                 name,
                 group,
                 client,
+                attributes: attributes.clone(),
                 outbound,
             }
             .into(),
         );
         let mut back = false;
         loop {
-            match conn.read_inbound() {
+            match inbound(&mut conn) {
                 Ok(Some(Inbound::Record(record))) => {
                     if events
                         .send(Event::Inbound { device, record }.into())
@@ -421,7 +509,7 @@ fn session<T: From<Event>>(
 /// The session menu until the client chooses a free display (`Some`),
 /// seated for the client at `peer`, or ends (`None`).
 fn choose(
-    conn: &mut Connection<TcpStream>,
+    conn: &mut Connection<Timed>,
     stream: &TcpStream,
     extended: bool,
     registry: &Mutex<Registry>,
@@ -435,7 +523,7 @@ fn choose(
             menu::screen(&r.title, r.entries(), &message)
         };
         out.write_all(&frame(extended, &screen))?;
-        let record = match conn.read_inbound()? {
+        let record = match inbound(conn)? {
             None => return Ok(None),
             Some(Inbound::Interrupt) => continue,
             Some(Inbound::Record(r)) => r,
@@ -713,6 +801,152 @@ mod tests {
             }
             e => panic!("{e:?}"),
         }
+    }
+
+    /// A client with the extended data stream is asked for its query reply
+    /// too, whose attributes go with Connected, its size by its type
+    /// (D253); without a reply in time it is a client without, and the
+    /// late reply reaches no display. A client without it is not asked.
+    #[test]
+    fn an_extended_client_is_asked_its_attributes() {
+        use crate::client::{Client as Tester, QUERY_REPLY, bytes};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut registry = Registry::default();
+        registry.add(0x240, None, None);
+        registry.query_time = Some(Duration::from_millis(500));
+        let (events, received) = channel();
+        serve(listener, Arc::new(Mutex::new(registry)), events);
+        let wait = Duration::from_secs(10);
+        let connected = || match received.recv_timeout(wait).unwrap() {
+            Event::Connected {
+                client,
+                attributes,
+                outbound,
+                ..
+            } => (client, attributes, outbound),
+            e => panic!("{e:?}"),
+        };
+        let gone = || {
+            assert!(matches!(
+                received.recv_timeout(wait).unwrap(),
+                Event::Disconnected { device: 0x240 }
+            ));
+        };
+        let reply = bytes(QUERY_REPLY);
+        for (answers, late) in [(true, false), (false, true)] {
+            let mut client = Tester::connect_as(addr, "240", "IBM-3278-4-E");
+            assert_eq!(client.record(), QUERY);
+            if answers {
+                client.send(&reply);
+            }
+            let (kind, attributes, outbound) = connected();
+            assert_eq!(kind, Client::Model(4));
+            assert_eq!(attributes.is_some(), answers);
+            if let Some(a) = attributes {
+                assert!(a.color && a.graphic_escape);
+                assert_eq!(a.colors[..3], [0x00, 0xF1, 0xF2]);
+                assert_eq!(a.highlights, [0x00, 0xF1, 0xF2, 0xF4, 0xF8]);
+            }
+            if late {
+                client.send(&reply);
+            }
+            client.send(&[aid::CLEAR]);
+            match received.recv_timeout(wait).unwrap() {
+                Event::Inbound { record, .. } => assert_eq!(record, [aid::CLEAR]),
+                e => panic!("{e:?}"),
+            }
+            drop((client, outbound));
+            gone();
+        }
+        let mut client = Tester::connect_as(addr, "240", "IBM-3278-2");
+        let (_, attributes, outbound) = connected();
+        assert_eq!(attributes, None);
+        outbound.send(vec![0xF5, 0xC3]).unwrap();
+        assert_eq!(client.record(), [0xF5, 0xC3]);
+    }
+
+    /// A client that sends its answer a byte at a time, without end, gets
+    /// its display when the time for the query reply is over.
+    #[test]
+    fn a_dripping_client_gets_its_display_in_time() {
+        use crate::client::Client as Tester;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut registry = Registry::default();
+        registry.add(0x240, None, None);
+        registry.query_time = Some(Duration::from_millis(500));
+        let (events, received) = channel();
+        serve(listener, Arc::new(Mutex::new(registry)), events);
+        for (kind, size) in [
+            ("IBM-3278-4-E", Client::Model(4)),
+            ("IBM-DYNAMIC", Client::Dynamic(None)),
+        ] {
+            let mut client = Tester::connect_as(addr, "240", kind);
+            assert_eq!(client.record(), QUERY);
+            // Bytes at a shorter distance than the time, for longer than
+            // the test waits.
+            let end = Instant::now() + Duration::from_secs(10);
+            let connected = loop {
+                client.send_bytes(&[0x00]).unwrap();
+                match received.recv_timeout(Duration::from_millis(50)) {
+                    Ok(e) => break e,
+                    Err(_) => assert!(Instant::now() < end, "no display for {kind}"),
+                }
+            };
+            assert!(
+                matches!(&connected, Event::Connected { client, attributes: None, .. }
+                    if *client == size),
+                "{connected:?}"
+            );
+            drop((client, connected));
+            assert!(matches!(
+                received.recv_timeout(Duration::from_secs(10)).unwrap(),
+                Event::Disconnected { device: 0x240 }
+            ));
+        }
+    }
+
+    /// The displays a client got in a negotiation that it does not end are
+    /// free again: the one before at its next request, the last when it
+    /// goes.
+    #[test]
+    fn a_broken_negotiation_leaves_no_display_in_use() {
+        use crate::telnet::{IAC, WILL, option, sub};
+        use crate::tn3270::code;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut registry = Registry::default();
+        registry.add(0x240, None, None);
+        registry.add(0x241, None, None);
+        let registry = Arc::new(Mutex::new(registry));
+        let (events, received) = channel::<Event>();
+        serve(listener, Arc::clone(&registry), events);
+        let in_use = || -> Vec<u16> {
+            let r = registry.lock().unwrap();
+            let used = r.entries().iter().filter(|e| e.in_use());
+            used.map(|e| e.device).collect()
+        };
+        let until = |devices: &[u16]| {
+            let end = Instant::now() + Duration::from_secs(10);
+            while in_use() != devices {
+                assert!(Instant::now() < end, "{:X?} in use", in_use());
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let mut client = TcpStream::connect(addr).unwrap();
+        client.write_all(&[IAC, WILL, option::TN3270E]).unwrap();
+        for (name, device) in [("240", 0x240), ("241", 0x241)] {
+            let mut request = vec![code::DEVICE_TYPE, code::REQUEST];
+            request.extend_from_slice(b"IBM-3278-2-E");
+            request.push(code::CONNECT);
+            request.extend_from_slice(name.as_bytes());
+            client.write_all(&sub(option::TN3270E, &request)).unwrap();
+            until(&[device]);
+        }
+        drop(client);
+        until(&[]);
+        assert!(received.try_recv().is_err());
     }
 
     /// A client disconnects and the next gets the same device; the

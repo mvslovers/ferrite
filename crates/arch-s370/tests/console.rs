@@ -107,7 +107,7 @@ fn echo() {
 fn a_display_ready_between_the_unit_check_and_the_sense() {
     let mem = MainStorage::new(1024 * 1024);
     let mut cpu = loaded(&mem);
-    let display = Arc::new(Mutex::new(RemoteState::new(Model::M2)));
+    let display = Arc::new(Mutex::new(RemoteState::new(ControlUnit::B, Model::M2)));
     cpu.io.attach(
         DISPLAY,
         ChannelType::BlockMultiplexer,

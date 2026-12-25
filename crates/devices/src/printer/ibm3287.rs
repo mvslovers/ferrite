@@ -385,6 +385,7 @@ impl Device for Ibm3287 {
                         buffer.erase_all_unprotected();
                         true
                     }
+                    Structured::ReplyMode(..) => true,
                 });
                 match result {
                     Ok(_) => self.after_write(print, stream.len(), data),

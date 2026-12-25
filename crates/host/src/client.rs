@@ -15,6 +15,26 @@ pub struct Client {
     parser: Parser,
     events: Vec<Event>,
     record: Vec<u8>,
+    /// An outbound record read already.
+    ahead: Option<Vec<u8>>,
+}
+
+/// The query reply of s3270 started with `-model 3279-2`: its colours and
+/// highlighting, reply modes, and no loadable character set.
+pub const QUERY_REPLY: &str = "88 000E81808081848586878895A1A6 \
+     0017818101000050001801000A02E50002006F090C0780 0008818400078000 \
+     001B81858200090C000000000700100002B900250100F103C30136 \
+     00268186001000F4F1F1F2F2F3F3F4F4F5F5F6F6F7F7F8F8F9F9FAFAFBFBFCFCFDFDFEFEFFFF \
+     000F81870500F0F1F1F2F2F4F4F8F8 00078188000102 000C81950000400040000101 \
+     001281A1000000000000000006A7F3F2F7F0 001181A600000B01000050001800500018";
+
+/// The bytes of `text` in hexadecimal, its blanks ignored.
+pub fn bytes(text: &str) -> Vec<u8> {
+    let digits: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
+    digits
+        .chunks(2)
+        .map(|d| u8::from_str_radix(&d.iter().collect::<String>(), 16).unwrap())
+        .collect()
 }
 
 impl Client {
@@ -31,13 +51,21 @@ impl Client {
     }
 
     /// Connects to `addr` and negotiates a session with the device or
-    /// group `lu`, as a 3278 model 2. Panics if the negotiation fails.
+    /// group `lu`, as a model 2 that answers the server's query with
+    /// [`QUERY_REPLY`]. Panics if the negotiation fails.
     pub fn connect(addr: SocketAddr, lu: &str) -> Self {
-        Self::connect_as(addr, lu, "IBM-3278-2-E")
+        let mut c = Self::connect_as(addr, lu, "IBM-3278-2-E");
+        let first = c.record();
+        if first == [0xF3, 0x00, 0x05, 0x01, 0xFF, 0x02] {
+            c.send(&bytes(QUERY_REPLY));
+        } else {
+            c.ahead = Some(first);
+        }
+        c
     }
 
-    /// [`Self::connect`] with the device type `device_type`, such as
-    /// `IBM-DYNAMIC`.
+    /// Connects and negotiates with the device type `device_type`, such as
+    /// `IBM-DYNAMIC`, and leaves the server's query to the caller.
     pub fn connect_as(addr: SocketAddr, lu: &str, device_type: &str) -> Self {
         let stream = TcpStream::connect(addr).unwrap();
         stream
@@ -48,6 +76,7 @@ impl Client {
             parser: Parser::default(),
             events: Vec::new(),
             record: Vec::new(),
+            ahead: None,
         };
         assert_eq!(c.next(), Event::Option(DO, option::TN3270E));
         c.stream
@@ -79,6 +108,9 @@ impl Client {
     /// The next outbound 3270 record (command code and data), without its
     /// TN3270E header.
     pub fn record(&mut self) -> Vec<u8> {
+        if let Some(r) = self.ahead.take() {
+            return r;
+        }
         loop {
             match self.next() {
                 Event::Data(d) => self.record.extend(d),
@@ -95,6 +127,11 @@ impl Client {
     /// Sends a Telnet IP (Interrupt Process).
     pub fn interrupt(&mut self) {
         self.stream.write_all(&[IAC, telnet::IP]).unwrap();
+    }
+
+    /// Sends `bytes` as they are: a part of a record, or none.
+    pub fn send_bytes(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.stream.write_all(bytes)
     }
 
     /// Sends an inbound 3270 record (AID, cursor address, data).

@@ -3,6 +3,33 @@
 What is new in each version of Ferrite, the latest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- A 3270 display has the extended attributes of its TN3270 client: a
+  program that asks the display what it can do is told of color,
+  highlighting, the reply modes and the character sets, where it was told
+  of a plain 3278 before. Programs that ask, as IMON/370 on TK5, show
+  their colors. Set Reply Mode takes effect in Read Buffer and Read
+  Modified. ([The display in the
+  reference](docs/reference/devices.md#3278-display-on-a-local-3274-unit3277-3278-3279))
+
+### Changed
+
+- A client with the extended data stream (a terminal type that ends in
+  `-E`) is asked for its query reply when it connects. One that does not
+  answer gets its display after 2 seconds, without extended attributes.
+- On a display with extended attributes, a highlighting, color or character
+  set that is neither the 3274's nor the client's is an operation check.
+
+### Fixed
+
+- A TN3270 client that goes, or stops answering, while its session is
+  negotiated no longer keeps its display in use. The negotiation takes 30
+  seconds at most, and the query for the size of an `IBM-DYNAMIC` client 5,
+  also if the client sends single bytes all the time.
+
 ## [1.0.0] - 2026-12-24
 
 The first release. The [README](README.md) says what Ferrite is and what

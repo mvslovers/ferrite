@@ -40,6 +40,13 @@ impl Request {
         self.terminal_type == "IBM-DYNAMIC"
     }
 
+    /// Whether the client says it has the extended data stream, and is
+    /// asked for its query reply: a terminal type that ends in `-E`, or
+    /// `IBM-DYNAMIC` (RFC 2355; D253).
+    pub fn extended(&self) -> bool {
+        self.dynamic() || self.terminal_type.ends_with("-E")
+    }
+
     /// The 3278 model of the terminal type: 2 to 5; 2 if not known.
     pub fn model(&self) -> u8 {
         let t = self.terminal_type.as_str();

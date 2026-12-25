@@ -143,11 +143,49 @@ stream in `crates/tn3270/src/ds3270.rs`.
   the size for a dynamic client without a usable size, and FE0504W for
   a client with fewer rows or columns than it. Other or no model, model
   2.
-- The D unit's query replies are its own, for a display without an extended
-  attribute buffer, with the display's size: AID X'88', Usable Area (the
-  physical values of GA23-0061-2 p. 1-54 for the models, for another size
-  Ferrite's own) and Implicit Partition. The client's colors and other query
-  replies are not passed on.
+- **Extended attributes.** A client whose terminal type ends in `-E`, or
+  that is `IBM-DYNAMIC`, is asked by the server for its query reply before
+  it gets the display. If the reply names Color or Highlighting, the display
+  has an extended attribute buffer. A client without `-E` is not asked; it
+  and a client whose whole reply is not there within 2 seconds
+  (`IBM-DYNAMIC`: 5 seconds) get a display without one. A reply that comes
+  later is dropped.
+- The D unit answers Read Partition Query itself, with the display's size
+  (GA23-0061-2 pp. 1-49 to 1-58); the client's reply is not passed on.
+  - Without the extended attribute buffer: Usable Area and Implicit
+    Partition.
+  - With it: Color, Highlighting, Usable Area, Reply Modes, Symbol Sets and
+    Implicit Partition; no Summary, which the 3274's list does not have.
+    Color is the 3279's if the client shows colors, else the 3278's.
+    Symbol Sets names the base set, and the APL/Text set if the client
+    takes Graphic Escape; no loadable sets.
+  - The physical values of the Usable Area are those of p. 1-54 for the
+    models of the 3278, and for another size Ferrite's own. A client with
+    colors has the 3279's at every size (a model choice: the page has the
+    models 2 and 3 only).
+- With the extended attribute buffer the display checks the values of
+  highlighting (X'41'), color (X'42') and character set (X'43') in SA, SFE
+  and MF. It takes the default, the 3274's own, and the highlighting and
+  colors that the client's reply names; another is an operation check. The
+  APL/Text set (X'F1') is valid in SA only. Without the buffer every value
+  is taken, and passed on to the client.
+- **Not as the 3274:** background color, transparency, field validation and
+  field outlining (types X'45', X'46', X'C1', X'C2'), which the manual
+  refuses (p. 1-42), are taken and passed on, and never returned inbound.
+- **Set Reply Mode** (p. 1-34) takes effect on a display with the extended
+  attribute buffer, and is passed on to the client. Read Buffer gives SFE
+  orders in extended field mode and in character mode, and in character
+  mode both reads give SA orders for the attribute types asked for. CLEAR,
+  Erase/Reset, and an Erase/Write or Erase/Write Alternate whose WCC has the
+  reset bit (X'40'), set field mode again; so does a system reset (a model
+  choice). An attribute type other than X'41', X'42' and X'43' is an
+  operation check; one named more than once counts once. Without the buffer
+  the order is taken without effect.
+- A character of the APL/Text set comes back with Graphic Escape (X'08') in
+  every reply mode, if the client takes Graphic Escape; else, and on a
+  display without the buffer, X'08' is taken and not returned.
+- The B unit does not take structured fields, so its display is one without
+  the extended attribute buffer to a program.
 - Inbound addresses (the cursor, SBA in Read Buffer and Read Modified) are
   14-bit binary for a buffer of 4096 positions or more in its size in
   effect, else 12-bit coded (GA23-0059-4 p. 4-4; 4096 itself is a model

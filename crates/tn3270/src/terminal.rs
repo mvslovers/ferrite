@@ -450,7 +450,7 @@ impl Terminal {
                     b.extend_from_slice(&QCODES);
                     sf(&b);
                 }
-                0x81 => sf(&crate::ds3270::usable_area(size)[2..]),
+                0x81 => sf(&crate::ds3270::usable_area(size, false)[2..]),
                 // Color: the default green, then the seven colours
                 // ([DS] p. 6-29; [CU] p. 2-10, Note 1).
                 0x86 => sf(&[

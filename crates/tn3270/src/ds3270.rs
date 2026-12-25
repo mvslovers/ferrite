@@ -7,11 +7,14 @@
 //!
 //! Extended attributes (SFE, SA, MF types other than the field
 //! attribute) are checked and accepted; only a display with the
-//! extended layer keeps them ([`Screen::with_extended`]: the HMC's
-//! terminal, D128 step 5), for drawing. The CPC's displays keep none.
-//! Either way the inbound data is in field mode ([DS] p. 3-11): Read
-//! Buffer gives SF orders and Read Modified SBA orders, never SFE, SA or
-//! MF. Partitions, structured fields and printers are not modelled.
+//! extended layer keeps them. The HMC's terminal has it for drawing
+//! ([`Screen::with_extended`], D128 step 5), and its inbound data is in
+//! field mode ([DS] p. 3-11), as that of a CPC's display without it: Read
+//! Buffer gives SF orders and Read Modified SBA orders, never SFE or SA.
+//! A CPC's display whose client has extended attributes
+//! ([`Screen::with_attributes`], D253) checks the values and answers in
+//! the reply mode the program set. Partitions, structured fields and
+//! printers are not modelled.
 
 use ferrite_media::ebcdic;
 
@@ -109,45 +112,147 @@ pub fn usable_size(size: (u16, u16)) -> bool {
 /// and height of its Usable Area (QR X'81'); `None` without either or
 /// for a record that is no query reply (D167 Q2).
 pub fn reply_size(record: &[u8]) -> Option<(u16, u16)> {
-    let mut rest = record.strip_prefix(&[aid::STRUCTURED_FIELD])?;
     let (mut usable, mut implicit) = (None, None);
     let word = |b: &[u8], at: usize| Some(u16::from_be_bytes([*b.get(at)?, *b.get(at + 1)?]));
+    for sf in query_replies(record) {
+        match sf[3] {
+            // Usable Area: flags in bytes 4-5, then width and height.
+            0x81 => usable = word(sf, 6).zip(word(sf, 8)).map(|(w, h)| (h, w)),
+            // Implicit Partition: flags in bytes 4-5, then the
+            // self-defining parameter X'01' (length, X'01', reserved),
+            // the default width and height and the alternate's.
+            0xA6 if sf.get(7) == Some(&0x01) => {
+                implicit = word(sf, 13).zip(word(sf, 15)).map(|(w, h)| (h, w));
+            }
+            _ => {}
+        }
+    }
+    implicit.or(usable)
+}
+
+/// The query replies (X'81') of a client's record with the AID X'88', each
+/// a structured field with its length; none for another record.
+fn query_replies(record: &[u8]) -> Vec<&[u8]> {
+    let mut rest = record.strip_prefix(&[aid::STRUCTURED_FIELD]).unwrap_or(&[]);
+    let mut replies = Vec::new();
     while rest.len() >= 4 {
         let length = usize::from(u16::from_be_bytes([rest[0], rest[1]]));
         if length < 4 || length > rest.len() {
             break;
         }
-        let sf = &rest[..length];
-        match (sf[2], sf[3]) {
-            // Usable Area: flags in bytes 4-5, then width and height.
-            (0x81, 0x81) => usable = word(sf, 6).zip(word(sf, 8)).map(|(w, h)| (h, w)),
-            // Implicit Partition: flags in bytes 4-5, then the
-            // self-defining parameter X'01' (length, X'01', reserved),
-            // the default width and height and the alternate's.
-            (0x81, 0xA6) if sf.get(7) == Some(&0x01) => {
-                implicit = word(sf, 13).zip(word(sf, 15)).map(|(w, h)| (h, w));
+        let (sf, after) = rest.split_at(length);
+        if sf[2] == 0x81 {
+            replies.push(sf);
+        }
+        rest = after;
+    }
+    replies
+}
+
+/// What a client with extended attributes can show, by its query reply
+/// (D253).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Attributes {
+    /// It shows the colours: a 3279; else a 3278, which takes the colours
+    /// and shows none.
+    pub color: bool,
+    /// It takes Graphic Escape: the APL/Text characters.
+    pub graphic_escape: bool,
+    /// The colours (type X'42') its reply names.
+    pub colors: Vec<u8>,
+    /// The highlighting (type X'41') its reply names.
+    pub highlights: Vec<u8>,
+}
+
+/// The extended attributes a client's query reply names ([CU] pp. 1-51 to
+/// 1-56): `None` without a Color (X'86') or Highlighting (X'87') reply,
+/// for a display without an extended attribute buffer.
+pub fn reply_attributes(record: &[u8]) -> Option<Attributes> {
+    let mut found = None;
+    let mut graphic_escape = false;
+    // The pairs of attribute value and action from `at` on, the number
+    // `n` of them given.
+    let pairs = |sf: &[u8], n: Option<&u8>, at: usize| -> Vec<(u8, u8)> {
+        sf.get(at..)
+            .unwrap_or(&[])
+            .chunks_exact(2)
+            .take(n.map_or(0, |&n| usize::from(n)))
+            .map(|p| (p[0], p[1]))
+            .collect()
+    };
+    for sf in query_replies(record) {
+        match sf[3] {
+            0x85 => graphic_escape = sf.get(4).is_some_and(|f| f & 0x80 != 0),
+            0x86 => {
+                let a: &mut Attributes = found.get_or_insert_default();
+                let named = pairs(sf, sf.get(5), 6);
+                a.color = named
+                    .iter()
+                    .any(|&(v, action)| matches!(v, 0xF1..=0xF7) && action != 0);
+                a.colors = named.iter().map(|p| p.0).collect();
+            }
+            0x87 => {
+                let a: &mut Attributes = found.get_or_insert_default();
+                a.highlights = pairs(sf, sf.get(4), 5).iter().map(|p| p.0).collect();
             }
             _ => {}
         }
-        rest = &rest[length..];
     }
-    implicit.or(usable)
+    found.map(|a| Attributes {
+        graphic_escape,
+        ..a
+    })
 }
 
-/// The query reply Usable Area (X'81') of a 3278 whose alternate size is
-/// `size`, rows and columns, without the AID ([CU] pp. 1-49 to 1-58).
+impl Attributes {
+    /// Whether the control unit takes the value of an attribute type from
+    /// the program: of the highlighting and the colours the default, what
+    /// its own query reply names and what the client's named (D253, N127);
+    /// of the character sets the base set, and in SA (`character`) the
+    /// APL/Text set with graphic escape. The types a 3274 does not know
+    /// are taken unchecked.
+    fn takes(&self, kind: u8, value: u8, character: bool) -> bool {
+        match kind {
+            0x00 => value == 0,
+            0x41 => {
+                matches!(value, 0x00 | 0xF0 | 0xF1 | 0xF2 | 0xF4)
+                    || self.highlights.contains(&value)
+            }
+            0x42 => matches!(value, 0x00 | 0xF1..=0xF7) || self.colors.contains(&value),
+            0x43 => value == 0 || (value == APL_TEXT && character && self.graphic_escape),
+            _ => true,
+        }
+    }
+}
+
+/// The set ID of the APL/Text characters ([CU] pp. 1-42, 1-56): the one a
+/// Graphic Escape names.
+const APL_TEXT: u8 = 0xF1;
+
+/// Whether `c` is a character a Graphic Escape can name ([DS] p. 4-9).
+fn graphic(c: u8) -> bool {
+    matches!(c, 0x40..=0xFE)
+}
+
+/// The query reply Usable Area (X'81') of a 3278, with `color` of a 3279,
+/// whose alternate size is `size`, rows and columns, without the AID ([CU]
+/// pp. 1-49 to 1-58).
 /// Xr, Yr, AW and AH are the models' ([CU] p. 1-54); another size takes
 /// them from the models (D167, N78): Xr of model 5 beyond 80 columns, AH
-/// X'10' within 32 rows of 80 columns (models 2, 3). Byte 4 is X'01'
+/// X'10' within 32 rows of 80 columns (models 2, 3). A 3279 of any size
+/// has the values of its models 2 and 3 (N127). Byte 4 is X'01'
 /// (12/14-bit addressing), a model choice where the manual prints no
 /// literal.
-pub fn usable_area((rows, columns): (u16, u16)) -> Vec<u8> {
-    let xr: u32 = if columns > 80 {
+pub fn usable_area((rows, columns): (u16, u16), color: bool) -> Vec<u8> {
+    let xr: u32 = if color {
+        0x000A_02E5
+    } else if columns > 80 {
         0x0001_0071
     } else {
         0x0002_0089
     };
-    let ah: u8 = if rows <= 32 && columns <= 80 {
+    let yr: u32 = if color { 0x0002_006F } else { 0x0002_0085 };
+    let ah: u8 = if rows <= 32 && columns <= 80 && !color {
         0x10
     } else {
         0x0C
@@ -157,7 +262,7 @@ pub fn usable_area((rows, columns): (u16, u16)) -> Vec<u8> {
     r.extend_from_slice(&rows.to_be_bytes());
     r.push(0x00);
     r.extend_from_slice(&xr.to_be_bytes());
-    r.extend_from_slice(&0x0002_0085u32.to_be_bytes());
+    r.extend_from_slice(&yr.to_be_bytes());
     r.extend_from_slice(&[0x09, ah]);
     r.extend_from_slice(&(rows * columns).to_be_bytes());
     r
@@ -171,6 +276,41 @@ pub fn implicit_partition((rows, columns): (u16, u16)) -> Vec<u8> {
     for v in [80u16, 24, columns, rows] {
         r.extend_from_slice(&v.to_be_bytes());
     }
+    r
+}
+
+/// The query replies of a 3274 for a display with an extended attribute
+/// buffer, without the AID ([CU] pp. 1-49 to 1-58): Color, Highlighting,
+/// Usable Area, Reply Modes, Symbol Sets and Implicit Partition; no
+/// Summary, which the 3274 does not have. Color is the 3279's or the
+/// 3278's (p. 1-51), Symbol Sets without loadable sets, the APL/Text set
+/// with graphic escape (D253).
+pub fn attribute_replies(size: (u16, u16), a: &Attributes) -> Vec<u8> {
+    let mut r = Vec::new();
+    let mut sf = |body: &[u8]| {
+        r.extend_from_slice(&(body.len() as u16 + 2).to_be_bytes());
+        r.extend_from_slice(body);
+    };
+    let mut color = vec![0x81, 0x86, 0x00, 0x08, 0x00, 0xF4];
+    for c in 0xF1..=0xF7 {
+        color.extend_from_slice(&[c, if a.color { c } else { 0x00 }]);
+    }
+    sf(&color);
+    sf(&[
+        0x81, 0x87, 0x04, 0x00, 0xF0, 0xF1, 0xF1, 0xF2, 0xF2, 0xF4, 0xF4,
+    ]);
+    sf(&usable_area(size, a.color)[2..]);
+    sf(&[0x81, 0x88, 0x00, 0x01, 0x02]);
+    let escape = if a.graphic_escape { 0x80 } else { 0x00 };
+    let mut sets = vec![
+        0x81, 0x85, escape, 0x00, 0x09, 0x10, 0x00, 0x00, 0x00, 0x00, 0x03,
+    ];
+    sets.extend_from_slice(&[0x00, 0x00, 0x00]);
+    if a.graphic_escape {
+        sets.extend_from_slice(&[0x01, 0x00, APL_TEXT]);
+    }
+    sf(&sets);
+    sf(&implicit_partition(size)[2..]);
     r
 }
 
@@ -323,8 +463,66 @@ impl Extended {
     }
 }
 
-/// The extended layer of a display: what it keeps beyond the CPC's
-/// displays.
+/// The reply mode of a display with an extended attribute buffer: what
+/// its reads give of the attributes ([DS] pp. 3-11 to 3-13, 5-61; [CU] p.
+/// 1-34).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ReplyMode {
+    /// Field mode: SF orders in Read Buffer, no other attribute.
+    #[default]
+    Field,
+    /// Extended field mode: SFE orders in Read Buffer.
+    ExtendedField,
+    /// Character mode: as extended field mode, and SA orders for the
+    /// character attributes of the types given, in both reads.
+    Character(CharacterTypes),
+}
+
+/// The attribute types that a Set Reply Mode of character mode names, each
+/// once however often the program names it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CharacterTypes {
+    /// Highlighting, X'41'.
+    highlight: bool,
+    /// Color, X'42'.
+    foreground: bool,
+    /// The character set, X'43'.
+    charset: bool,
+}
+
+impl CharacterTypes {
+    /// The types in `types`: another than the three is an operation check.
+    fn of(types: &[u8]) -> Result<Self, OperationCheck> {
+        let mut named = Self::default();
+        for t in types {
+            match t {
+                0x41 => named.highlight = true,
+                0x42 => named.foreground = true,
+                0x43 => named.charset = true,
+                _ => return Err(OperationCheck),
+            }
+        }
+        Ok(named)
+    }
+
+    /// Whether the program named the type `kind`.
+    fn contains(self, kind: u8) -> bool {
+        match kind {
+            0x41 => self.highlight,
+            0x42 => self.foreground,
+            0x43 => self.charset,
+            _ => false,
+        }
+    }
+
+    /// The types named, in ascending order.
+    pub fn list(self) -> Vec<u8> {
+        (0x41..=0x43).filter(|&t| self.contains(t)).collect()
+    }
+}
+
+/// The extended layer of a display: what it keeps beyond a display without
+/// an extended attribute buffer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Layer {
     /// Each position's extended attributes.
@@ -338,6 +536,19 @@ struct Layer {
     /// their own in green, and white if intensified, instead of the four
     /// base colours ([CU] p. 2-10, Note 1).
     color: bool,
+    /// The reply mode of a CPC's display and what its client can show;
+    /// `None` for the HMC's terminal, which knows field mode only and
+    /// takes every value.
+    unit: Option<(ReplyMode, Attributes)>,
+}
+
+impl Layer {
+    /// The reply mode back to field mode.
+    fn field_mode(&mut self) {
+        if let Some(unit) = &mut self.unit {
+            unit.0 = ReplyMode::Field;
+        }
+    }
 }
 
 /// The buffer of a display and its keyboard, or of a printer.
@@ -394,8 +605,66 @@ impl Screen {
             cells: vec![Extended::default(); self.buffer.len()],
             current: Extended::default(),
             color: false,
+            unit: None,
         }));
         self
+    }
+
+    /// The display with an extended attribute buffer, a CPC's, whose
+    /// client can show `attributes`: it keeps the attributes as
+    /// [`Self::with_extended`] does, checks their values, and gives them
+    /// inbound as its reply mode says (D253).
+    pub fn with_attributes(self, attributes: Attributes) -> Self {
+        let mut s = self.with_extended();
+        if let Some(l) = &mut s.layer {
+            l.unit = Some((ReplyMode::Field, attributes));
+        }
+        s
+    }
+
+    /// What the client of a display with an extended attribute buffer can
+    /// show; `None` for a display without.
+    pub fn attributes(&self) -> Option<&Attributes> {
+        self.layer.as_ref()?.unit.as_ref().map(|u| &u.1)
+    }
+
+    /// The reply mode: field mode without an extended attribute buffer.
+    pub fn reply_mode(&self) -> &ReplyMode {
+        const FIELD: &ReplyMode = &ReplyMode::Field;
+        self.layer
+            .as_ref()
+            .and_then(|l| l.unit.as_ref())
+            .map_or(FIELD, |u| &u.0)
+    }
+
+    /// Set Reply Mode ([CU] pp. 1-34, 1-35), its mode and the attribute
+    /// types of character mode; another type than X'41', X'42' and X'43'
+    /// is an operation check. It holds until it is set again, CLEAR, an
+    /// Erase/Write or Erase/Write Alternate whose WCC has the reset bit
+    /// (Figure 1-10, p. 1-19), or a system reset
+    /// ([`Self::reset_reply_mode`]). Without effect on a display without an
+    /// extended attribute buffer.
+    pub fn set_reply_mode(&mut self, mode: u8, types: &[u8]) -> Result<(), OperationCheck> {
+        let Some(unit) = self.layer.as_mut().and_then(|l| l.unit.as_mut()) else {
+            return Ok(());
+        };
+        unit.0 = match mode {
+            0x00 => ReplyMode::Field,
+            0x01 => ReplyMode::ExtendedField,
+            0x02 => ReplyMode::Character(CharacterTypes::of(types)?),
+            _ => return Err(OperationCheck),
+        };
+        Ok(())
+    }
+
+    /// The reply mode after a system reset: field mode, as the program that
+    /// set another is gone (N127). Whether it was another.
+    pub fn reset_reply_mode(&mut self) -> bool {
+        let other = *self.reply_mode() != ReplyMode::Field;
+        if let Some(l) = &mut self.layer {
+            l.field_mode();
+        }
+        other
     }
 
     /// The extended attributes at `address`: all defaults without the
@@ -425,12 +694,13 @@ impl Screen {
         self.set_extended(address, Extended::default());
     }
 
-    /// The CLEAR key's reset of the extended layer: the SA's set and base
-    /// colour ([DS] p. 4-5; [CU] p. 2-10).
+    /// The CLEAR key's reset of the extended layer: the SA's set, base
+    /// colour and the reply mode ([DS] p. 4-5; [CU] p. 2-10, Figure 1-10).
     fn clear_layer(&mut self) {
         if let Some(l) = &mut self.layer {
             l.current = Extended::default();
             l.color = false;
+            l.field_mode();
         }
     }
 
@@ -570,10 +840,12 @@ impl Screen {
         if let Some(l) = &mut self.layer {
             // Another write-type command: the SA's set back to the
             // defaults ([DS] p. 4-5); Erase/Write with the WCC's reset
-            // bit enables base colour again ([CU] p. 2-10).
+            // bit enables base colour again ([CU] p. 2-10) and sets the
+            // reply mode back to field mode.
             l.current = Extended::default();
             if command != WriteCommand::Write && wcc & 0x40 != 0 {
                 l.color = false;
+                l.field_mode();
             }
         }
         // Reset MDT acts before the data, the other bits after it ([DS]
@@ -611,8 +883,9 @@ impl Screen {
 
     /// The (type, value) pairs of SFE and MF: the field attribute value,
     /// if one is given, and the pairs; an unknown type is an operation
-    /// check.
-    fn pairs<'a>(stream: &mut &'a [u8]) -> Result<(Option<u8>, &'a [u8]), OperationCheck> {
+    /// check, and a value that a display with an extended attribute buffer
+    /// does not take ([CU] pp. 1-40, 1-42).
+    fn pairs<'a>(&self, stream: &mut &'a [u8]) -> Result<(Option<u8>, &'a [u8]), OperationCheck> {
         let n = Self::take(stream, 1)?[0];
         let all = *stream;
         let mut attribute = None;
@@ -620,11 +893,50 @@ impl Screen {
             let p = Self::take(stream, 2)?;
             match p[0] {
                 0xC0 => attribute = Some(p[1]),
-                0x41 | 0x42 | 0x43 | 0x45 | 0x46 | 0xC1 | 0xC2 => {}
+                0x41 | 0x42 | 0x43 | 0x45 | 0x46 | 0xC1 | 0xC2 if self.takes(p, false) => {}
                 _ => return Err(OperationCheck),
             }
         }
         Ok((attribute, &all[..2 * usize::from(n)]))
+    }
+
+    /// Whether the display takes the attribute type and value `pair`, of
+    /// an SA with `character`: every one without an extended attribute
+    /// buffer.
+    fn takes(&self, pair: &[u8], character: bool) -> bool {
+        self.attributes()
+            .is_none_or(|a| a.takes(pair[0], pair[1], character))
+    }
+
+    /// Whether the character `c` after a Graphic Escape is stored in the
+    /// APL/Text set, whatever set SA gave ([DS] p. 4-9): with graphic
+    /// escape, and an operation check for a code that names no character;
+    /// without, the character alone.
+    fn escaped(&self, c: u8) -> Result<bool, OperationCheck> {
+        match self.attributes() {
+            Some(a) if a.graphic_escape => {
+                if graphic(c) {
+                    Ok(true)
+                } else {
+                    Err(OperationCheck)
+                }
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// Stores the character `c` as [`Self::put`], in the APL/Text set with
+    /// `escaped`.
+    fn put_escaped(&mut self, c: u8, escaped: bool) {
+        let at = self.address;
+        self.put(Cell::Char(c));
+        if escaped {
+            let set = Extended {
+                charset: APL_TEXT,
+                ..self.extended(at)
+            };
+            self.set_extended(at, set);
+        }
     }
 
     /// Applies the pairs of an SFE or MF to the extended field attributes
@@ -667,7 +979,7 @@ impl Screen {
                 // SFE: the field attribute among the pairs, the types not
                 // given their defaults.
                 0x29 => {
-                    let (a, pairs) = Self::pairs(stream)?;
+                    let (a, pairs) = self.pairs(stream)?;
                     let at = self.address;
                     self.put(Cell::Attribute(a.unwrap_or(0)));
                     self.apply_pairs(at, pairs);
@@ -678,7 +990,9 @@ impl Screen {
                 // extended layer.
                 0x28 => {
                     let p = Self::take(stream, 2)?;
-                    if !matches!(p[0], 0x00 | 0x41 | 0x42 | 0x43 | 0x45 | 0x46) {
+                    if !matches!(p[0], 0x00 | 0x41 | 0x42 | 0x43 | 0x45 | 0x46)
+                        || !self.takes(p, true)
+                    {
                         return Err(OperationCheck);
                     }
                     if let Some(l) = &mut self.layer {
@@ -692,7 +1006,7 @@ impl Screen {
                     let Cell::Attribute(old) = self.cell(self.address) else {
                         return Err(OperationCheck);
                     };
-                    let (a, pairs) = Self::pairs(stream)?;
+                    let (a, pairs) = self.pairs(stream)?;
                     let at = self.address;
                     let kept = self.extended(at);
                     self.put(Cell::Attribute(a.unwrap_or(old)));
@@ -719,11 +1033,13 @@ impl Screen {
                 0x3C => {
                     let stop = self.take_address(stream)?;
                     let mut c = Self::take(stream, 1)?[0];
+                    let mut escaped = false;
                     if c == 0x08 {
                         c = Self::take(stream, 1)?[0];
+                        escaped = self.escaped(c)?;
                     }
                     loop {
-                        self.put(Cell::Char(c));
+                        self.put_escaped(c, escaped);
                         if self.address == stop {
                             break;
                         }
@@ -748,7 +1064,8 @@ impl Screen {
                 // GE: one character.
                 0x08 => {
                     let c = Self::take(stream, 1)?[0];
-                    self.put(Cell::Char(c));
+                    let escaped = self.escaped(c)?;
+                    self.put_escaped(c, escaped);
                 }
                 // Characters, and the controls stored in the buffer.
                 0x00 | 0x0C | 0x0D | 0x15 | 0x19 | 0x1C | 0x1E | 0x3F | 0x40..=0xFF => {
@@ -785,9 +1102,61 @@ impl Screen {
     // Inbound
     // ------------------------------------------------------------------
 
+    /// The attribute types of a display with an extended attribute buffer
+    /// that its reads can give, with their values in `e`.
+    fn values(e: Extended) -> [(u8, u8); 3] {
+        [(0x41, e.highlight), (0x42, e.foreground), (0x43, e.charset)]
+    }
+
+    /// The field attribute `v` at `address` in Read Buffer: SF in field
+    /// mode; else SFE with the field attribute and the extended field
+    /// attributes that are not the defaults ([DS] p. 3-11).
+    fn attribute_inbound(&self, address: u16, v: u8, out: &mut Vec<u8>) {
+        if *self.reply_mode() == ReplyMode::Field {
+            out.extend_from_slice(&[0x1D, v]);
+            return;
+        }
+        let mut pairs = vec![0xC0, v];
+        for (kind, value) in Self::values(self.extended(address)) {
+            if value != 0 {
+                pairs.extend_from_slice(&[kind, value]);
+            }
+        }
+        out.extend_from_slice(&[0x29, (pairs.len() / 2) as u8]);
+        out.extend(pairs);
+    }
+
+    /// The character `c` at `address` inbound: in character mode an SA
+    /// before it for each type of the mode whose value is another than in
+    /// `sent`, what the transmission gave last, all defaults at its start
+    /// ([DS] pp. 3-11 to 3-13). A character of the APL/Text set has a
+    /// Graphic Escape in every mode ([DS] p. 4-9; [CU] p. 1-34), and no SA
+    /// for its set (N127).
+    fn character_inbound(&self, address: u16, c: u8, sent: &mut Extended, out: &mut Vec<u8>) {
+        let mut now = self.extended(address);
+        let escaped = self.attributes().is_some() && now.charset == APL_TEXT;
+        if escaped {
+            now.charset = 0;
+        }
+        if let ReplyMode::Character(types) = self.reply_mode() {
+            let now = Self::values(now);
+            let before = Self::values(*sent);
+            for ((kind, value), (_, last)) in now.into_iter().zip(before) {
+                if value != last && types.contains(kind) {
+                    out.extend_from_slice(&[0x28, kind, value]);
+                    sent.set(kind, value);
+                }
+            }
+        }
+        if escaped && graphic(c) {
+            out.push(0x08);
+        }
+        out.push(c);
+    }
+
     /// Read Buffer: the AID, the cursor address, then every position from
     /// `start` (0 unchained), nulls included, an attribute as SF and the
-    /// attribute ([CU] pp. 1-44, 1-45).
+    /// attribute ([CU] pp. 1-44, 1-45), or as the reply mode has it.
     pub fn read_buffer(&mut self, start: Start) -> Vec<u8> {
         let mut out = vec![self.aid];
         out.extend_from_slice(&self.inbound_address(self.cursor));
@@ -795,10 +1164,11 @@ impl Screen {
             Start::Cursor => 0,
             Start::Current => self.address,
         };
+        let mut sent = Extended::default();
         for a in from..self.len() {
             match self.cell(a) {
-                Cell::Char(c) => out.push(c),
-                Cell::Attribute(v) => out.extend_from_slice(&[0x1D, v]),
+                Cell::Char(c) => self.character_inbound(a, c, &mut sent, &mut out),
+                Cell::Attribute(v) => self.attribute_inbound(a, v, &mut out),
             }
         }
         out
@@ -808,7 +1178,8 @@ impl Screen {
     /// AID, the cursor address, and on a formatted screen each modified
     /// field as SBA, its first address and its characters without nulls;
     /// on an unformatted one all characters but nulls ([CU] pp. 1-45 to
-    /// 1-48).
+    /// 1-48); in character mode with SA orders, none for a null ([DS] pp.
+    /// 3-12, 3-13).
     pub fn read_modified(&mut self) -> Vec<u8> {
         self.read_modified_from(Start::Cursor)
     }
@@ -829,13 +1200,14 @@ impl Screen {
         }
         let mut out = vec![self.aid];
         out.extend_from_slice(&self.inbound_address(self.cursor));
-        let chars = |s: &Self, from: u16, out: &mut Vec<u8>| {
+        let mut sent = Extended::default();
+        let mut chars = |s: &Self, from: u16, out: &mut Vec<u8>| {
             let mut a = from;
             loop {
                 match s.cell(a) {
                     Cell::Attribute(_) => break,
                     Cell::Char(0) => {}
-                    Cell::Char(c) => out.push(c),
+                    Cell::Char(c) => s.character_inbound(a, c, &mut sent, out),
                 }
                 a = s.next(a);
                 if a == from {
@@ -844,11 +1216,12 @@ impl Screen {
             }
         };
         if !self.formatted() {
+            let mut sent = Extended::default();
             for a in from..self.len() {
                 if let Cell::Char(c) = self.cell(a)
                     && c != 0
                 {
-                    out.push(c);
+                    self.character_inbound(a, c, &mut sent, &mut out);
                 }
             }
             self.address = 0;
@@ -875,6 +1248,11 @@ impl Screen {
     /// characters replace the field's contents, the rest of the field is
     /// nulled, and its modified data tag is set; on an unformatted screen
     /// the characters fill the buffer from address 0. The keyboard locks.
+    /// A client in character mode gives the character attributes by SA
+    /// orders, all defaults at the start of its record. The APL/Text set
+    /// is taken from a client that takes Graphic Escape alone: of another's
+    /// the character is kept without it, as the reads would give the
+    /// program a Graphic Escape.
     pub fn apply_inbound(&mut self, record: &[u8]) {
         let Some((&key, rest)) = record.split_first() else {
             return;
@@ -891,7 +1269,9 @@ impl Screen {
         if let Some(c) = decode_address(rest[0], rest[1]) {
             self.cursor = c % self.len();
         }
+        let escapes = self.attributes().is_none_or(|a| a.graphic_escape);
         let mut stream = &rest[2..];
+        let mut set = Extended::default();
         if !self.formatted() {
             for a in 0..self.len() {
                 self.null(a);
@@ -913,22 +1293,33 @@ impl Screen {
                         self.buffer[usize::from(f)] = Cell::Attribute(v | MDT);
                     }
                 }
-                0x28 if stream.len() >= 2 => stream = &stream[2..],
+                0x28 if stream.len() >= 2 => {
+                    set.set(stream[0], stream[1]);
+                    if set.charset == APL_TEXT && !escapes {
+                        set.charset = 0;
+                    }
+                    stream = &stream[2..];
+                }
                 0x08 if !stream.is_empty() => {
-                    self.put_char(stream[0]);
+                    let escaped = Extended {
+                        charset: APL_TEXT,
+                        ..set
+                    };
+                    self.put_char(stream[0], if escapes { escaped } else { set });
                     stream = &stream[1..];
                 }
-                c => self.put_char(c),
+                c => self.put_char(c, set),
             }
         }
         self.null_field();
     }
 
-    /// Stores a character from the operator's side, not over an attribute.
-    fn put_char(&mut self, c: u8) {
+    /// Stores a character from the operator's side with its character
+    /// attributes `set`, not over an attribute.
+    fn put_char(&mut self, c: u8, set: Extended) {
         if let Cell::Char(_) = self.cell(self.address) {
             self.buffer[usize::from(self.address)] = Cell::Char(c);
-            self.set_extended(self.address, Extended::default());
+            self.set_extended(self.address, set);
             self.address = self.next(self.address);
         }
     }
@@ -1286,6 +1677,268 @@ mod tests {
 
     fn e(s: &str) -> Vec<u8> {
         ebcdic::encode(s)
+    }
+
+    fn hex(text: &str) -> Vec<u8> {
+        let digits: String = text.split_whitespace().collect();
+        (0..digits.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// The query replies of s3270 4.5 as a 3279 of model 2 and of 4, and
+    /// of s3270 4.1 as a 3278: what they name of the attributes, the size
+    /// theirs.
+    #[test]
+    fn the_attributes_in_a_query_reply() {
+        let reply = |rows: &str, cells: &str, color: &str| {
+            hex(&format!(
+                "88 000E81808081848586878895A1A6
+                 0017818101000050{rows}01000A02E50002006F090C{cells} 0008818400078000
+                 001B81858200090C000000000700100002B900250100F103C30136
+                 002681860010{color} 000F81870500F0F1F1F2F2F4F4F8F8 00078188000102
+                 000C81950000400040000101 001281A1000000000000000006A7F3F2F7F0
+                 001181A600000B0100005000180050{rows}"
+            ))
+        };
+        let shown = "00F4F1F1F2F2F3F3F4F4F5F5F6F6F7F7F8F8F9F9FAFAFBFBFCFCFDFDFEFEFFFF";
+        let mono = "00F4F100F200F300F400F500F600F700F800F900FA00FB00FC00FD00FE00FF00";
+        for (record, size, color) in [
+            (reply("0018", "0780", shown), (24, 80), true),
+            (reply("002B", "0D70", shown), (43, 80), true),
+            (reply("0018", "0780", mono), (24, 80), false),
+        ] {
+            assert_eq!(reply_size(&record), Some(size));
+            let a = reply_attributes(&record).unwrap();
+            assert_eq!((a.color, a.graphic_escape), (color, true));
+            let mut colors = vec![0x00];
+            colors.extend(0xF1..=0xFF);
+            assert_eq!(a.colors, colors);
+            assert_eq!(a.highlights, [0x00, 0xF1, 0xF2, 0xF4, 0xF8]);
+        }
+        // Without Color and Highlighting, none; a reply cut short names
+        // what it holds, and another record nothing.
+        let plain = hex("88 0017818101000050001801000A02E50002006F090C0780");
+        assert_eq!(reply_attributes(&plain), None);
+        assert_eq!(reply_attributes(&hex("7D 4040")), None);
+        let cut = reply_attributes(&hex("88 0009 8186 0008 00F4 F1")).unwrap();
+        assert_eq!((cut.colors, cut.color), (vec![0x00], false));
+        assert!(reply_attributes(&hex("88 0004 8186")).is_some());
+    }
+
+    /// A display with the attributes of s3270 as a 3279.
+    fn colored(graphic_escape: bool) -> Screen {
+        let mut colors = vec![0x00];
+        colors.extend(0xF1..=0xFF);
+        Screen::new(Model::M2).with_attributes(Attributes {
+            color: true,
+            graphic_escape,
+            colors,
+            highlights: vec![0x00, 0xF1, 0xF2, 0xF4, 0xF8],
+        })
+    }
+
+    fn put(s: &mut Screen, command: WriteCommand, data: &str) -> Result<(), OperationCheck> {
+        s.write(command, Start::Cursor, &hex(data))
+    }
+
+    /// The values the display takes ([CU] pp. 1-40 to 1-42; D253, N127),
+    /// and a display without an extended attribute buffer all of them.
+    #[test]
+    fn attribute_values_are_checked() {
+        let valid = [
+            "280000",
+            "284100",
+            "2841F0",
+            "2841F1",
+            "2841F2",
+            "2841F4",
+            "2841F8",
+            "284200",
+            "2842F1",
+            "2842F7",
+            "2842FF",
+            "284300",
+            "2843F1",
+            "2845F1",
+            "2846F0",
+            "08AD",
+            "3C404108AD",
+            "2902C0C142F2",
+            "2903 42F2 42F3 C0C1",
+            "2902 45F2 C2F0",
+        ];
+        let invalid = [
+            "2800F1",
+            "2841F3",
+            "2842F0",
+            "2842C1",
+            "284340",
+            "2843C1",
+            "2901 43F1",
+            "2901 4340",
+            "2902 42F0 42F1",
+            "2901 41F3",
+            "083F",
+            "08FF",
+            "3C40410800",
+        ];
+        for order in valid {
+            let r = put(
+                &mut colored(true),
+                WriteCommand::Write,
+                &format!("00{order}"),
+            );
+            assert_eq!(r, Ok(()), "{order}");
+        }
+        for order in invalid {
+            let mut s = colored(true);
+            let r = put(&mut s, WriteCommand::Write, &format!("00{order}"));
+            assert_eq!(r, Err(OperationCheck), "{order}");
+            assert_eq!(s, colored(true), "{order}: nothing stored");
+            let mut plain = Screen::new(Model::M2);
+            let r = put(&mut plain, WriteCommand::Write, &format!("00{order}"));
+            assert_eq!(r, Ok(()), "{order} without the buffer");
+        }
+        // Without graphic escape the APL/Text set is no value, and the
+        // character of a Graphic Escape is taken as before.
+        let mut s = colored(false);
+        assert!(put(&mut s, WriteCommand::Write, "002843F1").is_err());
+        assert_eq!(put(&mut s, WriteCommand::Write, "00 08AD"), Ok(()));
+        assert_eq!(s.read_buffer(Start::Cursor)[3..5], [0xAD, 0x00]);
+        // MF, whose last value of a type counts.
+        let mut s = colored(true);
+        put(&mut s, WriteCommand::Write, "00 1DC1 114040 2C02 42F1 42F2").unwrap();
+        assert_eq!(s.extended(0).foreground, 0xF2);
+        assert!(put(&mut s, WriteCommand::Write, "00 114040 2C01 42F0").is_err());
+        assert_eq!(s.extended(0).foreground, 0xF2);
+    }
+
+    /// Read Buffer and Read Modified in the three reply modes ([DS] pp.
+    /// 3-11 to 3-13, 4-9): a green field with a red, a reversed, a default
+    /// and an APL character, a null in red, then a protected field.
+    #[test]
+    fn the_reads_in_each_reply_mode() {
+        let text = "02 114040 2902C0C142F4 2842F2C1 2841F2C2 280000C3 08AD 2842F200 1D60";
+        let mut s = colored(true);
+        put(&mut s, WriteCommand::EraseWrite, text).unwrap();
+        let field = "60 4040 1DC1 C1 C2 C3 08AD 00 1D60 00";
+        let extended = "60 4040 2902C0C142F4 C1 C2 C3 08AD 00 2901C060 00";
+        let all = "60 4040 2902C0C142F4 2842F2C1 2841F2C2 284100 284200C3 08AD 2842F200
+                   2901C060 28420000";
+        let color = "60 4040 2902C0C142F4 2842F2C1 C2 284200C3 08AD 2842F200 2901C060 28420000";
+        let modified = "60 4040 1140C1 C1 C2 C3 08AD";
+        for (mode, types, buffer, read) in [
+            (0, "", field, modified),
+            (1, "", extended, modified),
+            (
+                2,
+                "414243",
+                all,
+                "60 4040 1140C1 2842F2C1 2841F2C2 284100 284200C3 08AD",
+            ),
+            (2, "42", color, "60 4040 1140C1 2842F2C1 C2 284200C3 08AD"),
+            (
+                2,
+                "42424242",
+                color,
+                "60 4040 1140C1 2842F2C1 C2 284200C3 08AD",
+            ),
+            (2, "", extended, modified),
+        ] {
+            s.set_reply_mode(mode, &hex(types)).unwrap();
+            let buffer = hex(buffer);
+            assert_eq!(
+                s.read_buffer(Start::Cursor)[..buffer.len()],
+                buffer,
+                "{mode} {types}"
+            );
+            assert_eq!(s.read_modified(), hex(read), "{mode} {types}");
+        }
+        assert!(s.set_reply_mode(2, &[0x41, 0x45]).is_err());
+        assert!(s.set_reply_mode(3, &[]).is_err());
+        // An unformatted display in character mode.
+        s.set_reply_mode(2, &[0x42]).unwrap();
+        put(
+            &mut s,
+            WriteCommand::EraseWrite,
+            "02 2842F2C1 00 C2 284200C3",
+        )
+        .unwrap();
+        assert_eq!(s.read_modified(), hex("60 4040 2842F2C1 C2 284200C3"));
+        // The defaults: Read Buffer as without the buffer.
+        let mut plain = Screen::new(Model::M2);
+        let mut s = colored(true);
+        for d in [&mut s, &mut plain] {
+            put(d, WriteCommand::EraseWrite, "02 1DC1 C1C2 1D60").unwrap();
+        }
+        assert_eq!(
+            s.read_buffer(Start::Cursor),
+            plain.read_buffer(Start::Cursor)
+        );
+    }
+
+    /// What sets the reply mode back to field mode ([CU] Figure 1-10): the
+    /// WCC's reset bit in Erase/Write and Erase/Write Alternate, and
+    /// CLEAR, pressed or from the client; a Write does not.
+    #[test]
+    fn the_reply_mode_is_reset() {
+        use WriteCommand::{EraseWrite, EraseWriteAlternate, Write};
+        for (command, wcc, stays) in [
+            (Write, "C2", true),
+            (EraseWrite, "02", true),
+            (EraseWriteAlternate, "02", true),
+            (EraseWrite, "42", false),
+            (EraseWriteAlternate, "42", false),
+        ] {
+            let mut s = colored(true);
+            s.set_reply_mode(1, &[]).unwrap();
+            put(&mut s, command, wcc).unwrap();
+            let mode = if stays {
+                ReplyMode::ExtendedField
+            } else {
+                ReplyMode::Field
+            };
+            assert_eq!(*s.reply_mode(), mode, "{command:?} {wcc}");
+        }
+        let mut s = colored(true);
+        s.set_reply_mode(2, &[0x41]).unwrap();
+        assert!(s.reset_reply_mode());
+        assert_eq!(*s.reply_mode(), ReplyMode::Field);
+        assert!(!s.reset_reply_mode());
+        for by_client in [true, false] {
+            let mut s = colored(true);
+            s.set_reply_mode(1, &[]).unwrap();
+            if by_client {
+                s.apply_inbound(&[aid::CLEAR]);
+            } else {
+                assert!(s.press(aid::CLEAR));
+            }
+            assert_eq!(*s.reply_mode(), ReplyMode::Field);
+        }
+    }
+
+    /// A client in character mode after the display's CLEAR: its SA orders
+    /// are kept, and the read gives none.
+    #[test]
+    fn sa_orders_of_a_client_are_kept_and_read_by_the_mode() {
+        let mut s = colored(true);
+        put(&mut s, WriteCommand::Write, "02 114040 1DC1 C1C2").unwrap();
+        s.apply_inbound(&hex("7D 4040 1140C1 2842F2 C1 08AD 280000 C3"));
+        assert_eq!(s.read_modified(), hex("7D 4040 1140C1 C1 08AD C3"));
+        s.set_reply_mode(2, &[0x42]).unwrap();
+        assert_eq!(
+            s.read_modified(),
+            hex("7D 4040 1140C1 2842F2C1 08AD 284200C3")
+        );
+        // A client whose reply names no graphic escape sends one all the
+        // same, or SA with the set: the character alone.
+        let mut s = colored(false);
+        put(&mut s, WriteCommand::Write, "02 114040 1DC1 C1C2").unwrap();
+        s.apply_inbound(&hex("7D 4040 1140C1 08AD 2843F1 AE 2842F2 AF"));
+        s.set_reply_mode(2, &[0x42, 0x43]).unwrap();
+        assert_eq!(s.read_modified(), hex("7D 4040 1140C1 ADAE 2842F2AF"));
     }
 
     #[test]

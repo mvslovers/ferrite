@@ -14,9 +14,9 @@
 //! buffer may have changed before the check, as the D unit's may (Fig.
 //! 3-6, note 3). The D unit takes Write Structured Field with the
 //! structured fields 3270DS, Erase/Reset, Set Reply Mode and Read
-//! Partition Query, whose replies are its own for a display without an
-//! extended attribute buffer, with the display's size, its client's
-//! (D167); an invalid structured field is reported
+//! Partition Query, whose replies are its own, with the display's size, its
+//! client's (D167), for a display with an extended attribute buffer or
+//! without one, as the client's query reply has it (D253); an invalid structured field is reported
 //! with device end ([CU] pp. 1-25 to 1-58). The D unit's Select RB, RMP,
 //! RBP and WRT record the command they expect next in the chain; another
 //! is not accepted ([CU] pp. 1-71, 1-72, 1-74; D166). Load Programmed
@@ -27,7 +27,9 @@ use std::sync::{Arc, Mutex};
 use ferrite_ccw::{DataTransfer, Device, unit};
 
 use crate::MILLISECOND;
-use crate::ds3270::{Model, OperationCheck, Screen, Start, WriteCommand};
+use crate::ds3270::{
+    Attributes, Model, OperationCheck, ReplyMode, Screen, Start, WriteCommand, aid,
+};
 
 /// Sense bit 0 ([CU] p. 1-73, Figure 1-19): command reject.
 pub const COMMAND_REJECT: u8 = 0x80;
@@ -74,6 +76,18 @@ pub trait Terminal {
     fn alternate_size(&self) -> (u16, u16) {
         (24, 80)
     }
+    /// What the client of a display with an extended attribute buffer can
+    /// show, for the query replies of a D unit; `None` for a display
+    /// without one (D253).
+    fn attributes(&self) -> Option<Attributes> {
+        None
+    }
+    /// Set Reply Mode with its mode and attribute types, on a D unit.
+    fn set_reply_mode(&mut self, _mode: u8, _types: &[u8]) -> Result<(), OperationCheck> {
+        Ok(())
+    }
+    /// The I/O-system reset: field mode again.
+    fn reset(&mut self) {}
     /// The display was powered on (a new session) since last asked,
     /// taken: device end is presented even if it was ready before, as
     /// when it was switched off and on between two looks.
@@ -120,6 +134,18 @@ impl Terminal for Shared {
         self.screen.lock().unwrap().alternate_size()
     }
 
+    fn attributes(&self) -> Option<Attributes> {
+        self.screen.lock().unwrap().attributes().cloned()
+    }
+
+    fn set_reply_mode(&mut self, mode: u8, types: &[u8]) -> Result<(), OperationCheck> {
+        self.screen.lock().unwrap().set_reply_mode(mode, types)
+    }
+
+    fn reset(&mut self) {
+        self.screen.lock().unwrap().reset_reply_mode();
+    }
+
     fn write(
         &mut self,
         command: WriteCommand,
@@ -157,6 +183,10 @@ impl Terminal for Shared {
 /// Alternate X'7E', Erase All Unprotected X'6F'). The client's inbound
 /// records update the shadow buffer.
 ///
+/// Set Reply Mode is passed on too, to a client with extended attributes
+/// (Write Structured Field, X'F3'), so that its records bring the character
+/// attributes that the reads then give (D253).
+///
 /// A client may be shown a screen of Ferrite's own when it connects (the
 /// connect screen): it covers the display until the program first writes
 /// to it, and the program never sees it. The program's first write is
@@ -168,6 +198,9 @@ impl Terminal for Shared {
 pub struct RemoteState {
     /// The shadow buffer.
     pub screen: Screen,
+    /// The control unit: a display on a B unit, which takes no structured
+    /// fields, has no extended attribute buffer to a program (D253).
+    unit: ControlUnit,
     /// The IOCP's model: what the system was generated for (D167).
     model: Model,
     connected: bool,
@@ -183,10 +216,12 @@ pub struct RemoteState {
 const POWER_ON: [u8; 2] = [0xF5, 0xC3];
 
 impl RemoteState {
-    /// A display of the IOCP's `model`, not connected.
-    pub fn new(model: Model) -> Self {
+    /// A display of the IOCP's `model` on a 3274 of type `unit`, not
+    /// connected.
+    pub fn new(unit: ControlUnit, model: Model) -> Self {
         Self {
             screen: Screen::new(model),
+            unit,
             model,
             connected: false,
             powered_on: false,
@@ -207,15 +242,27 @@ impl RemoteState {
     /// X'C3'), as a TN3270 client otherwise keeps its keyboard locked
     /// until the program writes.
     pub fn connect(&mut self) {
-        self.connect_with(None, self.model.alternate());
+        self.connect_with(None, self.model.alternate(), None);
     }
 
     /// A client connects, shown the outbound record `screen` (a connect
     /// screen) instead of the power-on state, until the program writes.
     /// The display takes the client's `alternate` size, rows and columns
-    /// (D167); its default size is 24x80.
-    pub fn connect_with(&mut self, screen: Option<Vec<u8>>, alternate: (u16, u16)) {
+    /// (D167); its default size is 24x80. With the client's extended
+    /// `attributes` it has, on a D unit, an extended attribute buffer
+    /// (D253).
+    pub fn connect_with(
+        &mut self,
+        screen: Option<Vec<u8>>,
+        alternate: (u16, u16),
+        attributes: Option<Attributes>,
+    ) {
         self.screen = Screen::with_sizes((24, 80), alternate);
+        if let Some(a) = attributes
+            && self.unit == ControlUnit::D
+        {
+            self.screen = self.screen.clone().with_attributes(a);
+        }
         self.outbound.clear();
         self.covered = screen.is_some();
         self.outbound
@@ -226,11 +273,30 @@ impl RemoteState {
     }
 
     /// Before the program's first record: the power-on state for the
-    /// client, in place of the connect screen.
+    /// client, in place of the connect screen, and the reply mode set
+    /// meanwhile, which that Erase/Write would reset.
     fn uncover(&mut self) {
         if std::mem::take(&mut self.covered) {
             self.outbound.push(POWER_ON.to_vec());
+            if *self.screen.reply_mode() != ReplyMode::Field {
+                self.pass_reply_mode();
+            }
         }
+    }
+
+    /// Passes the display's reply mode on to the client: a Write
+    /// Structured Field with Set Reply Mode ([CU] p. 1-34).
+    fn pass_reply_mode(&mut self) {
+        let (mode, types) = match self.screen.reply_mode() {
+            ReplyMode::Field => (0x00, Vec::new()),
+            ReplyMode::ExtendedField => (0x01, Vec::new()),
+            ReplyMode::Character(types) => (0x02, types.list()),
+        };
+        // Three types at most.
+        let length = 5 + types.len() as u8;
+        let mut record = vec![0xF3, 0x00, length, 0x09, 0x00, mode];
+        record.extend(types);
+        self.outbound.push(record);
     }
 
     /// The client disconnects.
@@ -284,6 +350,26 @@ impl Terminal for Remote {
 
     fn alternate_size(&self) -> (u16, u16) {
         self.0.lock().unwrap().screen.alternate_size()
+    }
+
+    fn attributes(&self) -> Option<Attributes> {
+        self.0.lock().unwrap().screen.attributes().cloned()
+    }
+
+    fn set_reply_mode(&mut self, mode: u8, types: &[u8]) -> Result<(), OperationCheck> {
+        let mut state = self.0.lock().unwrap();
+        state.screen.set_reply_mode(mode, types)?;
+        if !state.covered && state.screen.attributes().is_some() {
+            state.pass_reply_mode();
+        }
+        Ok(())
+    }
+
+    fn reset(&mut self) {
+        let mut state = self.0.lock().unwrap();
+        if state.screen.reset_reply_mode() && state.connected && !state.covered {
+            state.pass_reply_mode();
+        }
     }
 
     fn write(
@@ -441,15 +527,20 @@ impl<T: Terminal> Display<T> {
         &mut self.terminal
     }
 
-    /// The query replies of the control unit for a display without an
-    /// extended attribute buffer, a 3278 ([CU] pp. 1-49 to 1-58): AID
-    /// X'88', Usable Area and Implicit Partition, with the display's
-    /// alternate size (its client's, D167; `ds3270::usable_area` and
-    /// `ds3270::implicit_partition`, which the HMC's terminal gives too).
-    fn query_replies(size: (u16, u16)) -> Vec<u8> {
-        let mut r = vec![0x88];
-        r.extend(crate::ds3270::usable_area(size));
-        r.extend(crate::ds3270::implicit_partition(size));
+    /// The query replies of the control unit ([CU] pp. 1-49 to 1-58) with
+    /// the display's alternate size (its client's, D167): AID X'88', then
+    /// for a display without an extended attribute buffer, a 3278, Usable
+    /// Area and Implicit Partition (`ds3270::usable_area` and
+    /// `ds3270::implicit_partition`, which the HMC's terminal gives too);
+    /// for one with it those of `ds3270::attribute_replies` (D253).
+    fn query_replies(size: (u16, u16), attributes: Option<&Attributes>) -> Vec<u8> {
+        let mut r = vec![aid::STRUCTURED_FIELD];
+        if let Some(a) = attributes {
+            r.extend(crate::ds3270::attribute_replies(size, a));
+        } else {
+            r.extend(crate::ds3270::usable_area(size, false));
+            r.extend(crate::ds3270::implicit_partition(size));
+        }
         r
     }
 
@@ -459,8 +550,8 @@ impl<T: Terminal> Display<T> {
     /// the last one only). Channel end after the data; device end when
     /// the display has it, with unit check and operation check if a
     /// structured field is invalid (fields before it are executed). A
-    /// query makes the replies ready: attention follows device end.
-    /// Model choice: the reply mode is kept as field mode.
+    /// query makes the replies ready: attention follows device end. A
+    /// display without an extended attribute buffer stays in field mode.
     fn write_structured_field(&mut self, data: &mut dyn DataTransfer) -> u8 {
         let stream = fetch_all(data);
         let time = transfer_time(stream.len());
@@ -473,6 +564,7 @@ impl<T: Terminal> Display<T> {
                 terminal.erase_all_unprotected();
                 true
             }
+            Structured::ReplyMode(mode, types) => terminal.set_reply_mode(mode, types).is_ok(),
         });
         match result {
             Ok(query) => {
@@ -532,6 +624,8 @@ pub(crate) enum Structured<'a> {
     Write(WriteCommand, &'a [u8]),
     /// Erase All Unprotected of 3270DS.
     EraseAllUnprotected,
+    /// Set Reply Mode: the mode and the attribute types of character mode.
+    ReplyMode(u8, &'a [u8]),
 }
 
 /// The structured fields of a Write Structured Field on a D unit ([CU]
@@ -586,7 +680,13 @@ pub(crate) fn structured_fields(
                 };
                 apply(Structured::Write(command, &[0x40]))
             }
-            0x09 => sf.len() >= 5 && sf[3] == 0 && sf[4] <= 2 && (sf[4] == 2 || sf.len() == 5),
+            0x09 => {
+                sf.len() >= 5
+                    && sf[3] == 0
+                    && sf[4] <= 2
+                    && (sf[4] == 2 || sf.len() == 5)
+                    && apply(Structured::ReplyMode(sf[4], &sf[5..]))
+            }
             0x01 if query
                 && sf.len() == 5
                 && sf[3] == 0xFF
@@ -692,7 +792,10 @@ impl<T: Terminal + Send> Device for Display<T> {
                     self.query = Some(Query::Retry);
                 }
                 let bytes = if replies {
-                    Self::query_replies(self.terminal.alternate_size())
+                    Self::query_replies(
+                        self.terminal.alternate_size(),
+                        self.terminal.attributes().as_ref(),
+                    )
                 } else if command == 0x02 {
                     self.terminal.read_buffer(start)
                 } else if from_position {
@@ -785,13 +888,15 @@ impl<T: Terminal + Send> Device for Display<T> {
     /// (GA22-7000-10, pp. 4-34, 4-43): a change to ready (a client's new
     /// session) or an operator's attention from before the reset is not
     /// presented after it, as the 3215's typed-ahead request is not. A
-    /// session that begins after the reset presents device end.
+    /// session that begins after the reset presents device end. The reply
+    /// mode is field mode again (N127).
     fn reset(&mut self) {
         self.later = None;
         self.before = Before::Other;
         self.sense = 0;
         self.query = None;
         self.expect = None;
+        self.terminal.reset();
         self.terminal.take_powered_on();
         self.was_ready = self.terminal.ready();
         self.terminal.take_attention();
@@ -822,14 +927,14 @@ mod tests {
 
     #[test]
     fn the_connect_screen_covers_the_display_until_the_program_writes() {
-        let state = Arc::new(Mutex::new(RemoteState::new(Model::M2)));
+        let state = Arc::new(Mutex::new(RemoteState::new(ControlUnit::B, Model::M2)));
         let mut d = Display::new(ControlUnit::B, Remote(Arc::clone(&state)));
         // The client is shown the connect screen, not the power-on state.
         let cover = vec![0xF5, 0xC3, 0x11, 0x40, 0x40, 0x1D, 0x60, 0xC1];
         state
             .lock()
             .unwrap()
-            .connect_with(Some(cover.clone()), (24, 80));
+            .connect_with(Some(cover.clone()), (24, 80), None);
         assert_eq!(state.lock().unwrap().take_outbound(), [cover]);
         // ENTER on it, with the connect screen's text and cursor: the
         // program gets the AID and the cursor at 0, no data.
@@ -864,7 +969,7 @@ mod tests {
             ]
         );
         // Without a connect screen, the power-on state at once.
-        state.lock().unwrap().connect_with(None, (24, 80));
+        state.lock().unwrap().connect_with(None, (24, 80), None);
         assert_eq!(state.lock().unwrap().take_outbound(), [vec![0xF5, 0xC3]]);
     }
 
@@ -1184,7 +1289,7 @@ mod tests {
 
     #[test]
     fn sessions_present_device_end() {
-        let state = Arc::new(Mutex::new(RemoteState::new(Model::M2)));
+        let state = Arc::new(Mutex::new(RemoteState::new(ControlUnit::B, Model::M2)));
         let mut d = Display::new(ControlUnit::B, Remote(Arc::clone(&state)));
         assert_eq!(d.status(), None);
         // A client connects: device end once.
@@ -1213,7 +1318,7 @@ mod tests {
     /// after the reset presents device end.
     #[test]
     fn reset_clears_device_end_and_attention() {
-        let state = Arc::new(Mutex::new(RemoteState::new(Model::M2)));
+        let state = Arc::new(Mutex::new(RemoteState::new(ControlUnit::B, Model::M2)));
         let mut d = Display::new(ControlUnit::B, Remote(Arc::clone(&state)));
         state.lock().unwrap().connect();
         d.reset();
@@ -1245,7 +1350,7 @@ mod tests {
         ));
         assert_eq!(d.status(), Some(unit::ATTENTION));
         assert_eq!(d.status(), None);
-        let replies = Display::<Shared>::query_replies(Model::M4.alternate());
+        let replies = Display::<Shared>::query_replies(Model::M4.alternate(), None);
         for _ in 0..2 {
             let (s, mem) = run(&mut d, &[ccw(0x06, 0x2000, 0x20, 100)], &[]);
             assert!(matches!(s, Started::Completed(_)));
@@ -1328,7 +1433,7 @@ mod tests {
             ((50, 80), 0x0002_0089, 0x0C),
         ] {
             let (rows, columns): (u16, u16) = size;
-            let r = Display::<Shared>::query_replies(size);
+            let r = Display::<Shared>::query_replies(size, None);
             let mut usable = vec![0x88, 0x00, 0x17, 0x81, 0x81, 0x01, 0x00];
             usable.extend_from_slice(&columns.to_be_bytes());
             usable.extend_from_slice(&rows.to_be_bytes());
@@ -1347,16 +1452,272 @@ mod tests {
         }
     }
 
+    /// The replies for a display with an extended attribute buffer ([CU]
+    /// pp. 1-49 to 1-56; D253), the client's reply s3270's: of a 3279 of
+    /// model 2 and of model 4, and a 3278, whose colours have no action.
+    #[test]
+    fn query_replies_name_the_client_attributes() {
+        use crate::ds3270::reply_attributes;
+        let client = |color: &str, sets: &str| {
+            reply_attributes(&hex(&format!(
+                "88 0016 8186 0008 00F4 {color} 000D 8187 04 00F0 F1F1 F2F2 F4F4 {sets}"
+            )))
+            .unwrap()
+        };
+        let all = "F1F1F2F2F3F3F4F4F5F5F6F6F7F7";
+        let none = "F100F200F300F400F500F600F700";
+        let s3270 = "001B8185 8200090C000000000700100002B900250100F103C30136";
+        for (size, color, sets, expected) in [
+            (
+                (24, 80),
+                all,
+                s3270,
+                "88 0016 8186 0008 00F4 F1F1F2F2F3F3F4F4F5F5F6F6F7F7
+                 000D 8187 04 00F0F1F1F2F2F4F4
+                 0017 8181 0100 0050 0018 00 000A02E5 0002006F 09 0C 0780
+                 0007 8188 000102
+                 0013 8185 80 00 0910 00000000 03 000000 0100F1
+                 0011 81A6 0000 0B01 00 0050 0018 0050 0018",
+            ),
+            (
+                (43, 80),
+                all,
+                s3270,
+                "88 0016 8186 0008 00F4 F1F1F2F2F3F3F4F4F5F5F6F6F7F7
+                 000D 8187 04 00F0F1F1F2F2F4F4
+                 0017 8181 0100 0050 002B 00 000A02E5 0002006F 09 0C 0D70
+                 0007 8188 000102
+                 0013 8185 80 00 0910 00000000 03 000000 0100F1
+                 0011 81A6 0000 0B01 00 0050 0018 0050 002B",
+            ),
+            (
+                (24, 80),
+                none,
+                "",
+                "88 0016 8186 0008 00F4 F100F200F300F400F500F600F700
+                 000D 8187 04 00F0F1F1F2F2F4F4
+                 0017 8181 0100 0050 0018 00 00020089 00020085 09 10 0780
+                 0007 8188 000102
+                 0010 8185 00 00 0910 00000000 03 000000
+                 0011 81A6 0000 0B01 00 0050 0018 0050 0018",
+            ),
+        ] {
+            let a = client(color, sets);
+            assert_eq!(
+                Display::<Shared>::query_replies(size, Some(&a)),
+                hex(expected),
+                "{size:?} {color}"
+            );
+        }
+    }
+
+    /// The bytes of `text` in hexadecimal, its white space ignored.
+    fn hex(text: &str) -> Vec<u8> {
+        let digits: String = text.split_whitespace().collect();
+        (0..digits.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// The first `count` bytes that a read `command` stores.
+    fn read(d: &mut dyn Device, command: u8, count: usize) -> Vec<u8> {
+        let (s, mem) = run(d, &[ccw(command, 0x2000, Ccw::SLI, count as u16)], &[]);
+        ended(s);
+        let mut got = vec![0u8; count];
+        mem.read(0x2000, &mut got).unwrap();
+        got
+    }
+
+    /// Set Reply Mode on a D unit (D253): it reaches the client, after the
+    /// connect screen has gone, and takes effect in Read Buffer, in Read
+    /// Modified, which gives what the client's record brings, and after
+    /// the Selects; an attribute type a 3274 does not have is an operation
+    /// check. A display without an extended attribute buffer passes
+    /// nothing on and stays in field mode.
+    #[test]
+    fn set_reply_mode_reaches_the_client_and_the_reads() {
+        use crate::ds3270::reply_attributes;
+        let attributes = reply_attributes(&hex(
+            "88 00168186 0008 00F4F1F1F2F2F3F3F4F4F5F5F6F6F7F7 000D8187 0400F0F1F1F2F2F4F4",
+        ));
+        let wsf = |d: &mut Display<Remote>, sf: &[u8]| {
+            let (s, _) = run(d, &[ccw(0x11, 0x1000, 0, sf.len() as u16)], &[(0x1000, sf)]);
+            matches!(s, Started::Completed(c)
+                if c.deferred.is_some_and(|(_, u)| u & unit::UNIT_CHECK == 0))
+        };
+        let write = |d: &mut Display<Remote>, command: u8, data: &[u8]| {
+            let (s, _) = run(
+                d,
+                &[ccw(command, 0x1000, 0, data.len() as u16)],
+                &[(0x1000, data)],
+            );
+            ended(s);
+        };
+        // A modified field in green, `A` in red, `B` reversed as well.
+        let text = hex("02 114040 2902C0C142F4 2842F2C1 2841F2C2");
+        let character = hex("0008 09 00 02 414243");
+        // On a B unit the client's attributes are not the display's.
+        let mut b = RemoteState::new(ControlUnit::B, Model::M2);
+        b.connect_with(None, (24, 80), attributes.clone());
+        assert_eq!(b.screen, Screen::new(Model::M2));
+        for with in [true, false] {
+            let state = Arc::new(Mutex::new(RemoteState::new(ControlUnit::D, Model::M2)));
+            let mut d = Display::new(ControlUnit::D, Remote(Arc::clone(&state)));
+            let cover = vec![0xF5, 0xC3, 0xC1];
+            state.lock().unwrap().connect_with(
+                Some(cover.clone()),
+                (24, 80),
+                attributes.clone().filter(|_| with),
+            );
+            let out = || state.lock().unwrap().take_outbound();
+            assert_eq!(out(), [cover]);
+            assert_eq!(d.status(), Some(unit::DEVICE_END));
+            // Under the connect screen: held back.
+            assert!(wsf(&mut d, &character));
+            assert!(out().is_empty());
+            write(&mut d, 0x01, &text);
+            let mode = [&[0xF3], &character[..]].concat();
+            let record = [&[0xF1], &text[..]].concat();
+            if with {
+                assert_eq!(out(), [POWER_ON.to_vec(), mode.clone(), record]);
+            } else {
+                assert_eq!(out(), [POWER_ON.to_vec(), record]);
+                assert_eq!(read(&mut d, 0x02, 8), hex("60 4040 1DC1 C1C2 00"));
+                assert!(wsf(&mut d, &character));
+                assert!(wsf(&mut d, &hex("0006 09 00 02 45")));
+                assert!(out().is_empty());
+                continue;
+            }
+            let buffer = hex("60 4040 2902C0C142F4 2842F2C1 2841F2C2 284100 284200 00");
+            assert_eq!(read(&mut d, 0x02, buffer.len()), buffer);
+            // The client's record with its SA orders, `X` typed over `A`.
+            state
+                .lock()
+                .unwrap()
+                .inbound(&hex("7D 40C2 1140C1 E7 2842F2 2841F2 C2"));
+            assert_eq!(d.status(), Some(unit::ATTENTION));
+            let modified = hex("7D 40C2 1140C1 E7 2841F2 2842F2 C2");
+            assert_eq!(
+                read(&mut d, 0x06, modified.len() + 1)[..modified.len()],
+                modified
+            );
+            // Select RMP and its position.
+            let position = hex("00 114040");
+            let (s, mem) = run(
+                &mut d,
+                &[
+                    ccw(0x2B, 0x2000, Ccw::CC | Ccw::SLI, 1),
+                    ccw(0x01, 0x1000, Ccw::CC | Ccw::SLI, 4),
+                    ccw(0x06, 0x2000, Ccw::SLI, 100),
+                ],
+                &[(0x1000, &position)],
+            );
+            ended(s);
+            let mut got = vec![0u8; modified.len()];
+            mem.read(0x2000, &mut got).unwrap();
+            assert_eq!(got, modified);
+            out();
+            // Extended field mode, and field mode by the WCC's reset bit.
+            assert!(wsf(&mut d, &hex("0005 09 00 01")));
+            assert_eq!(out(), [hex("F3 0005 09 00 01")]);
+            assert_eq!(read(&mut d, 0x02, 11), hex("7D 40C2 2902C0C142F4 E7C2"));
+            write(&mut d, 0x05, &[&[0xC2], &text[1..]].concat());
+            assert_eq!(read(&mut d, 0x02, 8), hex("60 4040 1DC1 C1C2 00"));
+            out();
+            // Erase/Reset sets field mode too.
+            assert!(wsf(&mut d, &hex("0005 09 00 01")));
+            assert!(wsf(&mut d, &hex("0004 03 00")));
+            write(&mut d, 0x01, &text);
+            assert_eq!(read(&mut d, 0x02, 8), hex("60 4040 1DC1 C1C2 00"));
+            out();
+            // A type the 3274 does not have: operation check, not passed.
+            assert!(!wsf(&mut d, &hex("0006 09 00 02 45")));
+            assert!(out().is_empty());
+            assert_eq!(read(&mut d, 0x04, 1), [OPERATION_CHECK]);
+        }
+    }
+
+    /// A Set Reply Mode longer than its length can say, by data chaining
+    /// and a length of 0, goes to the client with each type once.
+    #[test]
+    fn a_long_set_reply_mode_is_short_for_the_client() {
+        use crate::ds3270::reply_attributes;
+        let state = Arc::new(Mutex::new(RemoteState::new(ControlUnit::D, Model::M2)));
+        let mut d = Display::new(ControlUnit::D, Remote(Arc::clone(&state)));
+        state.lock().unwrap().connect_with(
+            None,
+            (24, 80),
+            reply_attributes(&hex("88 00168186 0008 00F4F1F1F2F2F3F3F4F4F5F5F6F6F7F7")),
+        );
+        let out = || state.lock().unwrap().take_outbound();
+        out();
+        let types = [0x43, 0x42, 0x41, 0x43].repeat(8750);
+        for rest in [30_526, 30_531, 35_000] {
+            let (s, _) = run(
+                &mut d,
+                &[
+                    ccw(0x11, 0x0F00, Ccw::CD, 5),
+                    ccw(0, 0x1000, Ccw::CD, 35_000),
+                    ccw(0, 0x1000, 0, rest),
+                ],
+                &[(0x0F00, &hex("0000 09 00 02")), (0x1000, &types)],
+            );
+            assert!(matches!(s, Started::Completed(c)
+                if c.deferred.is_some_and(|(_, u)| u & unit::UNIT_CHECK == 0)));
+            assert_eq!(out(), [hex("F3 0008 09 00 02 414243")]);
+        }
+    }
+
+    /// The I/O-system reset sets field mode, and tells the client if it was
+    /// another and the display is not under the connect screen.
+    #[test]
+    fn a_reset_sets_field_mode() {
+        use crate::ds3270::reply_attributes;
+        let attributes =
+            reply_attributes(&hex("88 00168186 0008 00F4F1F1F2F2F3F3F4F4F5F5F6F6F7F7"));
+        let state = Arc::new(Mutex::new(RemoteState::new(ControlUnit::D, Model::M2)));
+        let mut d = Display::new(ControlUnit::D, Remote(Arc::clone(&state)));
+        let out = || state.lock().unwrap().take_outbound();
+        let character = hex("0006 09 00 02 42");
+        for covered in [false, true] {
+            let cover = covered.then(|| vec![0xF5, 0xC3, 0xC1]);
+            state
+                .lock()
+                .unwrap()
+                .connect_with(cover, (24, 80), attributes.clone());
+            out();
+            run(&mut d, &[ccw(0x11, 0x1000, 0, 6)], &[(0x1000, &character)]);
+            assert_eq!(out().len(), usize::from(!covered));
+            d.reset();
+            if !covered {
+                assert_eq!(out(), [hex("F3 0005 09 00 00")]);
+            }
+            // Again: field mode already.
+            d.reset();
+            assert!(out().is_empty());
+            let text = hex("C2 114040 2842F2 C1");
+            run(&mut d, &[ccw(0x05, 0x1000, 0, 8)], &[(0x1000, &text)]);
+            assert_eq!(out().len(), 1 + usize::from(covered));
+            assert_eq!(read(&mut d, 0x02, 5), hex("60 4040 C100"));
+        }
+        // A client gone: nothing for the next one.
+        run(&mut d, &[ccw(0x11, 0x1000, 0, 6)], &[(0x1000, &character)]);
+        state.lock().unwrap().disconnect();
+        d.reset();
+        assert!(out().is_empty());
+    }
+
     /// A display takes its client's size at each connect (D167 Q1, Q4):
     /// its query replies, Erase/Write Alternate to the last position and
     /// operation check beyond; a reconnect of another size clears it.
     #[test]
     fn a_display_takes_its_client_size() {
         use crate::ds3270::encode_address;
-        let state = Arc::new(Mutex::new(RemoteState::new(Model::M2)));
         for unit in [ControlUnit::D, ControlUnit::B] {
+            let state = Arc::new(Mutex::new(RemoteState::new(unit, Model::M2)));
             let mut d = Display::new(unit, Remote(Arc::clone(&state)));
-            state.lock().unwrap().connect_with(None, (40, 100));
+            state.lock().unwrap().connect_with(None, (40, 100), None);
             assert_eq!(state.lock().unwrap().model(), Model::M2);
             assert_eq!(d.status(), Some(unit::DEVICE_END));
             if unit == ControlUnit::D {
@@ -1366,7 +1727,7 @@ mod tests {
                 let (_, mem) = run(&mut d, &[ccw(0x06, 0x2000, Ccw::SLI, 100)], &[]);
                 let mut got = vec![0u8; 41];
                 mem.read(0x2000, &mut got).unwrap();
-                assert_eq!(got, Display::<Shared>::query_replies((40, 100)));
+                assert_eq!(got, Display::<Shared>::query_replies((40, 100), None));
             }
             let ewa = |at: u16| [&[0xC3, 0x11][..], &encode_address(at), &[0xC1]].concat();
             let (s, _) = run(&mut d, &[ccw(0x0D, 0x1000, 0, 4)], &[(0x1000, &ewa(3999))]);
@@ -1381,7 +1742,7 @@ mod tests {
             assert_eq!(mem.read_u8(0x2000).unwrap(), OPERATION_CHECK, "{unit:?}");
             // A client of model 2 next: 24x80, the buffer cleared.
             state.lock().unwrap().disconnect();
-            state.lock().unwrap().connect_with(None, (24, 80));
+            state.lock().unwrap().connect_with(None, (24, 80), None);
             let state_now = state.lock().unwrap();
             assert_eq!(state_now.screen.alternate_size(), (24, 80));
             assert_eq!(state_now.screen.size(), (24, 80));

@@ -1171,7 +1171,7 @@ impl Machine {
         unit: ControlUnit,
         model: Model,
     ) {
-        let state = Arc::new(Mutex::new(RemoteState::new(model)));
+        let state = Arc::new(Mutex::new(RemoteState::new(unit, model)));
         let display = Display::new(unit, Remote(Arc::clone(&state)));
         self.io()
             .attach_to(set, address, kind, control, Box::new(display));
@@ -1197,6 +1197,7 @@ impl Machine {
                     name,
                     group,
                     client,
+                    attributes,
                     outbound,
                 } => {
                     let screen = self.connect_screen.as_ref().map(|make| {
@@ -1210,7 +1211,7 @@ impl Machine {
                         let mut state = c.state.lock().unwrap();
                         let display = state.model();
                         let (size, told) = client_size(client, display);
-                        state.connect_with(screen, size);
+                        state.connect_with(screen, size, attributes);
                         drop(state);
                         c.outbound = Some(outbound);
                         if told {
