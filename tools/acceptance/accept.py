@@ -31,8 +31,8 @@ The runs:
       <system> --fetch`, the check, `ferrite run`, the IPL, a job (or, for
       VM/370, a reader file) from the socket reader, a logon at a TN3270
       display, the system's own shutdown, a second IPL that finds what the
-      first left, the shutdown, `ferrite image remove`. The bases are the
-      same before and after.
+      first left, a display that s3270 connects as it starts, the shutdown,
+      `ferrite image remove`. The bases are the same before and after.
   B   the same through the SE, with `ferritectl` alone once `ferrite se`
       runs; in the middle the SE ends and starts again while the system
       is up; no answer names a directory of the host.
@@ -103,7 +103,7 @@ MVS_PRINT = """\
 SYSTEMS = {
     'mvsce': dict(kind='mvs', image='MVS1', template='3033-mvsce', other='3033-tk5',
                   up=r'IKT007I', user='IBMUSER', password='SYS1',
-                  unit='3390', volume='PUB001', printer='printers/prt00e.txt',
+                  unit='3390', volume='PUB001', printer='printers/prt00e.txt', lu='TSO',
                   base='DASD/smp000.3350', name='MVS/CE'),
     'tk4': dict(kind='mvs', image='TK4', template='3033-tk4', other='3033-mvsce',
                 up=r'MVS038J', user='HERC01', password='CUL8TR',
@@ -111,7 +111,7 @@ SYSTEMS = {
                 base='dasd/smp001.149', name='TK4-'),
     'tk5': dict(kind='mvs', image='TK5', template='3033-tk5', other='3033-mvsce',
                 up=r'MVS038J', user='HERC01', password='CUL8TR',
-                unit='3390', volume='TSO001', printer='printers/prt00e.txt',
+                unit='3390', volume='TSO001', printer='printers/prt00e.txt', lu='VTAM',
                 base='dasd/work01.290', name='TK5'),
     'vm370ce': dict(kind='vm', image='VM1', template='4381-vm370ce', other='3033-mvsce',
                     up=r'DMKCPI966I', user='MAINT', password='CPCMS',
@@ -678,19 +678,24 @@ def keep_release(run, system):
 
 
 class Display:
-    """A TN3270 display by s3270."""
+    """A TN3270 display by s3270. With `argument` its host is on s3270's
+    command line, without it s3270 is told to connect once it runs."""
 
-    def __init__(self, run, port, lu=None):
+    def __init__(self, run, port, lu=None, argument=False):
         self.answers = queue.Queue()
-        LOG.write('START', 's3270 to %s' % port)
-        self.proc = subprocess.Popen([OPT.s3270, '-model', '3279-2'], env=run.env,
+        host = '%s127.0.0.1:%d' % (lu + '@' if lu else '', port)
+        command = [OPT.s3270, '-model', '3279-2'] + ([host] if argument else [])
+        LOG.write('START', 's3270 to %s%s' % (port, ', by its command line' if argument else ''))
+        self.proc = subprocess.Popen(command, env=run.env,
                                      cwd=run.home, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, encoding='utf-8', errors='replace',
                                      bufsize=1, **new_group())
         self.tag = 'S3270'
         run.programs.append(self)
         threading.Thread(target=self._read, daemon=True).start()
-        self.do('Connect(%s127.0.0.1:%d)' % (lu + '@' if lu else '', port), 20)
+        if argument:
+            return
+        self.do('Connect(%s)' % host, 20)
         self.do('Wait(10,InputField)', 15)
 
     def _read(self):
@@ -1024,7 +1029,7 @@ def logon(run, cpc, stay):
     system = SYSTEMS[cpc.system]
     port = number(cpc.dir, 'cpc.toml', 'tn3270')
     if cpc.system == 'mvsce':
-        d = Display(run, port, 'TSO')
+        d = Display(run, port, system['lu'])
         d.enter()
         d.wait(r'Logon', 60)
         d.enter('LOGON ' + system['user'])
@@ -1059,7 +1064,7 @@ def logon(run, cpc, stay):
         d.enter('LOGOFF')
         d.wait(r'LOGOFF AT|VM/370|Online', 60)
     else:
-        d = Display(run, port, 'VTAM' if cpc.system == 'tk5' else None)
+        d = Display(run, port, system.get('lu'))
         d.do('Clear()')
         d.wait(r'Logon ===>', 60)
         d.enter(system['user'])
@@ -1084,6 +1089,17 @@ def logon(run, cpc, stay):
         d.wait(r'TIME-|IKJ56650I', 60)
         d.enter('LOGOFF')
         d.wait(r'Logon ===>|LOGGED OFF', 60)
+    d.do('Disconnect()')
+    d.kill()
+
+
+def by_argument(run, cpc):
+    """s3270 with its host on the command line, as many scripts start it. It
+    takes no command before it has what it takes for the first screen, so the
+    order of the first records decides whether it ever answers."""
+    lu = SYSTEMS[cpc.system].get('lu')
+    d = Display(run, number(cpc.dir, 'cpc.toml', 'tn3270'), lu, argument=True)
+    d.wait(r'\S', 20)
     d.do('Disconnect()')
     d.kill()
 
@@ -1162,6 +1178,9 @@ def run_a(run, system):
         ipl(cpc)
     with run.step('A7 the work is still there'):
         job(cpc, line, False)
+    if OPT.s3270:
+        with run.step('A7 a display by s3270\'s command line'):
+            by_argument(run, cpc)
     with run.step('A7 the shutdown'):
         shut_down(run, cpc)
     with run.step('A8 the bases are the same'):

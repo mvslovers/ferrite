@@ -141,8 +141,9 @@ each run is the same as the one before.
   with small CPCs of their own.
 - **The reference is tested too**: a test fails when a command, a key of
   the configuration or a message is missing in it.
-- **Whole systems** are loaded, take work and are shut down again before a
-  release.
+- **Whole systems** are loaded, take work and are shut down again
+  (`tools/acceptance/accept.py`): MVS/CE for every pull request, all of them
+  before a release.
 
 `cargo test` runs all but the last. A test that needs what is not in the
 repository is left out.
