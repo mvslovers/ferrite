@@ -1,0 +1,128 @@
+name: Review
+
+# The two ways a pull request is reviewed here: by a person, with GitHub's
+# "Approve", and by a program, the job `automatic review`. One of them is
+# enough. review-status.yml runs after this workflow and makes the status
+# `review` of the commit from both.
+#
+# A pull request from a fork gets no secrets, so no automatic review: a
+# person reviews it.
+on:
+  pull_request:
+    # `edited` is for a new base: the change is another one then.
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new title or text (`edited` without a new base) must not end a review
+  # that runs: it is in a group of its own.
+  group: >-
+    review-${{ github.event.pull_request.number }}-${{
+    (github.event_name != 'pull_request' ||
+    (github.event.action == 'edited' && !github.event.changes.base))
+    && github.run_id || 'read' }}
+  cancel-in-progress: true
+
+jobs:
+  # A run for a person's review does nothing itself: its end starts
+  # review-status.yml.
+  person:
+    name: review by a person
+    if: github.event_name == 'pull_request_review'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: 'true'
+
+  # Reads the change, and can write nothing: its answer goes to `verdict`.
+  read:
+    name: read the change
+    if: >-
+      github.event_name == 'pull_request' &&
+      (github.event.action != 'edited' || github.event.changes.base) &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      answer: ${{ steps.review.outputs.structured_output }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # The review takes REVIEW.md from the remote's default branch.
+      - run: git remote set-head origin "$GITHUB_BASE_REF"
+      # The prompt and the answer's form are the base's, not the change's,
+      # but for the change that brings them.
+      - name: The prompt
+        id: prompt
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          from=$BASE
+          git cat-file -e "$BASE:.github/review-prompt.md" 2> /dev/null || from=HEAD
+          {
+            echo 'prompt<<END-OF-PROMPT'
+            git show "$from:.github/review-prompt.md" |
+              jq -Rrs --arg base "$BASE" 'split("{{BASE}}") | join($base)'
+            echo 'END-OF-PROMPT'
+            echo "schema=$(git show "$from:.github/review-schema.json" | jq -c .)"
+          } >> "$GITHUB_OUTPUT"
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        id: review
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: ${{ steps.prompt.outputs.prompt }}
+          claude_args: |
+            --model opus
+            --permission-mode default
+            --allowedTools "Read,Grep,Glob,Skill,Agent,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git rev-parse:*),Bash(git merge-base:*),Bash(git status:*)"
+            --json-schema '${{ steps.prompt.outputs.schema }}'
+
+  # Posts the answer, and fails if something has to be repaired first.
+  verdict:
+    name: automatic review
+    needs: read
+    # Also when `read` failed: a review that did not happen is no OK.
+    if: ${{ !cancelled() && needs.read.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Post the answer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ANSWER: ${{ needs.read.outputs.answer }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$(jq -r '.complete' <<< "${ANSWER:-null}")" != true ]; then
+            echo "::error::The change was not reviewed in full: run all jobs again, or have a person review it."
+            exit 1
+          fi
+          jq -r --arg sha "$SHA" '
+            def list: map("- `\(.file):\(.line)` \(.text)") | join("\n");
+            [.findings[] | select(.blocking)] as $must
+            | [.findings[] | select(.blocking | not)] as $may
+            | "**Automatic review of \($sha[0:7]): \(if $must == [] then "OK" else "to be repaired first" end)**",
+              "", .summary,
+              (if $must != [] then "", "To repair before the merge:", "", ($must | list) else empty end),
+              (if $may != [] then "", "Worth a look:", "", ($may | list) else empty end)
+          ' <<< "$ANSWER" > comment.md
+          cat comment.md >> "$GITHUB_STEP_SUMMARY"
+          gh pr comment "$NUMBER" --body-file comment.md ||
+            echo "::warning::The answer could not be posted: it is in this run's summary."
+          [ "$(jq '[.findings[] | select(.blocking)] | length' <<< "$ANSWER")" = 0 ]

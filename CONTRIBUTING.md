@@ -62,3 +62,10 @@ dependencies are not accepted.
    ["How it is tested"](docs/overview.md#how-it-is-tested) in the overview).
 4. Run `tools/check.sh` before you open the pull request: CI runs the same.
    A step that lacks a tool on your host is skipped and says what it needs.
+5. A pull request goes to `main` when CI is green and its newest commit has
+   the status `review`. One OK is enough for it: the approval of someone who
+   may write to the repository, or an automatic review that found nothing to
+   repair. The automatic review does not count for a pull request from a fork
+   or one that changes the review itself (the files are listed in
+   `tools/review-status.sh`): there a maintainer reviews. What a review looks
+   for is in [REVIEW.md](REVIEW.md).
