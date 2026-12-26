@@ -470,10 +470,10 @@ impl Se {
             .extend(super::long_path(&file.shown(), &file.path));
         self.dasd_job("newDasd", &file, &[&file], origin, move |_, _| {
             let dir = request.path.parent().unwrap_or(Path::new(""));
-            let made = match super::make_dirs(dir) {
+            let made = match dirs_on_disk(dir) {
                 Ok(made) => made,
                 Err(e) => {
-                    let problem = lines.failed(&format!("{}: {e}", dir.display()), dir);
+                    let problem = lines.failed(&e, dir);
                     return Outcome::Failed(problem, lines.messages);
                 }
             };
@@ -644,10 +644,10 @@ impl Se {
         held.push(&to);
         self.dasd_job("copyDasd", &to, &held, origin, move |_, _| {
             let dir = request.to.parent().unwrap_or(Path::new(""));
-            let made = match super::make_dirs(dir) {
+            let made = match dirs_on_disk(dir) {
                 Ok(made) => made,
                 Err(e) => {
-                    let problem = lines.failed(&format!("{}: {e}", dir.display()), dir);
+                    let problem = lines.failed(&e, dir);
                     return Outcome::Failed(problem, lines.messages);
                 }
             };
@@ -660,6 +660,18 @@ impl Se {
             }
         })
     }
+}
+
+/// Makes the directory of a new volume and those above it that are not
+/// there ([`super::make_dirs`]), their names on the host's disk: the volume
+/// is found again after a failure of the host.
+fn dirs_on_disk(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let made = super::make_dirs(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    if let Err(e) = made.iter().try_for_each(|d| ferrite_dasd::sync_name(d)) {
+        super::unmake_dirs(&made);
+        return Err(e);
+    }
+    Ok(made)
 }
 
 #[cfg(test)]

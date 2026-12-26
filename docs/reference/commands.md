@@ -1060,7 +1060,10 @@ that one that a failure during the command left half-written does not say
 that it was closed. If the host cannot synchronize the file, the command
 ends with an error. The file has the whole volume then, and Ferrite takes
 it, but a failure of the host can damage it; a compressed one stays marked
-"opened".
+"opened", unless only the last synchronization failed. The message ends with
+the host's error: "Input/output error" is a fault of the disk, "Invalid
+argument" or "not supported" a file system that can synchronize no file, as
+some that a virtual machine shares with its host.
 
 ### `ferrite dasd copy <from> <to>`
 
