@@ -6022,15 +6022,13 @@ pub fn power_on_reset_with(
 /// a new set of wrapping keys is made with its verification patterns
 /// (SA22-7832-12, p. 4-80; D110).
 pub fn clear_reset(machine: &Machine) {
-    for cpu in 0..machine.cpus() {
-        machine.with_cpu(cpu, |c, _| {
-            c.reset(Reset::InitialCpu);
-            c.gpr = [0u32; 16].into();
-            c.fpr = [0; 4];
-            c.afp = [0; 12];
-            c.fpc = 0;
-        });
-    }
+    machine.with_all_cpus(|c, _| {
+        c.reset(Reset::InitialCpu);
+        c.gpr = [0u32; 16].into();
+        c.fpr = [0; 4];
+        c.afp = [0; 12];
+        c.fpc = 0;
+    });
     machine.io().reset();
     machine.configuration().reset_tcpip();
     machine.configuration().new_wrapping_keys();
@@ -6039,10 +6037,12 @@ pub fn clear_reset(machine: &Machine) {
 
 /// Load: initial program load from a device, or a list-directed IPL, on
 /// CPU 0. The other CPUs are reset and stay stopped until the program
-/// starts them (with SIGNAL PROCESSOR, as MVS does). The load profile's
-/// `clear` is the load-clear key: a clear reset of the configuration
-/// first, before anything is read into storage (D160); otherwise the
-/// load-normal key, which keeps storage, the keys and the registers.
+/// starts them (with SIGNAL PROCESSOR, as MVS does); no CPU runs from the
+/// first CPU's reset to the load, so that what ran before starts none
+/// again. The load profile's `clear` is the load-clear key: a clear reset
+/// of the configuration first, before anything is read into storage
+/// (D160); otherwise the load-normal key, which keeps storage, the keys
+/// and the registers.
 ///
 /// The profile's `stop` is load and stop (D179): the load with the rate
 /// control at the instruction-step position, at the process position
@@ -6061,12 +6061,19 @@ pub fn load(on: &mut PoweredOn, dir: &CpcDirectory, profile: &LoadProfile) -> Re
             RateControl::Process
         }
     }
+    // An initial CPU reset of CPU 0, a CPU reset of the others (p. 4-36).
+    fn reset_cpus(m: &Machine) {
+        m.with_all_cpus(|c, _| {
+            c.reset(if c.cpu_address == 0 {
+                Reset::InitialCpu
+            } else {
+                Reset::Cpu
+            });
+        });
+    }
     let m = &on.machine;
     if profile.clear {
         clear_reset(m);
-    }
-    for cpu in 1..m.cpus() {
-        m.with_cpu(cpu, |c, _| c.reset(Reset::Cpu));
     }
     match (&profile.address, &profile.ldipl) {
         (Some(number), None) => {
@@ -6089,13 +6096,14 @@ pub fn load(on: &mut PoweredOn, dir: &CpcDirectory, profile: &LoadProfile) -> Re
                 ));
             }
             let rate = rate_control(profile);
+            reset_cpus(m);
             m.with_cpu(0, move |c, mem| c.ipl_at(mem, address, rate))
                 .map_err(|e| format!("IPL from {n:03X} failed: {e:?}"))
         }
         (None, Some(control)) => {
             let regions = ferrite_media::ldipl::load(&dir.resolve(control))
                 .map_err(|e| format!("{control}: {e}"))?;
-            m.with_cpu(0, |c, _| c.reset(Reset::InitialCpu));
+            reset_cpus(m);
             // Any load is an I/O-system reset too (GA22-7000-10, pp. 4-31,
             // 4-34), as `ipl_at` does it.
             m.io().reset();

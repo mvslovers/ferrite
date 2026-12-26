@@ -55,6 +55,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
 
 ### Fixed
 
+- A system reset or a load of a CPC with several CPUs resets them all at one
+  point. Before, a CPU that was not yet reset could start one that was, by
+  SIGNAL PROCESSOR, and that one ran after the reset, or beside the system
+  being loaded. A load that is refused, as its device is not in the IOCDS,
+  no longer resets the CPUs other than CPU 0.
 - On macOS an operator's command, an I/O interruption or a SIGNAL PROCESSOR
   order could reach a waiting or stopped CPU up to 250 ms late, now and
   then, soon after the start of a CPC.

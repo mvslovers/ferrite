@@ -3,7 +3,8 @@
 //! the load (GA22-7000-10, pp. 4-34, 4-36, 12-3); without it the
 //! load-normal key keeps storage, the storage keys and the registers. At
 //! the prompt, `load [profile] [clear|normal]` presses the other key for
-//! one load.
+//! one load. And while a system reset or a load resets the CPUs, none of
+//! them acts on another.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -14,8 +15,8 @@ use std::sync::mpsc::channel;
 
 use ferrite::console::{Action, execute, load_by};
 use ferrite::inprocess::Direct;
-use ferrite::{PoweredOn, load, power_on_reset};
-use ferrite_arch_s370::RunState;
+use ferrite::{PoweredOn, load, orders, power_on_reset};
+use ferrite_arch_s370::{Psw, RunState};
 use ferrite_mem::StorageKey;
 use ferrite_se::config::CpcDirectory;
 
@@ -259,6 +260,102 @@ fn each_load_resets_the_devices() {
         let _ = load(&mut on, &dir, &dir.load_profile(profile).unwrap());
         let after = count.load(std::sync::atomic::Ordering::SeqCst);
         assert!(after > before, "{profile}: no reset");
+    }
+    drop(on);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// Where the CPU that signals the other runs, and where the other goes
+/// when it is restarted: beyond what the list-directed IPL reads.
+const SIGNALS: u16 = 0x900;
+const RESTARTED: u16 = 0x980;
+
+/// The CPU at `from` gives the other one, again and again, the orders
+/// restart, start, external call and emergency signal of SIGNAL PROCESSOR;
+/// the other runs too, and does so wherever a restart puts it.
+fn signal(on: &PoweredOn, from: u16) {
+    let m = &on.machine;
+    let [hi, lo] = SIGNALS.to_be_bytes();
+    let mut code = Vec::new();
+    for order in [0x06, 0x04, 0x02, 0x03] {
+        code.extend([0xAE, 0x13, 0x00, order]); // SIGP 1,3,order
+    }
+    code.extend([0x47, 0xF0, hi, lo]); // B SIGNALS
+    m.mem.write(u64::from(SIGNALS), &code).unwrap();
+    let [hi, lo] = RESTARTED.to_be_bytes();
+    let branch = [0x47, 0xF0, hi, lo]; // B RESTARTED
+    m.mem.write(u64::from(RESTARTED), &branch).unwrap();
+    // The restart new PSW: BC mode, disabled.
+    m.mem.write(0, &[0, 0, 0, 0, 0, 0, hi, lo]).unwrap();
+    for (cpu, at) in [(1 - from, RESTARTED), (from, SIGNALS)] {
+        m.with_cpu(cpu, move |c, _| {
+            c.gpr[3] = u32::from(1 - from);
+            c.psw = Psw::from_bytes(u64::from(at).to_be_bytes());
+            c.start();
+        });
+    }
+}
+
+/// A system reset resets every CPU of the configuration (GA22-7000-10, pp.
+/// 4-32 to 4-34), and so does the one of a load (p. 4-36). A CPU that has
+/// been reset stays stopped and has no signal pending, also where another
+/// CPU signaled it up to its own reset.
+#[test]
+fn no_cpu_starts_or_signals_one_that_is_reset() {
+    let (d, dir) = cpc("signals");
+    let mut on = power_on_reset(&dir, "default", channel().0).unwrap();
+    for round in 0..10 {
+        for how in ["normal", "clear", "default", "clear load", "printer"] {
+            for from in [0, 1] {
+                signal(&on, from);
+                let first = match how {
+                    "normal" | "clear" => {
+                        orders::reset(&mut on, how == "clear");
+                        RunState::Stopped
+                    }
+                    "printer" => {
+                        load(&mut on, &dir, &dir.load_profile(how).unwrap()).unwrap_err();
+                        RunState::Load
+                    }
+                    _ => {
+                        let profile = if how == "clear load" { "clear" } else { how };
+                        load(&mut on, &dir, &dir.load_profile(profile).unwrap()).unwrap();
+                        RunState::Operating
+                    }
+                };
+                // An order left for a CPU is performed by then.
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                for (cpu, state) in [(0, first), (1, RunState::Stopped)] {
+                    let found = on.machine.with_cpu(cpu, |c, _| {
+                        (c.state, c.external_call(), c.emergency_signals())
+                    });
+                    assert_eq!(
+                        found,
+                        (state, None, 0),
+                        "CPU {cpu} after {how}, signals from CPU {from}, round {round}"
+                    );
+                }
+            }
+        }
+    }
+    drop(on);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// A load that is refused, as its device is not in the IOCDS, resets no
+/// CPU: not CPU 0, and so none of the others.
+#[test]
+fn a_load_that_is_refused_resets_no_cpu() {
+    let (d, dir) = cpc("refused");
+    let mut on = power_on_reset(&dir, "default", channel().0).unwrap();
+    signal(&on, 0);
+    let mut profile = dir.load_profile("printer").unwrap();
+    profile.address = Some("0FF".into());
+    let e = load(&mut on, &dir, &profile).unwrap_err();
+    assert!(e.contains("device 0FF is not in the IOCDS"), "{e}");
+    for cpu in [0, 1] {
+        let state = on.machine.with_cpu(cpu, |c, _| c.state);
+        assert_eq!(state, RunState::Operating, "CPU {cpu}");
     }
     drop(on);
     let _ = std::fs::remove_dir_all(d);

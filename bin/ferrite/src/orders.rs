@@ -425,16 +425,15 @@ pub fn load(on: &mut PoweredOn, dir: &CpcDirectory, profile: &LoadProfile) -> Re
 
 /// System reset (GA22-7000-10, pp. 4-32 to 4-34), of all CPUs: normal is
 /// a CPU reset and an I/O-system reset; clear is the clear reset that the
-/// load-clear key performs too ([`clear_reset`], D160). It waits for the
-/// CPUs (D224 step 1).
+/// load-clear key performs too ([`clear_reset`], D160). No CPU runs from
+/// the first CPU's reset to the last one's, so that none starts or signals
+/// one that is reset already. It waits for the CPUs (D224 step 1).
 pub fn reset(on: &mut PoweredOn, clear: bool) -> Message {
     let machine = &on.machine;
     if clear {
         clear_reset(machine);
     } else {
-        for cpu in 0..machine.cpus() {
-            machine.with_cpu(cpu, |c, _| c.reset(Reset::Cpu));
-        }
+        machine.with_all_cpus(|c, _| c.reset(Reset::Cpu));
         machine.io().reset();
         // X'75''s sockets are closed.
         machine.configuration().reset_tcpip();

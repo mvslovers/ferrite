@@ -997,6 +997,45 @@ impl Machine {
         rx.recv().expect("the CPU's thread runs")
     }
 
+    /// Has every CPU carry out `f` on its thread, once all of them have
+    /// paused as for [`Self::paused`], and lets them go on when the last is
+    /// done: no CPU executes an instruction between the first `f` and the
+    /// last. For what a CPU must not see done to one CPU and not yet to
+    /// another, as the resets of a system reset. Like `paused`, not from two
+    /// threads at once: each would hold a CPU that the other waits for.
+    pub fn with_all_cpus(&self, f: impl Fn(&mut Cpu, &MainStorage) + Send + Sync + 'static) {
+        let f = Arc::new(f);
+        let mut cpus = Vec::new();
+        for (cpu, handle) in self.cpus.iter().enumerate() {
+            // The CPU tells of its pause and of its `f`, and waits after
+            // each until it may go on; an error is the end of this caller.
+            let (tell, told) = mpsc::sync_channel::<()>(1);
+            let (release, go) = mpsc::sync_channel::<()>(1);
+            let f = Arc::clone(&f);
+            let job: Job = Box::new(move |c, m| {
+                let _ = tell.send(());
+                if go.recv().is_ok() {
+                    f(c, m);
+                    let _ = tell.send(());
+                    let _ = go.recv();
+                }
+                None
+            });
+            handle.jobs.send(job).expect("the CPU's thread runs");
+            self.io().wake(cpu as u16);
+            cpus.push((told, release));
+        }
+        // All paused, then all done.
+        for _ in 0..2 {
+            for (told, _) in &cpus {
+                told.recv().expect("the CPU's thread runs");
+            }
+            for (_, release) in &cpus {
+                let _ = release.send(());
+            }
+        }
+    }
+
     /// The service element's answer to the DIAGNOSE X'008' of the CPU at
     /// `cpu` whose request is numbered `id`: the instruction completes
     /// with it, on the CPU's thread, and the CPU runs again.
