@@ -58,8 +58,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - A system reset or a load of a CPC with several CPUs resets them all at one
   point. Before, a CPU that was not yet reset could start one that was, by
   SIGNAL PROCESSOR, and that one ran after the reset, or beside the system
-  being loaded. A load that is refused, as its device is not in the IOCDS,
-  no longer resets the CPUs other than CPU 0.
+  being loaded. A load that is refused for what its profile names, as a
+  device that is not in the IOCDS or a file that is not there, now changes
+  nothing. Before, it reset the CPUs other than CPU 0, and a clear load
+  cleared the storage as well.
+- A clear load no longer says that CPU 0 stopped (FE0211I) before it loads.
 - On macOS an operator's command, an I/O interruption or a SIGNAL PROCESSOR
   order could reach a waiting or stopped CPU up to 250 ms late, now and
   then, soon after the start of a CPC.

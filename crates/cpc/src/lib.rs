@@ -1004,25 +1004,46 @@ impl Machine {
     /// another, as the resets of a system reset. Like `paused`, not from two
     /// threads at once: each would hold a CPU that the other waits for.
     pub fn with_all_cpus(&self, f: impl Fn(&mut Cpu, &MainStorage) + Send + Sync + 'static) {
+        self.with_all_cpus_then(f, 0, |_, _| ());
+    }
+
+    /// [`Self::with_all_cpus`]; then the CPU at `cpu` carries out `then`
+    /// before it goes on, and the call returns what that gives. Its thread
+    /// does nothing between the two, and so reports no state that `f` left
+    /// the CPU in: a load goes from the reset to the load state.
+    pub fn with_all_cpus_then<R: Send + 'static>(
+        &self,
+        f: impl Fn(&mut Cpu, &MainStorage) + Send + Sync + 'static,
+        cpu: u16,
+        then: impl FnOnce(&mut Cpu, &MainStorage) -> R + Send + 'static,
+    ) -> R {
         let f = Arc::new(f);
+        let (give, result) = mpsc::sync_channel(1);
+        let mut last = Some((then, give));
         let mut cpus = Vec::new();
-        for (cpu, handle) in self.cpus.iter().enumerate() {
+        for (address, handle) in self.cpus.iter().enumerate() {
             // The CPU tells of its pause and of its `f`, and waits after
             // each until it may go on; an error is the end of this caller.
             let (tell, told) = mpsc::sync_channel::<()>(1);
             let (release, go) = mpsc::sync_channel::<()>(1);
             let f = Arc::clone(&f);
+            let last = last.take_if(|_| address == usize::from(cpu));
             let job: Job = Box::new(move |c, m| {
                 let _ = tell.send(());
-                if go.recv().is_ok() {
-                    f(c, m);
-                    let _ = tell.send(());
-                    let _ = go.recv();
+                if go.recv().is_err() {
+                    return None;
+                }
+                f(c, m);
+                let _ = tell.send(());
+                if go.recv().is_ok()
+                    && let Some((then, give)) = last
+                {
+                    let _ = give.send(then(c, m));
                 }
                 None
             });
             handle.jobs.send(job).expect("the CPU's thread runs");
-            self.io().wake(cpu as u16);
+            self.io().wake(address as u16);
             cpus.push((told, release));
         }
         // All paused, then all done.
@@ -1034,6 +1055,7 @@ impl Machine {
                 let _ = release.send(());
             }
         }
+        result.recv().expect("the CPU's thread runs")
     }
 
     /// The service element's answer to the DIAGNOSE X'008' of the CPU at

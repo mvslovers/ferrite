@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
-use ferrite_arch_s370::{ChannelType, Psw, RateControl, Reset};
+use ferrite_arch_s370::{ChannelType, Configuration, Cpu, Psw, RateControl, Reset};
 use ferrite_arch_s370::{FacilityState, NotInstalled};
 use ferrite_ccw::{DataTransfer, Device, Due, Effect, Failure, Flushed, Interface, PATHS, Paths};
 use ferrite_cpc::{ConnectScreen, Connecting, Input, Machine, Request, host_tod};
@@ -6022,27 +6022,38 @@ pub fn power_on_reset_with(
 /// a new set of wrapping keys is made with its verification patterns
 /// (SA22-7832-12, p. 4-80; D110).
 pub fn clear_reset(machine: &Machine) {
-    machine.with_all_cpus(|c, _| {
-        c.reset(Reset::InitialCpu);
-        c.gpr = [0u32; 16].into();
-        c.fpr = [0; 4];
-        c.afp = [0; 12];
-        c.fpc = 0;
-    });
-    machine.io().reset();
-    machine.configuration().reset_tcpip();
-    machine.configuration().new_wrapping_keys();
-    machine.mem.clear();
+    let config = machine.configuration().clone();
+    machine.with_all_cpus_then(clear_cpu, 0, move |_, mem| clear_rest(&config, mem));
+}
+
+/// The part of [`clear_reset`] that each CPU does for itself.
+fn clear_cpu(c: &mut Cpu, _: &MainStorage) {
+    c.reset(Reset::InitialCpu);
+    c.gpr = [0u32; 16].into();
+    c.fpr = [0; 4];
+    c.afp = [0; 12];
+    c.fpc = 0;
+}
+
+/// The part of [`clear_reset`] beyond the CPUs, once all are reset.
+fn clear_rest(config: &Configuration, mem: &MainStorage) {
+    config.io().reset();
+    config.reset_tcpip();
+    config.new_wrapping_keys();
+    mem.clear();
 }
 
 /// Load: initial program load from a device, or a list-directed IPL, on
 /// CPU 0. The other CPUs are reset and stay stopped until the program
 /// starts them (with SIGNAL PROCESSOR, as MVS does); no CPU runs from the
 /// first CPU's reset to the load, so that what ran before starts none
-/// again. The load profile's `clear` is the load-clear key: a clear reset
-/// of the configuration first, before anything is read into storage
-/// (D160); otherwise the load-normal key, which keeps storage, the keys
-/// and the registers.
+/// again. CPU 0 goes from its reset to the load state, and no stopped
+/// state is reported of it in between (p. 4-33, CPU reset, item 6). The
+/// load profile's `clear` is the load-clear key: a clear reset of the
+/// configuration first, before anything is read into storage (D160);
+/// otherwise the load-normal key, which keeps storage, the keys and the
+/// registers. What the profile names is looked at before: a load refused
+/// for it resets and clears nothing.
 ///
 /// The profile's `stop` is load and stop (D179): the load with the rate
 /// control at the instruction-step position, at the process position
@@ -6054,27 +6065,11 @@ pub fn clear_reset(machine: &Machine) {
 pub fn load(on: &mut PoweredOn, dir: &CpcDirectory, profile: &LoadProfile) -> Result<(), String> {
     // The rate control's position, read before the load begins (p. 12-4:
     // a change during the load is unpredictable).
-    fn rate_control(profile: &LoadProfile) -> RateControl {
-        if profile.stop {
-            RateControl::InstructionStep
-        } else {
-            RateControl::Process
-        }
-    }
-    // An initial CPU reset of CPU 0, a CPU reset of the others (p. 4-36).
-    fn reset_cpus(m: &Machine) {
-        m.with_all_cpus(|c, _| {
-            c.reset(if c.cpu_address == 0 {
-                Reset::InitialCpu
-            } else {
-                Reset::Cpu
-            });
-        });
-    }
-    let m = &on.machine;
-    if profile.clear {
-        clear_reset(m);
-    }
+    let rate = if profile.stop {
+        RateControl::InstructionStep
+    } else {
+        RateControl::Process
+    };
     match (&profile.address, &profile.ldipl) {
         (Some(number), None) => {
             let n = u16::from_str_radix(number, 16)
@@ -6095,36 +6090,62 @@ pub fn load(on: &mut PoweredOn, dir: &CpcDirectory, profile: &LoadProfile) -> Re
                     device.set
                 ));
             }
-            let rate = rate_control(profile);
-            reset_cpus(m);
-            m.with_cpu(0, move |c, mem| c.ipl_at(mem, address, rate))
-                .map_err(|e| format!("IPL from {n:03X} failed: {e:?}"))
+            reset_and_load(&on.machine, profile.clear, move |c, mem| {
+                c.ipl_at(mem, address, rate)
+            })
+            .map_err(|e| format!("IPL from {n:03X} failed: {e:?}"))
         }
         (None, Some(control)) => {
             let regions = ferrite_media::ldipl::load(&dir.resolve(control))
                 .map_err(|e| format!("{control}: {e}"))?;
-            reset_cpus(m);
-            // Any load is an I/O-system reset too (GA22-7000-10, pp. 4-31,
-            // 4-34), as `ipl_at` does it.
-            m.io().reset();
-            // A load closes X'75''s sockets.
-            m.configuration().reset_tcpip();
-            for r in regions {
-                m.mem
-                    .write(r.address, &r.bytes)
-                    .map_err(|_| format!("{control}: beyond storage"))?;
-            }
-            let rate = rate_control(profile);
-            m.with_cpu(0, move |c, mem| {
-                c.end_load(
-                    Psw::from_bytes(mem.read_u64(0).unwrap().to_be_bytes()),
-                    rate,
-                );
-            });
-            Ok(())
+            let config = on.machine.configuration().clone();
+            reset_and_load(&on.machine, profile.clear, move |c, mem| {
+                // Any load is an I/O-system reset too (GA22-7000-10, pp.
+                // 4-31, 4-34), as `ipl_at` does it.
+                config.io().reset();
+                // A load closes X'75''s sockets.
+                config.reset_tcpip();
+                for r in regions {
+                    mem.write(r.address, &r.bytes).map_err(|_| ())?;
+                }
+                let psw = mem.read_u64(0).unwrap().to_be_bytes();
+                c.end_load(Psw::from_bytes(psw), rate);
+                Ok(())
+            })
+            .map_err(|()| format!("{control}: beyond storage"))
         }
         _ => Err("load profile: give either address or ldipl".into()),
     }
+}
+
+/// The resets of a load, and `load` on CPU 0 when they are done: with
+/// `clear` a clear reset of the configuration ([`clear_reset`]), otherwise
+/// an initial CPU reset of CPU 0 and a CPU reset of the others (p. 4-36).
+/// The I/O-system reset is `load`'s.
+fn reset_and_load<R: Send + 'static>(
+    machine: &Machine,
+    clear: bool,
+    load: impl FnOnce(&mut Cpu, &MainStorage) -> R + Send + 'static,
+) -> R {
+    let config = machine.configuration().clone();
+    machine.with_all_cpus_then(
+        move |c, mem| {
+            if clear {
+                clear_cpu(c, mem);
+            } else if c.cpu_address == 0 {
+                c.reset(Reset::InitialCpu);
+            } else {
+                c.reset(Reset::Cpu);
+            }
+        },
+        0,
+        move |c, mem| {
+            if clear {
+                clear_rest(&config, mem);
+            }
+            load(c, mem)
+        },
+    )
 }
 
 #[cfg(test)]
