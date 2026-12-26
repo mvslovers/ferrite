@@ -210,9 +210,14 @@ mod tests {
 
     #[test]
     fn a_refused_connection_is_an_error() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        drop(listener);
+        // A free port, and not one the system chose: once free again, it
+        // may be another test's. These are below the ones it chooses from,
+        // and other tests begin at other ones.
+        let free = (32_512..32_768)
+            .find_map(|port| TcpListener::bind(("127.0.0.1", port)).ok())
+            .unwrap();
+        let address = free.local_addr().unwrap().to_string();
+        drop(free);
         assert!(Tcp::new(address).connect(Duration::from_secs(1)).is_err());
         assert!(Tcp::new("no-port").connect(Duration::from_secs(1)).is_err());
     }

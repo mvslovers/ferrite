@@ -163,8 +163,9 @@ fn another_program_on_the_ipv6_loopback() {
         return;
     }
     // Not a port the system chose: on 127.0.0.1 that one may be another
-    // socket's. These are below the ones it chooses from.
-    let other = (32_000..32_768)
+    // socket's. These are below the ones it chooses from, and other tests
+    // begin at other ones.
+    let other = (32_256..32_512)
         .find_map(|port| {
             let other = TcpListener::bind((Ipv6Addr::LOCALHOST, port)).ok()?;
             TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok()?;
