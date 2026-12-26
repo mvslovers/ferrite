@@ -8,6 +8,7 @@
 
 
 
+
 FE0004I ferrite 1.0.0 (2d634b1, x86_64-unknown-linux-musl, rustc 1.100.0)
 FE0845I CPC MVSCE: /home/ferrite/.local/share/ferrite/cpcs/MVSCE, by its name in $FERRITE_HOME/cpcs/
 FE0107I facility tcpip: IPv4 only; a host's name is found by its address only in the host's own file
@@ -24,7 +25,6 @@ IEA101A SPECIFY SYSTEM PARAMETERS FOR RELEASE 03.8 .VS2
 ==> load clear
 FE0302I load by profile default, clear
 FE0211I CPU 1 stopped
-FE0211I CPU 0 stopped
 IEA101A SPECIFY SYSTEM PARAMETERS FOR RELEASE 03.8 .VS2
  Ferrite  MVSCE  |  CPU0 operating, CPU1 operating  |  009 PROCEED: /<text>
 ==>

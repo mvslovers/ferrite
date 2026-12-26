@@ -5,7 +5,7 @@
 
 use std::sync::mpsc::channel;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ferrite_arch_s370::{Psw, RunState};
 use ferrite_cpc::{Ended, Input, Machine, Report, Request, host_tod};
@@ -184,5 +184,55 @@ fn a_cpu_that_awaits_an_answer_is_not_running() {
             "CPU 0 is running"
         );
         thread::sleep(Duration::from_micros(100));
+    }
+}
+
+/// What every CPU carries out at once finds none of them running: a
+/// counter that CPU 0 counts up in storage has one value for CPU 0 and for
+/// CPU 1, though CPU 1 is late with its look; and CPU 0 counts on after it.
+#[test]
+fn no_cpu_runs_while_all_carry_out_one_thing() {
+    const COUNTER: u64 = 0xF20;
+    let mem = MainStorage::new(64 * 1024);
+    let program = [
+        0x58, 0x10, 0x0F, 0x20, //             L     1,X'F20'
+        0x41, 0x11, 0x00, 0x01, //             LA    1,1(1)
+        0x50, 0x10, 0x0F, 0x20, //             ST    1,X'F20'
+        0x47, 0xF0, 0x08, 0x00, //             B     X'800'
+    ];
+    mem.write(0x800, &program).unwrap();
+    let (reports, _received) = channel();
+    let m = Machine::new(
+        2,
+        0,
+        ferrite_arch_s370::S370_STANDARD_FACILITIES,
+        host_tod(),
+        mem,
+        reports,
+    );
+    m.with_cpu(0, |cpu, _| {
+        cpu.psw = Psw::from_bytes([0, 0, 0, 0, 0, 0, 0x08, 0x00]);
+        cpu.start();
+    });
+    for round in 0..20 {
+        let (seen, looks) = channel();
+        m.with_all_cpus(move |cpu, mem| {
+            if cpu.cpu_address == 1 {
+                thread::sleep(Duration::from_millis(5));
+            }
+            let _ = seen.send(mem.read_u32(COUNTER).unwrap());
+        });
+        let looks: Vec<u32> = looks.iter().collect();
+        assert_eq!(looks.len(), 2, "round {round}");
+        assert_eq!(looks[0], looks[1], "round {round}");
+        let last = looks[0];
+        let until = Instant::now() + Duration::from_secs(10);
+        while m.mem.read_u32(COUNTER).unwrap() == last {
+            assert!(
+                Instant::now() < until,
+                "round {round}: CPU 0 does not go on"
+            );
+            thread::sleep(Duration::from_micros(100));
+        }
     }
 }

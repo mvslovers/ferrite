@@ -3,7 +3,8 @@
 //! the load (GA22-7000-10, pp. 4-34, 4-36, 12-3); without it the
 //! load-normal key keeps storage, the storage keys and the registers. At
 //! the prompt, `load [profile] [clear|normal]` presses the other key for
-//! one load.
+//! one load. And while a system reset or a load resets the CPUs, none of
+//! them acts on another.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -14,8 +15,9 @@ use std::sync::mpsc::channel;
 
 use ferrite::console::{Action, execute, load_by};
 use ferrite::inprocess::Direct;
-use ferrite::{PoweredOn, load, power_on_reset};
-use ferrite_arch_s370::RunState;
+use ferrite::{PoweredOn, load, orders, place_deck, power_on_reset};
+use ferrite_arch_s370::{Psw, Reset, RunState};
+use ferrite_cpc::{Ended, Input, Report};
 use ferrite_mem::StorageKey;
 use ferrite_se::config::CpcDirectory;
 
@@ -259,6 +261,176 @@ fn each_load_resets_the_devices() {
         let _ = load(&mut on, &dir, &dir.load_profile(profile).unwrap());
         let after = count.load(std::sync::atomic::Ordering::SeqCst);
         assert!(after > before, "{profile}: no reset");
+    }
+    drop(on);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// Where the CPU that signals the other runs, and where the other goes
+/// when it is restarted: beyond what the list-directed IPL reads.
+const SIGNALS: u16 = 0x900;
+const RESTARTED: u16 = 0x980;
+
+/// The CPU at `from` gives the other one, again and again, the orders
+/// restart, start, external call and emergency signal of SIGNAL PROCESSOR;
+/// the other runs too, and does so wherever a restart puts it.
+fn signal(on: &PoweredOn, from: u16) {
+    let m = &on.machine;
+    let [hi, lo] = SIGNALS.to_be_bytes();
+    let mut code = Vec::new();
+    for order in [0x06, 0x04, 0x02, 0x03] {
+        code.extend([0xAE, 0x13, 0x00, order]); // SIGP 1,3,order
+    }
+    code.extend([0x47, 0xF0, hi, lo]); // B SIGNALS
+    m.mem.write(u64::from(SIGNALS), &code).unwrap();
+    let [hi, lo] = RESTARTED.to_be_bytes();
+    let branch = [0x47, 0xF0, hi, lo]; // B RESTARTED
+    m.mem.write(u64::from(RESTARTED), &branch).unwrap();
+    // The restart new PSW: BC mode, disabled.
+    m.mem.write(0, &[0, 0, 0, 0, 0, 0, hi, lo]).unwrap();
+    for (cpu, at) in [(1 - from, RESTARTED), (from, SIGNALS)] {
+        m.with_cpu(cpu, move |c, _| {
+            c.gpr[3] = u32::from(1 - from);
+            // Out of the load state too, where a load failed before.
+            c.reset(Reset::Cpu);
+            c.psw = Psw::from_bytes(u64::from(at).to_be_bytes());
+            c.start();
+        });
+    }
+}
+
+/// A system reset resets every CPU of the configuration (GA22-7000-10, pp.
+/// 4-32 to 4-34), and so does the one of a load (p. 4-36). A CPU that has
+/// been reset stays stopped and has no signal pending, also where another
+/// CPU signaled it up to its own reset.
+#[test]
+fn no_cpu_starts_or_signals_one_that_is_reset() {
+    let (d, dir) = cpc("signals");
+    let mut on = power_on_reset(&dir, "default", channel().0).unwrap();
+    for round in 0..10 {
+        for how in ["normal", "clear", "default", "clear load", "printer"] {
+            for from in [0, 1] {
+                signal(&on, from);
+                let first = match how {
+                    "normal" | "clear" => {
+                        orders::reset(&mut on, how == "clear");
+                        RunState::Stopped
+                    }
+                    "printer" => {
+                        load(&mut on, &dir, &dir.load_profile(how).unwrap()).unwrap_err();
+                        RunState::Load
+                    }
+                    _ => {
+                        let profile = if how == "clear load" { "clear" } else { how };
+                        load(&mut on, &dir, &dir.load_profile(profile).unwrap()).unwrap();
+                        RunState::Operating
+                    }
+                };
+                // An order left for a CPU is performed by then.
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                for (cpu, state) in [(0, first), (1, RunState::Stopped)] {
+                    let found = on.machine.with_cpu(cpu, |c, _| {
+                        (c.state, c.external_call(), c.emergency_signals())
+                    });
+                    assert_eq!(
+                        found,
+                        (state, None, 0),
+                        "CPU {cpu} after {how}, signals from CPU {from}, round {round}"
+                    );
+                }
+            }
+        }
+    }
+    drop(on);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// A load that is refused for what its profile names, a device that is not
+/// in the IOCDS, a file that is not there or one that goes beyond storage,
+/// resets no CPU and clears
+/// nothing, normal or clear.
+#[test]
+fn a_load_that_is_refused_changes_nothing() {
+    let (d, dir) = cpc("refused");
+    let mut on = power_on_reset(&dir, "default", channel().0).unwrap();
+    // The second file would begin at the end of the storage of 1 MiB.
+    std::fs::write(d.join("beyond.txt"), "psw.bin 0x0\nmark.bin 0x100000\n").unwrap();
+    signal(&on, 0);
+    // Both CPUs loop, and neither restarts the other.
+    on.machine.with_cpu(0, |c, _| {
+        c.psw = Psw::from_bytes(u64::from(RESTARTED).to_be_bytes());
+    });
+    on.machine.mem.write(FAR, &[0xAB]).unwrap();
+    for clear in [false, true] {
+        for (address, ldipl) in [
+            (Some("0FF"), None),
+            (None, Some("none.txt")),
+            (None, Some("beyond.txt")),
+        ] {
+            let mut profile = dir.load_profile("printer").unwrap();
+            profile.address = address.map(Into::into);
+            profile.ldipl = ldipl.map(Into::into);
+            profile.clear = clear;
+            let e = load(&mut on, &dir, &profile).unwrap_err();
+            let beyond = ldipl == Some("beyond.txt");
+            assert_eq!(e.contains("beyond storage"), beyond, "{e}");
+            for cpu in [0, 1] {
+                let state = on.machine.with_cpu(cpu, |c, _| c.state);
+                assert_eq!(state, RunState::Operating, "CPU {cpu}: {e}, clear {clear}");
+            }
+            assert_eq!(on.machine.mem.read_u8(FAR).unwrap(), 0xAB, "{e}");
+        }
+    }
+    drop(on);
+    let _ = std::fs::remove_dir_all(d);
+}
+
+/// CPU 0 goes from the reset of a load to the load state (GA22-7000-10, p.
+/// 4-33, CPU reset, item 6): the operator is not told that it stopped,
+/// however the load is made.
+#[test]
+fn no_load_reports_cpu_0_stopped() {
+    let (d, dir) = cpc("reports");
+    let (reports, received) = channel();
+    let mut on = power_on_reset(&dir, "default", reports).unwrap();
+    // CPU 0's next report.
+    let next = || loop {
+        let input = received.recv_timeout(std::time::Duration::from_secs(10));
+        if let Input::Cpu { cpu: 0, report } = input.expect("a report of CPU 0") {
+            break report;
+        }
+    };
+    let mut reader = dir.load_profile("printer").unwrap();
+    reader.address = Some("00C".into());
+    // A card with the PSW of a disabled wait, as the list-directed IPL's,
+    // and a CCW that reads the next card to X'400'.
+    let mut card = [0u8; 80];
+    card[..8].copy_from_slice(&[0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x0F, 0xFF]);
+    card[8..16].copy_from_slice(&[0x02, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x50]);
+    for round in 0..20 {
+        for (list, clear) in [(true, false), (true, true), (false, false), (false, true)] {
+            let mut profile = if list {
+                dir.load_profile("default").unwrap()
+            } else {
+                place_deck(&mut on, 0x00C, vec![card, [0; 80]], true).unwrap();
+                reader.clone()
+            };
+            profile.clear = clear;
+            signal(&on, 0);
+            // The reports of the time before the load.
+            while next() != Report::Running {}
+            load(&mut on, &dir, &profile).unwrap();
+            loop {
+                match next() {
+                    Report::Ended(Ended::DisabledWait(_)) => break,
+                    report => assert_eq!(
+                        report,
+                        Report::Running,
+                        "round {round}, list-directed {list}, clear {clear}"
+                    ),
+                }
+            }
+        }
     }
     drop(on);
     let _ = std::fs::remove_dir_all(d);

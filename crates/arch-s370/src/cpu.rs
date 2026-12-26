@@ -1262,9 +1262,9 @@ impl Cpu {
         // pending (pp. 6-11 to 6-13), and the orders not yet performed
         // (p. 4-41).
         self.config.clear_signals(self.cpu_address);
-        // The state is known before the orders are gone, as at a stop: the
-        // CPUs of a system reset are reset one after the other, and one
-        // that still runs may sense this one.
+        // The state is known before the orders are gone, as at a stop: a
+        // CPU that senses this one, which it reset by an order, finds it
+        // busy or stopped.
         self.publish();
         if orders {
             self.config.drop_orders(self.cpu_address);
