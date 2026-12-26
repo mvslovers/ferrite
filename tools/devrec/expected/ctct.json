@@ -1,0 +1,88 @@
+{
+ "differences": [
+  {
+   "case": "chaining: read data-chained to a read",
+   "path": "*",
+   "kind": "ferrite",
+   "why": "Ferrite on purpose, as on the CTCI pair: Ferrite carries the Read's block on into the data-chained CCW, as S/370 data chaining does; Hercules begins a new block with it"
+  },
+  {
+   "case": "commands: by code",
+   "path": "03 on 610",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: an immediate command without chaining (No-op) ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "commands: by code",
+   "path": "03 on 611",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: an immediate command without chaining (No-op) ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "commands: by code",
+   "path": "0C on 610",
+   "kind": "ferrite",
+   "why": "Read Backward (X'0C'): Ferrite's device gives the block in its order, which the channel stores backward from the CCW's address; Hercules gives the block's last data byte first. No program reads a CTCT backward"
+  },
+  {
+   "case": "commands: by code",
+   "path": "0C on 611",
+   "kind": "ferrite",
+   "why": "Read Backward (X'0C'): Ferrite's device gives the block in its order, which the channel stores backward from the CCW's address; Hercules gives the block's last data byte first. No program reads a CTCT backward"
+  },
+  {
+   "case": "connection: the partner resets, then connects again",
+   "path": "partner from rport again",
+   "kind": "ferrite",
+   "why": "Ferrite on purpose: after a lost connection Ferrite listens on lport again and takes the partner's new connection; Hercules stays without one"
+  },
+  {
+   "case": "connection: the partner resets, then connects again",
+   "path": "write after",
+   "kind": "ferrite",
+   "why": "Ferrite on purpose: the Write goes to the new connection; Hercules, without one, ends it with unit check"
+  },
+  {
+   "case": "cross: a no-op on 610 while 611 reads",
+   "path": "*",
+   "kind": "ferrite",
+   "why": "Ferrite on purpose: a command on one address does not end a Read that waits on the other; Hercules ends it with status zero the first time in a run only, later at the third command or refused halt, a non-deterministic artifact; and for the No-op, an immediate command without chaining, START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29), where Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "cross: a read on 610 with its data while 611 reads",
+   "path": "*",
+   "kind": "ferrite",
+   "why": "Ferrite on purpose: a command on one address does not end a Read that waits on the other; Hercules ends it with status zero the first time in a run only, later at the third command or refused halt, a non-deterministic artifact"
+  },
+  {
+   "case": "cross: a read on 611 without its data while 610 reads",
+   "path": "*",
+   "kind": "ferrite",
+   "why": "Ferrite on purpose: a command on one address does not end a Read that waits on the other; Hercules ends it with status zero the first time in a run only, later at the third command or refused halt, a non-deterministic artifact; the Read on 611 waits for its data"
+  },
+  {
+   "case": "cross: a write on 611 while 610 reads",
+   "path": "*",
+   "kind": "ferrite",
+   "why": "Ferrite on purpose: a command on one address does not end a Read that waits on the other; Hercules ends it with status zero the first time in a run only, later at the third command or refused halt, a non-deterministic artifact; the second time, Hercules' Read goes on waiting too, while Ferrite's first one still waits (cc 2)"
+  },
+  {
+   "case": "halt: HDV, HIO, TCH with nothing outstanding",
+   "path": "hdv.csw",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: HDV or HIO with nothing outstanding gives cc 1 and stores the CSW's status portion, zero, the other fields unchanged (GA22-7000-10 pp. 13-21, 13-22, 13-73; Ferrite); Hercules' CTCT stores the CSW of the device's last ending, CE DE"
+  },
+  {
+   "case": "halt: HDV, HIO, TCH with nothing outstanding",
+   "path": "hio.csw",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: HDV or HIO with nothing outstanding gives cc 1 and stores the CSW's status portion, zero, the other fields unchanged (GA22-7000-10 pp. 13-21, 13-22, 13-73; Ferrite); Hercules' CTCT stores the CSW of the device's last ending, CE DE"
+  },
+  {
+   "case": "halt: HDV, HIO, TCH with nothing outstanding",
+   "path": "hdv611.csw",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: HDV or HIO with nothing outstanding gives cc 1 and stores the CSW's status portion, zero, the other fields unchanged (GA22-7000-10 pp. 13-21, 13-22, 13-73; Ferrite); Hercules' CTCT stores the CSW of the device's last ending, CE DE"
+  }
+ ]
+}

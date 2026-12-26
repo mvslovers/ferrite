@@ -24,3 +24,6 @@
 
 # The manuals, as docs/books/Makefile builds them
 /docs/books/*.pdf
+
+# What Python compiles of the tools' modules
+__pycache__/

@@ -1,0 +1,396 @@
+{
+ "backend": "hercules",
+ "cases": {
+  "alarm": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 1,
+     "status": "0c00"
+    }
+   ],
+   "text": "\u0007"
+  },
+  "attention pending: HDV": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "8000"
+    }
+   ]
+  },
+  "attention pending: HIO": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "8000"
+    }
+   ]
+  },
+  "client goes during a read": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "000A",
+     "residual": 16,
+     "status": "0e00"
+    }
+   ]
+  },
+  "command 02": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "0e00"
+    }
+   ]
+  },
+  "connect 009": {
+   "_greeting": "HHC01027I Hercules version 4.9.1.1-SDL-g6c9007d, built on Nov 30 2026 08:30:17\r\nHHC01031I Running on vm (Linux-6.18.44-fc-v880.#1 SMP PREEMPT_DYNAMIC @0 x86_64 MP=4)\r\nHHC01018I 0:0009 COMM: client 127.0.0.1 devtype 3215: connected\r\n",
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "0400"
+    },
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "0000"
+    }
+   ]
+  },
+  "connect 00A": {
+   "_greeting": "HHC01027I Hercules version 4.9.1.1-SDL-g6c9007d, built on Nov 30 2026 08:30:17\r\nHHC01031I Running on vm (Linux-6.18.44-fc-v880.#1 SMP PREEMPT_DYNAMIC @0 x86_64 MP=4)\r\nHHC01018I 0:000A COMM: client 127.0.0.1 devtype 1052: connected\r\n",
+   "ints": [
+    {
+     "dev": "000A",
+     "residual": 0,
+     "status": "0400"
+    },
+    {
+     "dev": "000A",
+     "residual": 0,
+     "status": "0000"
+    }
+   ]
+  },
+  "no client: no-op 009": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 1,
+     "status": "0200"
+    }
+   ]
+  },
+  "no client: sense 009": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sense": "40"
+  },
+  "no client: write 009": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "0200"
+    }
+   ],
+   "text": ""
+  },
+  "pci: a no-op alone": {
+   "cc": 0,
+   "csw": null,
+   "ints": [
+    {
+     "csw": "0000100800800000",
+     "dev": "0009"
+    },
+    {
+     "csw": "0000100800800000",
+     "dev": "0009"
+    },
+    {
+     "csw": "000010080c000001",
+     "dev": "0009"
+    }
+   ]
+  },
+  "pci: a no-op chained to a read": {
+   "after": [
+    {
+     "csw": "000010100c000009",
+     "dev": "0009"
+    }
+   ],
+   "before": [
+    {
+     "csw": "0000100800800000",
+     "dev": "0009"
+    },
+    {
+     "csw": "0000100800800000",
+     "dev": "0009"
+    }
+   ],
+   "cc": 0,
+   "stored": "c3c8c1c9d5c5c4000000000000000000",
+   "test i/o meanwhile": 2
+  },
+  "pci: a read that waits": {
+   "after": [
+    {
+     "csw": "000010080c00000d",
+     "dev": "0009"
+    }
+   ],
+   "before": [
+    {
+     "csw": "0000100800800000",
+     "dev": "0009"
+    }
+   ],
+   "cc": 0,
+   "stored": "d7c3c900000000000000000000000000",
+   "test i/o meanwhile": 2
+  },
+  "pci: a write": {
+   "cc": 0,
+   "ints": [
+    {
+     "csw": "0000100800800000",
+     "dev": "0009"
+    },
+    {
+     "csw": "0000100800800000",
+     "dev": "0009"
+    },
+    {
+     "csw": "0000100800800000",
+     "dev": "0009"
+    },
+    {
+     "csw": "000010080c000000",
+     "dev": "0009"
+    }
+   ],
+   "text": "PCI\r\n"
+  },
+  "read 00A without a prompt": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "000A",
+     "residual": 11,
+     "status": "0c40"
+    }
+   ],
+   "prompt": "",
+   "stored": "d3d6c7d6d50000000000000000000000"
+  },
+  "read: CANCEL by BREAK": {
+   "_prompt": "HHC01026A 0:0009 COMM: enter console input\r\n",
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 16,
+     "status": "0d00"
+    }
+   ],
+   "stored": "00000000000000000000000000000000"
+  },
+  "read: CANCEL by IP": {
+   "_prompt": "HHC01026A 0:0009 COMM: enter console input\r\n",
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 16,
+     "status": "0d00"
+    }
+   ],
+   "stored": "00000000000000000000000000000000"
+  },
+  "read: a line": {
+   "_prompt": "HHC01026A 0:0009 COMM: enter console input\r\n",
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 9,
+     "status": "0c40"
+    }
+   ],
+   "stored": "81828340c48586000000000000000000"
+  },
+  "read: an empty line": {
+   "_prompt": "HHC01026A 0:0009 COMM: enter console input\r\n",
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 16,
+     "status": "0c00"
+    }
+   ],
+   "stored": "00000000000000000000000000000000"
+  },
+  "read: longer than the count": {
+   "_prompt": "HHC01026A 0:0009 COMM: enter console input\r\n",
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "0c40"
+    }
+   ],
+   "stored": "c1c2c3c4000000000000000000000000"
+  },
+  "sense after connect 009": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sense": "40"
+  },
+  "sense id": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 9,
+     "status": "0c00"
+    }
+   ]
+  },
+  "typed ahead: attention": {
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "8000"
+    }
+   ]
+  },
+  "typed ahead: the read": {
+   "_prompt": "",
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 11,
+     "status": "0c00"
+    }
+   ],
+   "stored": "c440c16bd30000000000000000000000"
+  },
+  "write 00A": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "000A",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "text": "READY\r\n"
+  },
+  "write 01 sli": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "text": "HELLO WORLD"
+  },
+  "write 09 no sli": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "text": "HELLO WORLD\r\n"
+  },
+  "write 130": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "text": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\r\n"
+  },
+  "write after the client went": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "000A",
+     "residual": 0,
+     "status": "0200"
+    }
+   ],
+   "text": ""
+  },
+  "write lower case and NL": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "text": "abc ABC\r\nPQ\r\n"
+  },
+  "write with X00": {
+   "cc": 0,
+   "ints": [
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "text": "AB"
+  }
+ },
+ "device": "console",
+ "provenance": {
+  "binary": "hercules",
+  "date": "2026-11-30",
+  "host": "Linux x86_64",
+  "interface": "TCP",
+  "masked": "What a client receives is compared as text with the telnet commands taken\nout; what the two machines say of themselves (Hercules' HHC lines,\nFerrite's FE0219I and FE0501I) is kept for reading only (keys that begin\nwith `_`).",
+  "version": "4.9.1.1-SDL-g6c9007d"
+ }
+}

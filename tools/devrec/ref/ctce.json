@@ -1,0 +1,1003 @@
+{
+ "backend": "hercules",
+ "cases": {
+  "attention: before the first command": {
+   "attention": [],
+   "data": "4e4f434d445945540000000000000000",
+   "frames": [
+    {
+     "_counter": 1,
+     "cmd": "02",
+     "count": 8,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 4
+    }
+   ],
+   "read": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   }
+  },
+  "chaining: control, command-chained read (as XNET)": {
+   "data": "434841494e454421",
+   "frames": [
+    {
+     "_counter": 23,
+     "cmd": "07",
+     "count": 1,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 1
+    }
+   ],
+   "frames 2": [
+    {
+     "_counter": 24,
+     "cmd": "02",
+     "count": 16,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 2
+    }
+   ],
+   "ints": [
+    {
+     "ccw": "001010",
+     "dev": "0500",
+     "residual": 8,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "chaining: read, command-chained read": {
+   "data": [
+    "4f4e452e00000000",
+    "54574f2e00000000"
+   ],
+   "frames": [
+    {
+     "_counter": 19,
+     "cmd": "02",
+     "count": 4,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 2
+    }
+   ],
+   "frames 2": [
+    {
+     "_counter": 20,
+     "cmd": "02",
+     "count": 4,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 2
+    }
+   ],
+   "ints": [
+    {
+     "ccw": "001010",
+     "dev": "0500",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "chaining: read, data-chained read": {
+   "data": [
+    "4f4e450000000000",
+    "0000000000000000"
+   ],
+   "frames": [
+    {
+     "_counter": 21,
+     "cmd": "02",
+     "count": 3,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 2
+    }
+   ],
+   "frames after": [
+    {
+     "_counter": 22,
+     "cmd": "02",
+     "count": 5,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 2
+    }
+   ],
+   "ints": [],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "connection: the hellos": {
+   "first connection": true,
+   "hellos": [
+    {
+     "address": "7f000001",
+     "device": "0500",
+     "flags": "0000",
+     "length": 16,
+     "port is lport": true,
+     "tail": "01000000"
+    },
+    {
+     "address": "7f000001",
+     "device": "0500",
+     "flags": "0180",
+     "length": 16,
+     "port is lport": true,
+     "tail": "01000000"
+    }
+   ],
+   "partner taken": true,
+   "renewed": true
+  },
+  "connection: the partner closes while the machine reads, and comes back": {
+   "another port is closed": true,
+   "data": "414741494e4441540000000000000000",
+   "frames": [
+    {
+     "_counter": 2,
+     "cmd": "02",
+     "count": 8,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 2
+    }
+   ],
+   "frames after the close": [],
+   "frames after the new connection": [],
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0500",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "partner again": true,
+   "partner closed": [],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "control: the machine's, read by the partner": {
+   "after": [
+    {
+     "ccw": "001008",
+     "dev": "0500",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "frames": [
+    {
+     "_counter": 10,
+     "cmd": "07",
+     "count": 1,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 1
+    }
+   ],
+   "ints": [],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "control: the partner's, read by the machine": {
+   "attention": [
+    {
+     "ccw": "000000",
+     "dev": "0500",
+     "residual": 0,
+     "status": "8000"
+    }
+   ],
+   "frames": [
+    {
+     "_counter": 11,
+     "cmd": "14",
+     "count": 8,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 4
+    }
+   ],
+   "sense command byte": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "sense data": "07414348494e4533"
+  },
+  "data: the machine reads, the partner writes as if no Read waited": {
+   "data": "43524f53534544310000000000000000",
+   "frames": [
+    {
+     "_counter": 8,
+     "cmd": "02",
+     "count": 8,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 2
+    }
+   ],
+   "frames after": [],
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0500",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "data: the machine reads, the partner writes, equal counts": {
+   "data": "41424344454647480000000000000000",
+   "frames": [
+    {
+     "_counter": 2,
+     "cmd": "02",
+     "count": 8,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 2
+    }
+   ],
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0500",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "data: the machine reads, the partner writes, read 4, write 8": {
+   "data": "41424344000000000000000000000000",
+   "frames": [
+    {
+     "_counter": 4,
+     "cmd": "02",
+     "count": 4,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 2
+    }
+   ],
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0500",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "data: the machine reads, the partner writes, read 64, write 8": {
+   "data": "41424344454647480000000000000000",
+   "frames": [
+    {
+     "_counter": 3,
+     "cmd": "02",
+     "count": 64,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 2
+    }
+   ],
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0500",
+     "residual": 56,
+     "status": "0c40"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "data: the machine writes first, the partner reads": {
+   "before": [],
+   "frames": [
+    {
+     "_counter": 6,
+     "cmd": "01",
+     "count": 8,
+     "data": "4d414348494e4531",
+     "last": "494e4531",
+     "len": 24,
+     "state": 3
+    }
+   ],
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0500",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "data: the machine writes, the partner reads as if no Write waited": {
+   "frames": [
+    {
+     "_counter": 9,
+     "cmd": "01",
+     "count": 8,
+     "data": "4d414348494e4533",
+     "last": "494e4533",
+     "len": 24,
+     "state": 3
+    }
+   ],
+   "frames after": [],
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0500",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "data: the partner reads 16 first, the machine writes 8": {
+   "attention": [
+    {
+     "ccw": "000000",
+     "dev": "0500",
+     "residual": 0,
+     "status": "8000"
+    }
+   ],
+   "frames": [
+    {
+     "_counter": 7,
+     "cmd": "01",
+     "count": 8,
+     "data": "4d414348494e4532",
+     "last": "494e4532",
+     "len": 24,
+     "state": 4
+    }
+   ],
+   "write": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   }
+  },
+  "data: the partner writes first, the machine reads": {
+   "attention": [
+    {
+     "ccw": "000000",
+     "dev": "0500",
+     "residual": 0,
+     "status": "8000"
+    }
+   ],
+   "data": "5752495454454e210000000000000000",
+   "frames": [
+    {
+     "_counter": 5,
+     "cmd": "02",
+     "count": 8,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 4
+    }
+   ],
+   "read": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "sense command byte": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 7,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "sense data": "01aaaaaaaaaaaaaa"
+  },
+  "extended: X'04'": {
+   "04": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 6,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "data": "0000aaaaaaaaaaaa"
+  },
+  "extended: the machine sets it and writes end-of-file": {
+   "81": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "C3": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 1,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "attention": [
+    {
+     "ccw": "000000",
+     "dev": "0500",
+     "residual": 0,
+     "status": "0400"
+    }
+   ],
+   "frames": [
+    {
+     "_counter": 2,
+     "cmd": "C3",
+     "count": 1,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 4
+    }
+   ],
+   "frames after": [
+    {
+     "_counter": 3,
+     "cmd": "81",
+     "count": 8,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 4
+    }
+   ]
+  },
+  "extended: the partner writes end-of-file while the machine reads": {
+   "data": "0000464441544121",
+   "frames": [
+    {
+     "_counter": 4,
+     "cmd": "02",
+     "count": 8,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 2
+    }
+   ],
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0500",
+     "residual": 0,
+     "status": "0d00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "halt: HALT DEVICE on a waiting read": {
+   "frames": [
+    {
+     "_counter": 14,
+     "cmd": "02",
+     "count": 8,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 2
+    },
+    {
+     "_counter": 15,
+     "cmd": "00",
+     "count": 0,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 5
+    }
+   ],
+   "hdv": {
+    "cc": 1,
+    "csw": "0000100800000006"
+   },
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0500",
+     "residual": 8,
+     "status": "0040"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "halt: HALT DEVICE with nothing waiting": {
+   "frames": [
+    {
+     "_counter": 18,
+     "cmd": "00",
+     "count": 0,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 5
+    }
+   ],
+   "hdv": {
+    "cc": 1,
+    "csw": "0000100800000000"
+   },
+   "ints": []
+  },
+  "halt: HALT I/O on a waiting write": {
+   "frames": [
+    {
+     "_counter": 16,
+     "cmd": "01",
+     "count": 8,
+     "data": "48414c5457524954",
+     "last": "57524954",
+     "len": 24,
+     "state": 3
+    },
+    {
+     "_counter": 17,
+     "cmd": "00",
+     "count": 0,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 5
+    }
+   ],
+   "hio": {
+    "cc": 1,
+    "csw": "0000100800000008"
+   },
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0500",
+     "residual": 0,
+     "status": "0000"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "halt: the partner's reset while the machine reads": {
+   "frames": [
+    {
+     "_counter": 13,
+     "cmd": "02",
+     "count": 8,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 2
+    }
+   ],
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0500",
+     "residual": 8,
+     "status": "0e40"
+    }
+   ],
+   "sense": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 6,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "sense data": "4100aaaaaaaaaaaa",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "large: a block of 4096 bytes each way": {
+   "frames": [
+    {
+     "_counter": 25,
+     "cmd": "01",
+     "count": 4096,
+     "data": "50505050505050505050505050505050",
+     "last": "50505050",
+     "len": 4112,
+     "state": 3
+    }
+   ],
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0500",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "read": {
+    "data": [
+     "70707070",
+     "70707070"
+    ],
+    "frames": [
+     {
+      "_counter": 26,
+      "cmd": "02",
+      "count": 4096,
+      "data": "",
+      "last": "",
+      "len": 16,
+      "state": 2
+     }
+    ],
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "sio": {
+    "cc": 0
+   }
+  },
+  "large: a block of 65519 bytes each way": {
+   "frames": [
+    {
+     "_counter": 27,
+     "cmd": "01",
+     "count": 65519,
+     "data": "08080808080808080808080808080808",
+     "last": "08080808",
+     "len": 65535,
+     "state": 3
+    }
+   ],
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0500",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "read": {
+    "data": [
+     "20202020",
+     "20202020"
+    ],
+    "frames": [
+     {
+      "_counter": 28,
+      "cmd": "02",
+      "count": 65519,
+      "data": "",
+      "last": "",
+      "len": 16,
+      "state": 2
+     }
+    ],
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "sio": {
+    "cc": 0
+   }
+  },
+  "large: a write of 65535 bytes against a read of 65535": {
+   "frames": [],
+   "write": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   }
+  },
+  "mismatch: a read against the partner's waiting read": {
+   "attention": [
+    {
+     "ccw": "000000",
+     "dev": "0500",
+     "residual": 0,
+     "status": "8000"
+    }
+   ],
+   "frames": [],
+   "read": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 8,
+      "status": "9040"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   }
+  },
+  "mismatch: a write against the partner's waiting write": {
+   "attention": [
+    {
+     "ccw": "000000",
+     "dev": "0500",
+     "residual": 0,
+     "status": "8000"
+    }
+   ],
+   "data": "5050505000000000",
+   "frames": [],
+   "frames after": [
+    {
+     "_counter": 12,
+     "cmd": "02",
+     "count": 4,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 4
+    }
+   ],
+   "read": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "write": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 0,
+      "status": "9000"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   }
+  },
+  "read backward": {
+   "data": "aaaaaaaaaaaaaaaa0000000000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "frames": [
+    {
+     "_counter": 2,
+     "cmd": "0C",
+     "count": 8,
+     "data": "",
+     "last": "",
+     "len": 16,
+     "state": 2
+    }
+   ],
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0500",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "sense: after the partner's reset": {
+   "data": "4100aaaaaaaaaaaa",
+   "sense": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 6,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   }
+  },
+  "sense: on an idle side": {
+   "04": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 6,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "04 data": "0000aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "14": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 7,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "14 data": "00aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "E4": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0500",
+      "residual": 9,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "E4 data": "ff308808000001aaaaaaaaaaaaaaaaaa"
+  }
+ },
+ "device": "ctce",
+ "provenance": {
+  "binary": "hercules",
+  "date": "2026-11-18",
+  "host": "Linux x86_64",
+  "interface": "TCP",
+  "masked": "The partner's received frames are compared by command byte, state, count,\nlength and the first bytes of the data; No-op frames (Hercules sends one\nfor each No-op) and the frames before a case (Hercules' start) are left\nout; the frames' counters are kept for reading only.",
+  "version": "4.9.1.54-SDL-g4423125-modified"
+ }
+}

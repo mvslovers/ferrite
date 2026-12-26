@@ -1,0 +1,64 @@
+{
+ "differences": [
+  {
+   "case": "chaining: read data-chained to a read",
+   "path": "*",
+   "kind": "ferrite",
+   "why": "Ferrite on purpose: Ferrite carries the Read's block on into the data-chained CCW, as S/370 data chaining does; Hercules starts a new Read that waits for new frames"
+  },
+  {
+   "case": "mtu 9000: 3 x 8000 + 400",
+   "path": "*",
+   "kind": "ferrite",
+   "why": "Ferrite on purpose: Ferrite delivers inbound frames whole; Hercules cuts frames over 2048 bytes to 2048"
+  },
+  {
+   "case": "queue: 1000 sent at once",
+   "path": "total",
+   "kind": "ferrite",
+   "why": "Beyond the device's block the host side is held back; how many of 1000 datagrams sent at once the host keeps differs (Hercules: the tun queue; Ferrite: the forward's socket buffer)"
+  },
+  {
+   "case": "commands: by code, count 64 with SLI",
+   "path": "03 on 500",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: an immediate command without chaining (No-op) ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "commands: by code, count 64 with SLI",
+   "path": "03 on 501",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: an immediate command without chaining (No-op) ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "commands: by code, count 64 with SLI",
+   "path": "08 on 500",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: a TIC as the first CCW is a program check at initial selection, START I/O cc 1 with the CSW stored (Ferrite); Hercules follows the TIC into the data and presents interruptions"
+  },
+  {
+   "case": "commands: by code, count 64 with SLI",
+   "path": "08 on 501",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: a TIC as the first CCW is a program check at initial selection, START I/O cc 1 with the CSW stored (Ferrite); Hercules follows the TIC into the data and presents interruptions"
+  },
+  {
+   "case": "halt: HDV, HIO, TCH with nothing outstanding",
+   "path": "hdv.csw",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: HDV or HIO with nothing outstanding gives cc 1 and stores the CSW's status portion, zero, the other fields unchanged (GA22-7000-10 pp. 13-21, 13-22, 13-73; Ferrite); Hercules' CTCI stores the CSW of the device's last ending, CE DE"
+  },
+  {
+   "case": "halt: HDV, HIO, TCH with nothing outstanding",
+   "path": "hio.csw",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: HDV or HIO with nothing outstanding gives cc 1 and stores the CSW's status portion, zero, the other fields unchanged (GA22-7000-10 pp. 13-21, 13-22, 13-73; Ferrite); Hercules' CTCI stores the CSW of the device's last ending, CE DE"
+  },
+  {
+   "case": "halt: HDV, HIO, TCH with nothing outstanding",
+   "path": "hdv501.csw",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: HDV or HIO with nothing outstanding gives cc 1 and stores the CSW's status portion, zero, the other fields unchanged (GA22-7000-10 pp. 13-21, 13-22, 13-73; Ferrite); Hercules' CTCI stores the CSW of the device's last ending, CE DE"
+  }
+ ]
+}

@@ -1,0 +1,148 @@
+{
+ "differences": [
+  {
+   "case": "attention: before the first command",
+   "path": "*",
+   "kind": "hercules",
+   "why": "Hercules gives attention only to a side that has executed a command since IPL; Ferrite gives it for the other side's command as the manual does (GA22-6983 pp. 7-9)"
+  },
+  {
+   "case": "chaining: read, data-chained read",
+   "path": "*",
+   "kind": "hercules",
+   "why": "Hercules' error, not modelled: Hercules ends the first CCW's part of the block, loses its rest and lets the data-chained CCW wait as a new Read; Ferrite carries the block on into the chain, as S/370 data chaining does"
+  },
+  {
+   "case": "connection: the partner closes while the machine reads, and comes back",
+   "path": "frames after the new connection",
+   "kind": "ferrite",
+   "why": "On a new connection Ferrite announces its waiting command again; Hercules announces nothing"
+  },
+  {
+   "case": "control: the machine's, read by the partner",
+   "path": "*",
+   "kind": "hercules",
+   "why": "Hercules' Control has no channel end of its own: it waits and ends with channel end and device end when the other side has read it; Ferrite ends it with channel end and gives device end when it is read (GA22-6983 p. 8)"
+  },
+  {
+   "case": "control: the partner's, read by the machine",
+   "path": "*",
+   "kind": "hercules",
+   "why": "Hercules' Sense Command Byte that reads a Control stores its whole count, the command byte and then what its buffer held, residual zero; Ferrite stores the command byte (GA22-6983 p. 9). On the wire the frame of the reading has Ferrite's count 1 (the event carries none), Hercules' its CCW's; neither looks at it"
+  },
+  {
+   "case": "data: the machine reads, the partner writes, read 4, write 8",
+   "path": "ints",
+   "kind": "hercules",
+   "why": "Incorrect length; Hercules gives it only to a reader whose count exceeds the write, Ferrite by the manual's table (GA22-6983 p. 13: equal counts, the writer; the reader's count one less, the reader; otherwise both)"
+  },
+  {
+   "case": "data: the machine writes first, the partner reads",
+   "path": "ints",
+   "kind": "hercules",
+   "why": "Incorrect length; Hercules gives it only to a reader whose count exceeds the write, Ferrite by the manual's table (GA22-6983 p. 13: equal counts, the writer; the reader's count one less, the reader; otherwise both)"
+  },
+  {
+   "case": "data: the machine writes, the partner reads as if no Write waited",
+   "path": "ints",
+   "kind": "hercules",
+   "why": "Incorrect length; Hercules gives it only to a reader whose count exceeds the write, Ferrite by the manual's table (GA22-6983 p. 13: equal counts, the writer; the reader's count one less, the reader; otherwise both)"
+  },
+  {
+   "case": "data: the partner reads 16 first, the machine writes 8",
+   "path": "write.ints",
+   "kind": "hercules",
+   "why": "Incorrect length; Hercules gives it only to a reader whose count exceeds the write, Ferrite by the manual's table (GA22-6983 p. 13: equal counts, the writer; the reader's count one less, the reader; otherwise both)"
+  },
+  {
+   "case": "extended: X'04'",
+   "path": "*",
+   "kind": "hercules",
+   "why": "X'04' is Hercules' basic sense of two bytes; in extended mode Ferrite's X'04' is Sense Adapter State, one byte (GA22-6983 p. 6)"
+  },
+  {
+   "case": "extended: the machine sets it and writes end-of-file",
+   "path": "C3",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: an immediate command without chaining (a Modified No-op) ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "extended: the machine sets it and writes end-of-file",
+   "path": "attention",
+   "kind": "hercules",
+   "why": "In extended mode Hercules presents device end, not attention, for the other side's command; Ferrite attention (GA22-6983 pp. 7-9)"
+  },
+  {
+   "case": "extended: the machine sets it and writes end-of-file",
+   "path": "frames after",
+   "kind": "ferrite",
+   "why": "The frame of Write End-of-File has Ferrite's count 1 (the event carries none), Hercules' its CCW's; neither looks at it"
+  },
+  {
+   "case": "extended: the partner writes end-of-file while the machine reads",
+   "path": "*",
+   "kind": "hercules",
+   "why": "Hercules ends the Read with unit exception and stores two bytes of zeros, residual zero; Ferrite ends it with unit exception without data (GA22-6983 p. 10), incorrect length as the count is not reached"
+  },
+  {
+   "case": "halt: HALT DEVICE on a waiting read",
+   "path": "*",
+   "kind": "hercules",
+   "why": "HALT I/O or HALT DEVICE on a waiting command; Hercules' interruption has status zero, Ferrite's channel end and device end (GA22-6983 p. 11); the count of the CSW stored with cc 1 differs"
+  },
+  {
+   "case": "halt: HALT I/O on a waiting write",
+   "path": "*",
+   "kind": "hercules",
+   "why": "HALT I/O or HALT DEVICE on a waiting command; Hercules' interruption has status zero, Ferrite's channel end and device end (GA22-6983 p. 11); the count of the CSW stored with cc 1 differs"
+  },
+  {
+   "case": "halt: HALT DEVICE with nothing waiting",
+   "path": "*",
+   "kind": "hercules",
+   "why": "Hercules tells the other side of a HALT DEVICE with nothing waiting (a halt frame) and stores a CSW with count zero; on Ferrite the halt of a device with nothing working does not reach the adapter, and the CSW is the device's last"
+  },
+  {
+   "case": "halt: the partner's reset while the machine reads",
+   "path": "*",
+   "kind": "hercules",
+   "why": "The other side's halt or reset ends a waiting Read with unit check on Hercules in compatibility mode too; Ferrite with channel end and device end, unit check only in extended mode (GA22-6983 p. 11). X'04' is Hercules' basic sense of two bytes (41 00 after the other side's halt or reset); in compatibility mode Ferrite's X'04' is Sense Command Byte (GA22-6983 Fig. 1)"
+  },
+  {
+   "case": "large: a write of 65535 bytes against a read of 65535",
+   "path": "*",
+   "kind": "ferrite",
+   "why": "A Write over 65,519 bytes ships the first 65,519, what a frame's 16-bit length holds; Hercules' length wraps and its frame is not one (its Read never ends)"
+  },
+  {
+   "case": "mismatch: a read against the partner's waiting read",
+   "path": "*",
+   "kind": "hercules",
+   "why": "A command that does not fit; Hercules gives cc 0 and then busy and attention in an interruption, Ferrite busy and attention at START I/O, cc 1 (GA22-6983 pp. 7, 13, Fig. 3)"
+  },
+  {
+   "case": "mismatch: a write against the partner's waiting write",
+   "path": "*",
+   "kind": "hercules",
+   "why": "A command that does not fit; Hercules gives cc 0 and then busy and attention in an interruption, Ferrite busy and attention at START I/O, cc 1 (GA22-6983 pp. 7, 13, Fig. 3)"
+  },
+  {
+   "case": "read backward",
+   "path": "*",
+   "kind": "hercules",
+   "why": "Hercules' error, not modelled: Hercules' Read Backward stores the data of the Read before it (zeros on a fresh machine) and leaves its own for the next Read; Ferrite stores the data backward from the CCW's address"
+  },
+  {
+   "case": "sense: after the partner's reset",
+   "path": "*",
+   "kind": "hercules",
+   "why": "X'04' is Hercules' basic sense of two bytes (41 00 after the other side's halt or reset); in compatibility mode Ferrite's X'04' is Sense Command Byte (GA22-6983 Fig. 1)"
+  },
+  {
+   "case": "sense: on an idle side",
+   "path": "*",
+   "kind": "hercules",
+   "why": "X'04' is Hercules' basic sense of two bytes (41 00 after the other side's halt or reset); in compatibility mode Ferrite's X'04' is Sense Command Byte (GA22-6983 Fig. 1); X'E4' is Hercules' Sense ID (FF 3088 08 0000 01), Ferrite's Sense Command Byte (GA22-6983 has no Sense ID)"
+  }
+ ]
+}
