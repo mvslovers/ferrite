@@ -210,16 +210,21 @@ class Case:
         self.lport, self.rport = base, base + 1
         rport = self.rport if partner_listens else base + 5
         self.p = Partner(self.rport, partner_listens)
-        if backend == 'hercules':
-            self.m = machine.Hercules(binary, workdir, [
-                '0602 TCPNJE 2703 LNODE=HERE RNODE=PART LPORT=%d RPORT=%d RHOST=127.0.0.1'
-                % (self.lport, rport)], port=base + 2)
-        else:
-            self.m = machine.Ferrite(
-                binary, workdir, FERRITE_IOCP,
-                '[device."602"]\nbackend = "tcpnje"\nlnode = "HERE"\nrnode = "PART"\n'
-                'lport = %d\nrhost = "127.0.0.1"\nrport = %d\n' % (self.lport, rport),
-                FERRITE_LINE)
+        try:
+            if backend == 'hercules':
+                self.m = machine.Hercules(binary, workdir, [
+                    '0602 TCPNJE 2703 LNODE=HERE RNODE=PART LPORT=%d RPORT=%d RHOST=127.0.0.1'
+                    % (self.lport, rport)], port=base + 2)
+            else:
+                self.m = machine.Ferrite(
+                    binary, workdir, FERRITE_IOCP,
+                    '[device."602"]\nbackend = "tcpnje"\nlnode = "HERE"\nrnode = "PART"\n'
+                    'lport = %d\nrhost = "127.0.0.1"\nrport = %d\n' % (self.lport, rport),
+                    FERRITE_LINE)
+        except BaseException:
+            # No partner left when the start fails.
+            self.p.close()
+            raise
         self.reads, self.begun = [], None
 
     def start(self, ccws):

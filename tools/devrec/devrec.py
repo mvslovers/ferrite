@@ -18,6 +18,7 @@ import json
 import os
 import platform
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,14 @@ DEVICES = ('ctci', 'ctct', 'ctce', 'tcpnje', 'console')
 
 # Not compared: times, and keys that begin with `_` (kept for reading).
 IGNORED = {'t', 'tod', 'delay_ms'}
+
+# A leaf that one side does not have.
+ABSENT = '(nothing)'
+
+# Seconds for each check of `check all`, which take under three minutes
+# together: less than CI gives the step, so that one that hangs does not cost
+# the results of the others.
+LIMIT = 600
 
 
 def observe(device, backend, binary, good=lambda data: True):
@@ -86,11 +95,38 @@ def flatten(value, path=''):
     return {path: value}
 
 
-def known(expected, case, path):
-    for e in expected:
-        if e['case'] == case and (e.get('path', '*') == '*' or path.startswith(e['path'])):
-            return e
-    return None
+def below(path, top):
+    """Whether the leaf `path` is `top` or lies below it; every leaf lies
+    below `*`. ints[1 is no part of ints[10]."""
+    return top == '*' or path == top or path.startswith((top + '.', top + '['))
+
+
+def known(entry, ref, got):
+    """What an entry of expected/ says of its case: the leaves whose
+    difference it explains, and what is wrong with it. `ref` and `got` are
+    the case's leaves on Hercules and on Ferrite. The entry holds what
+    Ferrite gives at its path, so that it explains this one behaviour and
+    not whatever else comes there; only the leaves it lists in `varies` may
+    have any value."""
+    top = entry.get('path', '*')
+    if 'ferrite' not in entry:
+        return set(), ['%s: the entry does not say what Ferrite gives' % top]
+    says = flatten(entry['ferrite'], '' if top == '*' else top)
+    leaves = {p for p in set(ref) | set(got) | set(says) if below(p, top)}
+    explained, wrong = set(), []
+    for p in sorted(leaves):
+        is_, was = got.get(p, ABSENT), says.get(p, ABSENT)
+        if p in entry.get('varies', ()) and ABSENT not in (is_, was):
+            explained.add(p)
+        elif is_ != was:
+            wrong.append('%s: Hercules %r, Ferrite %r, not %r as expected'
+                         % (p, ref.get(p, ABSENT), is_, was))
+        if is_ != ref.get(p, ABSENT):
+            # One that is not as expected is told above, and only there.
+            explained.add(p)
+    if not explained and not wrong:
+        wrong.append('%s: expected to differ, and does not: the entry goes' % top)
+    return explained, wrong
 
 
 def compare(device, reference, observed):
@@ -98,51 +134,87 @@ def compare(device, reference, observed):
         expected = json.load(f)['differences']
     ref, got = reference['cases'], observed['cases']
     bad = known_n = 0
-    for case in sorted(set(ref) | set(got)):
+    for case in sorted(set(ref) | set(got) | {e['case'] for e in expected}):
         if case not in ref or case not in got:
-            print('%s: only in %s' % (case, 'the reference' if case in ref else 'the run'))
+            print('%s: only in %s' % (case, 'the reference' if case in ref else
+                                      'the run' if case in got else 'the expected differences'))
             bad += 1
             continue
         a, b = flatten(ref[case]), flatten(got[case])
-        diffs = [(p, a.get(p), b.get(p)) for p in sorted(set(a) | set(b)) if a.get(p) != b.get(p)]
-        if not diffs:
-            continue
-        for p, x, y in diffs:
-            e = known(expected, case, p)
-            if e:
-                known_n += 1
-            else:
-                bad += 1
-                print('%s: %s: Hercules %r, Ferrite %r' % (case, p, x, y))
-        reasons = sorted({known(expected, case, p)['why'] for p, _, _ in diffs
-                          if known(expected, case, p)})
-        for r in reasons:
+        explained, wrong, reasons = set(), [], set()
+        for e in expected:
+            if e['case'] == case:
+                leaves, faults = known(e, a, b)
+                explained |= leaves
+                wrong += faults
+                if not faults:
+                    known_n += len(leaves)
+                    reasons.add(e['why'])
+        for p in sorted(set(a) | set(b)):
+            x, y = a.get(p, ABSENT), b.get(p, ABSENT)
+            if x != y and p not in explained:
+                wrong.append('%s: Hercules %r, Ferrite %r' % (p, x, y))
+        bad += len(wrong)
+        for w in wrong:
+            print('%s: %s' % (case, w))
+        for r in sorted(reasons):
             print('%s: known: %s' % (case, r))
     n = len(set(ref) & set(got))
     print('%d cases compared; %d known differences, %d not explained' % (n, known_n, bad))
     return bad == 0
 
 
+def end(process):
+    """Ends a check that runs still, and the machine it has started."""
+    if process.poll() is None:
+        if hasattr(os, 'killpg'):
+            os.killpg(process.pid, signal.SIGKILL)
+        else:
+            process.kill()
+        process.wait()
+
+
 def check_all(binary):
     """The check of each device in a process of its own, all at once; what
-    they say, one after the other. True if every one passed."""
-    begun, running = time.monotonic(), {}
+    each says, as soon as it ends. One that does not end within LIMIT
+    seconds has failed. True if every one passed."""
+    begun, running, failed = time.monotonic(), {}, {}
+    try:
+        for device in DEVICES:
+            out = tempfile.TemporaryFile('w+', encoding='utf-8')
+            running[device] = out, subprocess.Popen(  # NOSONAR(S8705) the user's own
+                [sys.executable, os.path.abspath(__file__), 'check', device, binary],
+                stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        while running:
+            for device, (out, process) in list(running.items()):
+                late = time.monotonic() - begun > LIMIT
+                if process.poll() is None and not late:
+                    continue
+                end(process)
+                out.seek(0)
+                print('== %s\n%s' % (device, out.read()))
+                if late:
+                    print('%s: not done within %s s, ended' % (device, LIMIT))
+                sys.stdout.flush()
+                out.close()
+                failed[device] = late or process.returncode != 0
+                del running[device]
+            time.sleep(0.1)
+    finally:
+        for _, process in running.values():
+            end(process)
     for device in DEVICES:
-        out = tempfile.TemporaryFile('w+', encoding='utf-8')
-        running[device] = out, subprocess.Popen(  # NOSONAR(S8705) the user's own
-            [sys.executable, os.path.abspath(__file__), 'check', device, binary],
-            stdout=out, stderr=subprocess.STDOUT)
-    results = []
-    for device, (out, process) in running.items():
-        code = process.wait()
-        out.seek(0)
-        print('== %s\n%s' % (device, out.read()))
-        out.close()
-        results.append((device, code))
-    for device, code in results:
-        print('%s  %s' % ('FAIL' if code else 'PASS', device))
+        print('%s  %s' % ('FAIL' if failed[device] else 'PASS', device))
     print('%d s' % (time.monotonic() - begun))
-    return not any(code for _, code in results)
+    return not any(failed.values())
+
+
+def program(name):
+    """The program to run by its whole path, as each machine runs in a
+    directory of its own: a file, or a name to be found on the PATH."""
+    if not os.path.dirname(name) and not os.path.exists(name):
+        name = shutil.which(name) or name
+    return os.path.abspath(name)
 
 
 def main(argv):
@@ -151,8 +223,7 @@ def main(argv):
         return 2
     verb, device = argv[1], argv[2]
     if verb in ('record', 'run', 'check') and len(argv) > 3:
-        # Each machine runs in a directory of its own.
-        argv[3] = os.path.abspath(argv[3])
+        argv[3] = program(argv[3])
     if verb == 'record':
         out = argv[4] if len(argv) > 4 else os.path.join(HERE, 'ref', device + '.json')
         data = observe(device, 'hercules', argv[3])

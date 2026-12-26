@@ -3,540 +3,765 @@
   {
    "case": "commands: HALT I/O on a waiting Read",
    "path": "ints",
+   "ferrite": [
+    {
+     "residual": 1012,
+     "status": "0e00",
+     "when": "at once"
+    }
+   ],
    "kind": "ferrite",
    "why": "HALT I/O on a waiting Read ends it as the 2703's (GA27-2703-2 pp. 62-63: unit check, lost data); Hercules' TCPNJE gives channel end, device end and unit exception"
   },
   {
    "case": "commands: Sense, a Write without Enable",
    "path": "Sense after it",
+   "ferrite": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "stored": [
+     "40"
+    ]
+   },
    "kind": "ferrite",
    "why": "A Write on a line not enabled ends with intervention required before any data, as the 2703 model does; Hercules' TCPNJE gives command reject (sense X'80') with its data taken"
   },
   {
    "case": "commands: Sense, a Write without Enable",
    "path": "Write without Enable",
+   "ferrite": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 2,
+      "status": "0e00",
+      "when": "at once"
+     }
+    ],
+    "stored": []
+   },
    "kind": "ferrite",
    "why": "A Write on a line not enabled ends with intervention required before any data, as the 2703 model does; Hercules' TCPNJE gives command reject (sense X'80') with its data taken"
   },
   {
    "case": "connection: Disable on a signed-on link",
    "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "partner": []
+   },
    "kind": "ferrite",
    "why": "Disable on a leased line ends at once and keeps the connection; Hercules' TCPNJE gives an interruption and closes the connection"
   },
   {
    "case": "connection: an OPEN while the link is up",
    "path": "partner",
+   "ferrite": [
+    {
+     "kind": "NAK",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 2,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    },
+    {
+     "what": "closed"
+    }
+   ],
    "kind": "ferrite",
    "why": "An OPEN while the link has its connection gets NAK reason 2 and the link stays (a model choice); Hercules' TCPNJE closes the link's connection too"
   },
   {
    "case": "connection: the partner opens while no program drives the line",
    "path": "8 s after the last turn",
+   "ferrite": "refused",
    "kind": "ferrite",
    "why": "The station listens only while a program drives the line (RSCS deactivates a link whose OPEN got ACK and whose SYN NAK got no answer, and tries again when the host refuses); Hercules' TCPNJE listens from its first refused connect on, whatever its guest does"
   },
   {
    "case": "connection: the partner opens with SYN NAK",
    "path": "SOH ENQ 1 after SYN NAK.stored[0]",
+   "ferrite": "103d",
    "kind": "ferrite",
    "why": "The 2703 does not store SYN (GA27-2703-2 Fig. 15), so the far station's SYN NAK is read as DLE NAK, the two bytes that a program at the 2703 takes for a NAK; Hercules' TCPNJE gives its guest SYN NAK"
   },
   {
    "case": "connection: the partner opens with SYN NAK",
    "path": "SOH ENQ after the partner ACK 0.partner",
+   "ferrite": [],
    "kind": "ferrite",
    "why": "The guest's SOH ENQ does not cross while a record of the partner waits to be read, and the guest reads that record (RSCS deactivates its link at a SOH ENQ where it expects the signon record); Hercules' TCPNJE sends it"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "data 81.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "data 81.partner",
+   "ferrite": [
+    {
+     "records": [
+      "1002818fcf9a80c4f8f1404040404000"
+     ],
+     "what": "block"
+    }
+   ],
    "kind": "hercules",
    "why": "Once signed on, Ferrite sends each of the machine's transmissions at once, as the 2703 puts a Write's characters on the line (GA27-2703-2 pp. 48-49), each in a block of the wire of its own; Hercules' TCPNJE keeps them until the machine's next null block or DLE ACK 0 and sends them then, in one block. The records, their order and the reset count after null blocks that did not cross are the same"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "data 81.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "data 83.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "data 83.partner",
+   "ferrite": [
+    {
+     "records": [
+      "1002a48fcf9a80c4f8f3404040404000"
+     ],
+     "what": "block"
+    }
+   ],
    "kind": "hercules",
    "why": "Once signed on, Ferrite sends each of the machine's transmissions at once, as the 2703 puts a Write's characters on the line (GA27-2703-2 pp. 48-49), each in a block of the wire of its own; Hercules' TCPNJE keeps them until the machine's next null block or DLE ACK 0 and sends them then, in one block. The records, their order and the reset count after null blocks that did not cross are the same"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "data 83.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "data 86.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "data 86.partner",
+   "ferrite": [
+    {
+     "records": [
+      "1002a78fcf9a80c4f8f6404040404000"
+     ],
+     "what": "block"
+    }
+   ],
    "kind": "hercules",
    "why": "Once signed on, Ferrite sends each of the machine's transmissions at once, as the 2703 puts a Write's characters on the line (GA27-2703-2 pp. 48-49), each in a block of the wire of its own; Hercules' TCPNJE keeps them until the machine's next null block or DLE ACK 0 and sends them then, in one block. The records, their order and the reset count after null blocks that did not cross are the same"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "data 86.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "data 87.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "data 87.partner",
+   "ferrite": [
+    {
+     "records": [
+      "1002878fcf9a80c4f8f7404040404000"
+     ],
+     "what": "block"
+    }
+   ],
    "kind": "hercules",
    "why": "Once signed on, Ferrite sends each of the machine's transmissions at once, as the 2703 puts a Write's characters on the line (GA27-2703-2 pp. 48-49), each in a block of the wire of its own; Hercules' TCPNJE keeps them until the machine's next null block or DLE ACK 0 and sends them then, in one block. The records, their order and the reset count after null blocks that did not cross are the same"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "data 87.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "null 82.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "null 82.partner",
+   "ferrite": [],
    "kind": "hercules",
    "why": "Once signed on, Ferrite sends each of the machine's transmissions at once, as the 2703 puts a Write's characters on the line (GA27-2703-2 pp. 48-49), each in a block of the wire of its own; Hercules' TCPNJE keeps them until the machine's next null block or DLE ACK 0 and sends them then, in one block. The records, their order and the reset count after null blocks that did not cross are the same"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "null 82.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "null 84.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "null 84.partner",
+   "ferrite": [],
    "kind": "hercules",
    "why": "Once signed on, Ferrite sends each of the machine's transmissions at once, as the 2703 puts a Write's characters on the line (GA27-2703-2 pp. 48-49), each in a block of the wire of its own; Hercules' TCPNJE keeps them until the machine's next null block or DLE ACK 0 and sends them then, in one block. The records, their order and the reset count after null blocks that did not cross are the same"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "null 84.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "null 85.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "null 85.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "null 88.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "null 88.partner",
+   "ferrite": [],
    "kind": "hercules",
    "why": "At this turn Hercules' TCPNJE sends the transmissions it kept since the last null block or DLE ACK 0, in one block; Ferrite has sent each at its own turn, in a block of its own (GA27-2703-2 pp. 48-49; SA22-7539-02 12.1: 8192 bytes at most for a TCP send; SC23-0070-03 3.1.1: a job header first in its transmission block)"
   },
   {
    "case": "data: RSCS's null blocks between the machine's blocks",
    "path": "null 88.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: a record that comes while no Read runs",
    "path": "ints[0].residual",
+   "ferrite": 995,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: a record that comes while no Read runs",
    "path": "stored[0]",
+   "ferrite": "1002838fcf9a80e3c8d9c5c54040400026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: an idle link",
    "path": "[0].ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: an idle link",
    "path": "[0].stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: an idle link",
    "path": "[1].ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: an idle link",
    "path": "[1].stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: the machine signs off",
    "path": "ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: the machine signs off",
    "path": "stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: the machine writes ENQ, then NAK",
    "path": "ENQ.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: the machine writes ENQ, then NAK",
    "path": "ENQ.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: the machine writes ENQ, then NAK",
    "path": "NAK.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: the machine writes ENQ, then NAK",
    "path": "NAK.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: the machine's blocks, then ACK 0",
    "path": "ACK 0.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: the machine's blocks, then ACK 0",
    "path": "ACK 0.partner",
+   "ferrite": [],
    "kind": "hercules",
    "why": "At this turn Hercules' TCPNJE sends the transmissions it kept since the last null block or DLE ACK 0, in one block; Ferrite has sent each at its own turn, in a block of its own (GA27-2703-2 pp. 48-49; SA22-7539-02 12.1: 8192 bytes at most for a TCP send; SC23-0070-03 3.1.1: a job header first in its transmission block)"
   },
   {
    "case": "data: the machine's blocks, then ACK 0",
    "path": "ACK 0.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: the machine's blocks, then ACK 0",
    "path": "block FIRST.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: the machine's blocks, then ACK 0",
    "path": "block FIRST.partner",
+   "ferrite": [
+    {
+     "records": [
+      "1002818fcf9a80c6c9d9e2e340404000"
+     ],
+     "what": "block"
+    }
+   ],
    "kind": "hercules",
    "why": "Once signed on, Ferrite sends each of the machine's transmissions at once, as the 2703 puts a Write's characters on the line (GA27-2703-2 pp. 48-49), each in a block of the wire of its own; Hercules' TCPNJE keeps them until the machine's next null block or DLE ACK 0 and sends them then, in one block. The records, their order and the reset count after null blocks that did not cross are the same"
   },
   {
    "case": "data: the machine's blocks, then ACK 0",
    "path": "block FIRST.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: the machine's blocks, then ACK 0",
    "path": "block SECOND.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: the machine's blocks, then ACK 0",
    "path": "block SECOND.partner",
+   "ferrite": [
+    {
+     "records": [
+      "1002828fcf9a80e2c5c3d6d5c4404000"
+     ],
+     "what": "block"
+    }
+   ],
    "kind": "hercules",
    "why": "Once signed on, Ferrite sends each of the machine's transmissions at once, as the 2703 puts a Write's characters on the line (GA27-2703-2 pp. 48-49), each in a block of the wire of its own; Hercules' TCPNJE keeps them until the machine's next null block or DLE ACK 0 and sends them then, in one block. The records, their order and the reset count after null blocks that did not cross are the same"
   },
   {
    "case": "data: the machine's blocks, then ACK 0",
    "path": "block SECOND.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: the partner signs off",
    "path": "ints[0].residual",
+   "ferrite": 1003,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: the partner signs off",
    "path": "stored[0]",
+   "ferrite": "1002818fcff0c20026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: two records in a block, read 1",
    "path": "ints[0].residual",
+   "ferrite": 995,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: two records in a block, read 1",
    "path": "stored[0]",
+   "ferrite": "1002818fcf9a80d6d5c540404040400026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: two records in a block, read 2",
    "path": "ints[0].residual",
+   "ferrite": 995,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "data: two records in a block, read 2",
    "path": "stored[0]",
+   "ferrite": "1002828fcf9a80e3e6d640404040400026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner closes while no turn runs",
    "path": "null 81.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner closes while no turn runs",
    "path": "null 81.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner closes while no turn runs",
    "path": "null 83.ints[0].residual",
+   "ferrite": 1003,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner closes while no turn runs",
    "path": "null 83.stored[0]",
+   "ferrite": "1002908fcff0c20026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner closes while the machine reads",
    "path": "next read.ints[0].residual",
+   "ferrite": 1003,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner closes while the machine reads",
    "path": "next read.stored[0]",
+   "ferrite": "1002908fcff0c20026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner closes, the machine signs off",
    "path": "next read.ints[0].residual",
+   "ferrite": 1003,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner closes, the machine signs off",
    "path": "next read.stored[0]",
+   "ferrite": "1002908fcff0c20026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner closes, the machine signs off",
    "path": "the machine signs off.ints[0].residual",
+   "ferrite": 1003,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner closes, the machine signs off",
    "path": "the machine signs off.stored[0]",
+   "ferrite": "1002908fcff0c20026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner closes, the machine signs off",
    "path": "the partner opens 8 s after the signoff",
+   "ferrite": "refused",
    "kind": "ferrite",
    "why": "After the machine's own signoff the station listens only while a program drives the line (after a lost connection it goes on listening only until the program's signoff, its SOH ENQ or a reset of the line); Hercules' TCPNJE listens on"
   },
   {
    "case": "loss: the partner closes, then opens again",
    "path": "a read after.ints[0].residual",
+   "ferrite": 1003,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner closes, then opens again",
    "path": "a read after.stored[0]",
+   "ferrite": "1002908fcff0c20026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner closes, then opens again",
    "path": "next read.ints[0].residual",
+   "ferrite": 1003,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner closes, then opens again",
    "path": "next read.stored[0]",
+   "ferrite": "1002908fcff0c20026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner opens again before the next turn",
    "path": "null 81.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner opens again before the next turn",
    "path": "null 81.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner opens again before the next turn",
    "path": "null 82",
+   "ferrite": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "103d"
+    ]
+   },
    "kind": "ferrite",
    "why": "Hercules' TCPNJE notices that the partner closed the connection only at its guest's next turn, and takes an OPEN before it as one on a link that is up: NAK reason 2, and it closes the link's connection, so the guest's turns read the made-up signoff at once, with no DLE NAK first; Ferrite's station reads its connection all the time, notices the close at once and takes the OPEN with ACK, and the guest's turns read what the loss owes before the partner's records, DLE NAK and then the made-up signoff, as after a close with no new connection"
   },
   {
    "case": "loss: the partner opens again before the next turn",
    "path": "null 83",
+   "ferrite": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1003,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcff0c20026"
+    ]
+   },
    "kind": "ferrite",
    "why": "Hercules' TCPNJE notices that the partner closed the connection only at its guest's next turn, and takes an OPEN before it as one on a link that is up: NAK reason 2, and it closes the link's connection, so the guest's turns read the made-up signoff at once, with no DLE NAK first; Ferrite's station reads its connection all the time, notices the close at once and takes the OPEN with ACK, and the guest's turns read what the loss owes before the partner's records, DLE NAK and then the made-up signoff, as after a close with no new connection"
   },
   {
    "case": "loss: the partner opens again before the next turn",
    "path": "the partner opens",
+   "ferrite": [
+    {
+     "kind": "ACK",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 0,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    }
+   ],
    "kind": "ferrite",
    "why": "Hercules' TCPNJE notices that the partner closed the connection only at its guest's next turn, and takes an OPEN before it as one on a link that is up: NAK reason 2, and it closes the link's connection, so the guest's turns read the made-up signoff at once, with no DLE NAK first; Ferrite's station reads its connection all the time, notices the close at once and takes the OPEN with ACK, and the guest's turns read what the loss owes before the partner's records, DLE NAK and then the made-up signoff, as after a close with no new connection"
   },
   {
    "case": "restart: the machine starts over after a signoff it read no answer to",
    "path": "SOH ENQ.partner at once",
+   "ferrite": [
+    {
+     "what": "closed"
+    },
+    {
+     "kind": "OPEN",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 0,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    }
+   ],
    "kind": "ferrite",
    "why": "Disable on a leased line keeps the connection, and SOH ENQ on a link past its signon closes it and opens a new one; Hercules' TCPNJE closes the connection at Disable"
   },
   {
    "case": "restart: the machine starts over after a signoff it read no answer to",
    "path": "partner after Enable",
+   "ferrite": [],
    "kind": "ferrite",
    "why": "Disable on a leased line keeps the connection, and SOH ENQ on a link past its signon closes it and opens a new one; Hercules' TCPNJE closes the connection at Disable"
   },
   {
    "case": "signon: I, J, ACK 0 after J",
    "path": "ACK 0.ints[0].residual",
+   "ferrite": 1005,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "signon: I, J, ACK 0 after J",
    "path": "ACK 0.stored[0]",
+   "ferrite": "1002908fcf0026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "signon: I, J, ACK 0 after J",
    "path": "I and J.ints[0].residual",
+   "ferrite": 965,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "signon: I, J, ACK 0 after J",
    "path": "I and J.stored[0]",
+   "ferrite": "1002808fcff0d129d7c1d9e34040404001ffffffff000003f440404040404040404040404040404040001000000026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner opens again with SYN NAK",
    "path": "null 82.ints[0].residual",
+   "ferrite": 1003,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner opens again with SYN NAK",
    "path": "null 82.stored[0]",
+   "ferrite": "1002908fcff0c20026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the partner opens again with SYN NAK",
    "path": "null 83.stored[0]",
+   "ferrite": "103d",
    "kind": "ferrite",
    "why": "The 2703 does not store SYN (GA27-2703-2 Fig. 15), so the far station's SYN NAK is read as DLE NAK, the two bytes that a program at the 2703 takes for a NAK; Hercules' TCPNJE gives its guest SYN NAK"
   },
   {
    "case": "loss: the machine reads the signoff, the partner opens again with SYN NAK",
    "path": "next read.ints[0].residual",
+   "ferrite": 1003,
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the machine reads the signoff, the partner opens again with SYN NAK",
    "path": "next read.stored[0]",
+   "ferrite": "1002908fcff0c20026",
    "kind": "ferrite",
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
    "case": "loss: the machine reads the signoff, the partner opens again with SYN NAK",
    "path": "null 82.stored[0]",
+   "ferrite": "103d",
    "kind": "ferrite",
    "why": "The 2703 does not store SYN (GA27-2703-2 Fig. 15), so the far station's SYN NAK is read as DLE NAK, the two bytes that a program at the 2703 takes for a NAK; Hercules' TCPNJE gives its guest SYN NAK"
   }

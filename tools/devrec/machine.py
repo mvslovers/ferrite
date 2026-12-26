@@ -259,22 +259,33 @@ class Ferrite(Machine):
 
     def wait_for(self, ident, timeout=10, lines=1):
         """The message `ident` (FEnnnnX) and its next `lines - 1` lines;
-        FerriteError for an error message (E) first."""
+        FerriteError for an error message (E) first, or if they have not
+        all come within `timeout` seconds, whatever else Ferrite says.
+        The next lines have no identifier. A message between them, as of
+        a client that connects, is Ferrite's own and is left out."""
         end = time.monotonic() + timeout
-        while True:
+        got = []
+        while len(got) < lines:
+            left = end - time.monotonic()
             try:
-                line = self.messages.get(timeout=max(0.01, end - time.monotonic()))
+                if left <= 0:
+                    raise queue.Empty
+                line = self.messages.get(timeout=left)
             except queue.Empty:
-                raise FerriteError('no %s within %s s' % (ident, timeout))
+                raise FerriteError('no %s within %s s' % (ident, timeout) if not got else
+                                   '%s has %d of %d lines after %s s'
+                                   % (ident, len(got), lines, timeout)) from None
             if line is None:
+                # Whoever asks next is told so too.
+                self.messages.put(None)
                 raise FerriteError('ferrite ended')
-            if line.startswith(ident):
-                got = [line[len(ident) + 1:]]
-                while len(got) < lines:
-                    got.append(self.messages.get(timeout=5).strip())
-                return got
-            if re.match(r'FE\d{4}E', line):
+            if re.match(r'FE\d{4}E ', line):
                 raise FerriteError(line)
+            if not got and line.startswith(ident):
+                got.append(line[len(ident) + 1:])
+            elif got and not re.match(r'FE\d{4}[A-Z] ', line):
+                got.append(line.strip())
+        return got
 
     def command(self, text, ident, lines=1, timeout=10):
         self.p.stdin.write(text + '\n')

@@ -30,7 +30,8 @@ python3 tools/devrec/devrec.py check all target/release/ferrite
 ```
 
 This runs the five checks side by side, in under three minutes, and ends with
-a line `PASS` or `FAIL` for each. The other verbs take one device:
+a line `PASS` or `FAIL` for each. A check that is not done after ten minutes is
+ended and has failed. The other verbs take one device:
 
 ```sh
 python3 tools/devrec/devrec.py check ctci FERRITE
@@ -41,7 +42,8 @@ python3 tools/devrec/devrec.py record ctci HERCULES
 
 - **`check`** runs every case on Ferrite and compares it with
   `ref/DEVICE.json`. Every difference must be one that
-  `expected/DEVICE.json` lists with its reason; then the exit code is 0.
+  `expected/DEVICE.json` lists with its reason and with what Ferrite gives;
+  then the exit code is 0.
 - **`record`** makes the reference anew. HERCULES is the `hercules` program
   that [`tools/oracle/hercules.sh`](../oracle/README.md) builds. `ctci` needs Linux and root:
   Hercules makes tun0 itself, the tool's peer binds the host's address on
@@ -67,8 +69,26 @@ The reference is what Hercules does, not what the manual says. Each entry in
 - **`hercules`**: Hercules differs from the manual, which `why` cites by its
   form number and page, and Ferrite follows the manual.
 
+An entry explains one behaviour, not whatever a case may give:
+
+- **`path`** is where in the case it holds: a key or an index and what is
+  below it (`ints[1]` is not `ints[10]`), or `*` for the whole case.
+- **`ferrite`** is what Ferrite gives there, all of it. Another value fails the
+  check, also where it differs from Hercules already.
+- **`varies`** lists the leaves below it whose value the host decides, such as
+  how many datagrams a socket keeps. They have to be there, with any value.
+
+An entry whose difference is gone fails the check too, and is taken out.
+
 What the manuals ask for is tested in Ferrite's unit tests, for example
 `crates/devices/src/ctci/tests.rs`.
+
+The comparison and the driver have tests of their own, which need Python 3
+alone:
+
+```sh
+python3 -m unittest discover -s tools/devrec
+```
 
 ## How a case runs
 

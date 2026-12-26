@@ -3,90 +3,145 @@
   {
    "case": "no client: write 009",
    "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "status": "0200",
+    "text": ""
+   },
    "kind": "hercules",
    "why": "Hercules deviates from the manual: without a session, and for a command that is none of the console's, Hercules sets cc 0 and presents unit check in an interruption (sense X'40', X'80'); the console's manuals give unit check at initial selection, so START I/O ends with cc 1 and the CSW's status (GA24-3557-3 pp. 15-17; GA22-6942-1 pp. 31, 32), and so on Ferrite"
   },
   {
    "case": "no client: no-op 009",
    "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "status": "0c00"
+   },
    "kind": "hercules",
-   "why": "Hercules deviates from the manual: without a session, and for a command that is none of the console's, Hercules sets cc 0 and presents unit check in an interruption (sense X'40', X'80'); the console's manuals give unit check at initial selection, so START I/O ends with cc 1 and the CSW's status (GA24-3557-3 pp. 15-17; GA22-6942-1 pp. 31, 32), and so on Ferrite; and Hercules deviates from the manual: an immediate command without chaining (No-op, Alarm) ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
+   "why": "Without a session Hercules gives the No-op unit check in an interruption (sense X'40'); the console's No-op is performed when the unit is not ready (GA24-3557-3 pp. 16, 17; GA22-6942-1 p. 32), and an immediate command without chaining ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored, channel end and device end (GA22-7000-10 pp. 13-13, 13-29), and so on Ferrite"
   },
   {
    "case": "write after the client went",
    "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "status": "0200",
+    "text": ""
+   },
    "kind": "hercules",
    "why": "Hercules deviates from the manual: without a session, and for a command that is none of the console's, Hercules sets cc 0 and presents unit check in an interruption (sense X'40', X'80'); the console's manuals give unit check at initial selection, so START I/O ends with cc 1 and the CSW's status (GA24-3557-3 pp. 15-17; GA22-6942-1 pp. 31, 32), and so on Ferrite"
   },
   {
    "case": "command 02",
    "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "status": "0200"
+   },
    "kind": "hercules",
    "why": "Hercules deviates from the manual: without a session, and for a command that is none of the console's, Hercules sets cc 0 and presents unit check in an interruption (sense X'40', X'80'); the console's manuals give unit check at initial selection, so START I/O ends with cc 1 and the CSW's status (GA24-3557-3 pp. 15-17; GA22-6942-1 pp. 31, 32), and so on Ferrite"
   },
   {
    "case": "alarm",
    "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "status": "0c00",
+    "text": "\u0007"
+   },
    "kind": "hercules",
    "why": "Hercules deviates from the manual: an immediate command without chaining (No-op, Alarm) ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
   },
   {
    "case": "sense id",
    "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "status": "0200"
+   },
    "kind": "hercules",
    "why": "Hercules deviates from the manual: Sense ID is none of the console's commands, command reject (GA22-6942-1 p. 31); Hercules answers FF 3215 00 3215 00"
   },
   {
    "case": "write 09 no sli",
    "path": "ints[0].status",
+   "ferrite": "0c40",
    "kind": "hercules",
    "why": "Hercules deviates from the manual: a Write without SLI or data chaining ends with incorrect length, as the attachment asks for one more byte (GA24-3557-3 pp. 16, 17); Hercules gives none"
   },
   {
    "case": "write 130",
    "path": "text",
+   "ferrite": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\r\nXXXX\r\n",
    "kind": "hercules",
    "why": "Hercules deviates from the manual: the line has 126 print positions and the carrier returns at its end (GA24-3550-1 p. 5; GA22-6942-1 p. 32); Hercules sends the 130 characters as one line"
   },
   {
    "case": "write with X00",
    "path": "text",
-   "kind": "hercules",
-   "why": "Ferrite prints every byte, a code without a graphic as a period; Hercules' output ends at the X'00', the rest and the carrier return lost"
+   "ferrite": "AB.CD\r\n",
+   "kind": "ferrite",
+   "why": "Ferrite prints every byte, a code without a graphic as a period, a model choice; Hercules' output ends at the X'00', the rest and the carrier return lost"
   },
   {
    "case": "connect 009",
    "path": "ints",
+   "ferrite": [
+    {
+     "dev": "0009",
+     "residual": 0,
+     "status": "0400"
+    }
+   ],
    "kind": "hercules",
    "why": "When a client connects, Hercules presents the device end and then an interruption with status zero; Ferrite the device end alone (the ready key, GA24-3557-3 p. 18)"
   },
   {
    "case": "connect 00A",
    "path": "ints",
+   "ferrite": [
+    {
+     "dev": "000A",
+     "residual": 0,
+     "status": "0400"
+    }
+   ],
    "kind": "hercules",
    "why": "When a client connects, Hercules presents the device end and then an interruption with status zero; Ferrite the device end alone (the ready key, GA24-3557-3 p. 18)"
   },
   {
-   "case": "pci: a read that waits",
-   "path": "before",
-   "kind": "hercules",
-   "why": "Hercules deviates from the manual: an interruption condition is brought to the program's attention only once, and the PCI conditions are not stacked (GA22-7000-10 pp. 13-44, 13-60); Hercules presents one to three identical interruptions with the PCI's CSW for one PCI flag, Ferrite one"
-  },
-  {
    "case": "pci: a no-op chained to a read",
    "path": "before",
+   "ferrite": [
+    {
+     "csw": "0000100800800000",
+     "dev": "0009"
+    }
+   ],
    "kind": "hercules",
    "why": "Hercules deviates from the manual: an interruption condition is brought to the program's attention only once, and the PCI conditions are not stacked (GA22-7000-10 pp. 13-44, 13-60); Hercules presents one to three identical interruptions with the PCI's CSW for one PCI flag, Ferrite one"
   },
   {
    "case": "pci: a write",
    "path": "ints",
+   "ferrite": [
+    {
+     "csw": "000010080c800000",
+     "dev": "0009"
+    }
+   ],
    "kind": "hercules",
    "why": "A model choice, both allowed by GA22-7000-10 p. 13-44: a program that ends at once presents one interruption on Ferrite, its ending with the PCI; Hercules presents the PCI first, as interruptions of their own, then the ending without it; and Hercules deviates from the manual: an interruption condition is brought to the program's attention only once, and the PCI conditions are not stacked (GA22-7000-10 pp. 13-44, 13-60); Hercules presents one to three identical interruptions with the PCI's CSW for one PCI flag, Ferrite one"
   },
   {
    "case": "pci: a no-op alone",
    "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "csw": "000010080c800000",
+    "ints": []
+   },
    "kind": "hercules",
    "why": "Hercules deviates from the manual: an immediate command without chaining ends at initial selection, so START I/O ends with cc 1 and the status stored, here with the PCI of the CCW (GA22-7000-10 pp. 13-29 item 3, 13-41, 13-44); Hercules gives cc 0, the PCI as interruptions and an interruption with channel end and device end; and Hercules deviates from the manual: an interruption condition is brought to the program's attention only once, and the PCI conditions are not stacked (GA22-7000-10 pp. 13-44, 13-60); Hercules presents one to three identical interruptions with the PCI's CSW for one PCI flag, Ferrite one"
   }
