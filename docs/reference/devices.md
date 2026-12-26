@@ -314,7 +314,8 @@ The punch function only (GA24-3312-9, A21-9033-1, GA21-9124-5;
   the read and print features are not modelled and rejected.
 - Not ready (hopper empty, stacker full): unit check with intervention
   required; device end when ready again.
-- Host side: `punch-file`, text or binary.
+- Host side: `punch-file`, text or binary. While it cannot be written the
+  punch is not ready ([below](#output-that-cannot-be-written)).
 
 ## Printers
 
@@ -389,8 +390,8 @@ chapter 8; `crates/devices/src/printer/ibm3287.rs`. The 3287's own manuals
 - The attributes of SA, SFE and MF have no effect, but for the field
   attribute of SFE and MF. **Not as the 3287:** a type that the order does
   not have is taken, as on the displays; what follows is printed.
-- Model choices: no print time, also in virtual time; the printer is
-  always ready; in an unformatted printout every buffer position takes a
+- Model choices: no print time, also in virtual time; the printer is not
+  ready only while its print file cannot be written; in an unformatted printout every buffer position takes a
   print position, a null printing as a blank; a carrier return becomes a
   carriage return in the print file. Not modelled: the TN3270E printer
   session, SCS, local copy and the printer authorization matrix (a printer
@@ -398,6 +399,26 @@ chapter 8; `crates/devices/src/printer/ibm3287.rs`. The 3287's own manuals
 
 The 1403, 3211 and 3287 give their lines to a `print-file` as text, a
 form feed as `\f`.
+
+### Output that cannot be written
+
+When the host cannot write to a `print-file` or a `punch-file`, as on a full
+file system, the printer or punch is not ready, as a real one that has run
+out of paper or cards:
+
+- The command whose output the file did not take ends as it does otherwise.
+  Its output is kept, and tried again about every second.
+- Every further command but Sense ends with unit check, intervention
+  required (GA24-3312-9 pp. 23, 24, 37, 38, 43; GA24-3543-0 pp. 17, 18;
+  GA23-0061-2 Figure 3-4). MVS tells its operator `IEA000A ...,INT REQ` and
+  waits.
+- Once the file has the kept output, the device is ready and presents device
+  end, and the system goes on. No line or card is lost or written twice.
+
+FE0505E tells the operator the device, the file and the host's error,
+FE0506I that writing works again. What is still not written when the run
+ends is lost; FE0505E says so, and the run ends with failure. The file can
+then end within a line or a card, and the next run appends right behind it.
 
 ## DASD
 

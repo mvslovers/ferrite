@@ -66,9 +66,9 @@ pub struct CardPunch {
     buffer: Card,
     /// The punch is ready: cards in the hopper, room in the stackers.
     ready: bool,
-    /// The punch was ready when last seen: a change to ready is presented
-    /// as device end.
-    was_ready: bool,
+    /// The punch became ready: to be presented as device end
+    /// ([`Device::status`]).
+    became_ready: bool,
     sense: [u8; 4],
     later: Option<(u64, u8)>,
 }
@@ -81,7 +81,7 @@ impl CardPunch {
             punched: Vec::new(),
             buffer: [0x40; 80],
             ready: true,
-            was_ready: true,
+            became_ready: false,
             sense: [0; 4],
             later: None,
         }
@@ -95,6 +95,7 @@ impl CardPunch {
     /// The operator makes the punch ready or not ready (empties the
     /// stacker, loads blank cards, or the punch runs out of them).
     pub fn set_ready(&mut self, ready: bool) {
+        self.became_ready |= ready && !self.ready;
         self.ready = ready;
         if ready {
             self.sense[0] &= !INTERVENTION_REQUIRED;
@@ -185,15 +186,23 @@ impl Device for CardPunch {
         self.later.take()
     }
 
-    /// Device end alone when the punch becomes ready.
+    /// Device end alone when the punch becomes ready; with unit check and
+    /// intervention required if it is not ready again by then
+    /// ([2821] p. 24).
     fn status(&mut self) -> Option<u8> {
-        let became = self.ready && !self.was_ready;
-        self.was_ready = self.ready;
-        became.then_some(unit::DEVICE_END)
+        if !std::mem::take(&mut self.became_ready) {
+            return None;
+        }
+        if self.ready {
+            return Some(unit::DEVICE_END);
+        }
+        self.sense = [INTERVENTION_REQUIRED, 0, 0, 0];
+        Some(unit::DEVICE_END | unit::UNIT_CHECK)
     }
 
     fn reset(&mut self) {
         self.later = None;
+        self.became_ready = false;
     }
 }
 
@@ -308,6 +317,18 @@ mod tests {
             assert_eq!(p.status(), Some(unit::DEVICE_END));
             assert_eq!(p.status(), None);
             assert_eq!(sense(&mut p), 0);
+            // Not ready and ready again before the channel asks, and not
+            // ready once more: device end with unit check.
+            p.set_ready(false);
+            p.set_ready(true);
+            p.set_ready(false);
+            assert_eq!(p.status(), Some(unit::DEVICE_END | unit::UNIT_CHECK));
+            assert_eq!(p.status(), None);
+            assert_eq!(sense(&mut p), INTERVENTION_REQUIRED);
+            // A reset takes it away.
+            p.set_ready(true);
+            p.reset();
+            assert_eq!(p.status(), None);
         }
     }
 

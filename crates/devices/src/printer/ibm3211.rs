@@ -55,6 +55,9 @@ use crate::MILLISECOND;
 
 /// Sense byte 0 bit 0 (p. 18): command reject.
 pub const COMMAND_REJECT: u8 = 0x80;
+/// Sense byte 0, bit 1 (p. 18): intervention required, the printer is not
+/// ready.
+pub const INTERVENTION_REQUIRED: u8 = 0x40;
 /// Sense byte 0 bit 4: data check.
 pub const DATA_CHECK: u8 = 0x08;
 /// Sense byte 0 bit 6: load check.
@@ -174,6 +177,10 @@ pub struct Ibm3211 {
     plb: Vec<u8>,
     sense: [u8; 6],
     later: Option<(u64, u8)>,
+    ready: bool,
+    /// The printer became ready: to be presented as device end
+    /// ([`Device::status`]).
+    became_ready: bool,
 }
 
 impl Default for Ibm3211 {
@@ -188,6 +195,8 @@ impl Default for Ibm3211 {
             plb: vec![0x40; LINE],
             sense: [0; 6],
             later: None,
+            ready: true,
+            became_ready: false,
         }
     }
 }
@@ -337,6 +346,11 @@ impl Device for Ibm3211 {
         if !matches!(command, 0x03 | 0x04) {
             self.sense = [0; 6];
         }
+        // Not ready: intervention required for all but Sense (pp. 17, 18).
+        if !self.ready && command != 0x04 {
+            self.sense = [INTERVENTION_REQUIRED, 0, 0, 0, 0, 0];
+            return unit::UNIT_CHECK;
+        }
         let check = |sense: &mut [u8; 6], byte: usize, bits: u8| {
             sense[byte] |= bits;
             END | unit::UNIT_CHECK
@@ -429,8 +443,23 @@ impl Device for Ibm3211 {
         self.later.take()
     }
 
+    /// Device end alone when the printer becomes ready; with unit check and
+    /// intervention required if it is not ready again by then
+    /// (as the 1403, GA24-3312-9 p. 38).
+    fn status(&mut self) -> Option<u8> {
+        if !std::mem::take(&mut self.became_ready) {
+            return None;
+        }
+        if self.ready {
+            return Some(unit::DEVICE_END);
+        }
+        self.sense = [INTERVENTION_REQUIRED, 0, 0, 0, 0, 0];
+        Some(unit::DEVICE_END | unit::UNIT_CHECK)
+    }
+
     fn reset(&mut self) {
         self.later = None;
+        self.became_ready = false;
         self.sense = [0; 6];
     }
 }
@@ -438,6 +467,14 @@ impl Device for Ibm3211 {
 impl Output for Ibm3211 {
     fn take_text(&mut self) -> String {
         text(&std::mem::take(&mut self.printed))
+    }
+
+    fn set_ready(&mut self, ready: bool) {
+        self.became_ready |= ready && !self.ready;
+        self.ready = ready;
+        if ready {
+            self.sense[0] &= !INTERVENTION_REQUIRED;
+        }
     }
 }
 

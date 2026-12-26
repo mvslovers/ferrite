@@ -90,6 +90,14 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - INSERT CHARACTERS UNDER MASK with a mask of zero, which leaves its
   register as it is, is no general-register-alteration event of
   program-event recording (PER). It was reported as one.
+- A line of a printer (1403, 3211, 3287) or a card of a punch that the host
+  cannot write to its file, as on a full file system, is no longer lost
+  without a word. The output is kept, the operator is told (FE0505E), and
+  the device is not ready: the system sees intervention required, as with a
+  printer that has run out of paper, and goes on when the file can be
+  written again. What is still not written when the run ends is lost, and
+  FE0505E says so. ([Output that cannot be
+  written](docs/reference/devices.md#output-that-cannot-be-written))
 
 ## [1.0.0] - 2026-12-24
 

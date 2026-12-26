@@ -44,9 +44,31 @@ use ferrite_mem::MainStorage;
 pub struct Flushed {
     /// When the change made longest ago and not written yet was made.
     pub oldest: Option<Instant>,
-    /// Writes to the medium fail: the host's error. The device's commands
-    /// end with equipment check until a write succeeds.
-    pub failure: Option<String>,
+    /// Writes to the medium fail. The device's commands end with unit
+    /// check, as [`Failure::effect`] says, until a write succeeds.
+    pub failure: Option<Failure>,
+    /// The device became ready by this flush: it has status of its own to
+    /// present, so the channel is to be signalled ([`Device::status`]).
+    pub ready: bool,
+}
+
+/// Why writes to a device's medium fail, and what its programs see.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failure {
+    /// The host's error.
+    pub error: String,
+    /// What the device's commands get until a write succeeds.
+    pub effect: Effect,
+}
+
+/// What the commands of a device get whose medium cannot be written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effect {
+    /// Equipment check, as a DASD.
+    EquipmentCheck,
+    /// Intervention required, as a printer or a punch that is not ready;
+    /// device end follows when a write succeeds.
+    InterventionRequired,
 }
 
 /// What keeps a device's medium while the device is in use: it packs
