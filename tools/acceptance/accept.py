@@ -713,8 +713,9 @@ class Display:
         except subprocess.TimeoutExpired:
             pass
 
-    def do(self, action, seconds=10):
-        """One action; the lines it gave."""
+    def do(self, action, seconds=10, must=False):
+        """One action; the lines it gave. With `must` an action that s3270
+        answers with `error` fails."""
         try:
             self.proc.stdin.write(action + '\n')
             self.proc.stdin.flush()
@@ -726,13 +727,15 @@ class Display:
                 line = self.answers.get(timeout=max(0.01, end - time.monotonic()))
             except queue.Empty:
                 raise Failed('s3270 did not answer to ' + action)
+            if line == 'error' and must:
+                raise Failed('s3270 answered to %s with an error: %s' % (action, ' '.join(data)))
             if line in ('ok', 'error'):
                 return data
             if line.startswith('data: '):
                 data.append(line[6:].rstrip())
 
-    def text(self):
-        return '\n'.join(self.do('Ascii()'))
+    def text(self, seconds=10):
+        return '\n'.join(self.do('Ascii()', seconds, must=True))
 
     def wait(self, pattern, seconds):
         """The screen, once it has the pattern."""
@@ -1023,15 +1026,27 @@ def job(cpc, line, first):
     until('the job\'s line on the printer 00E', 180, lambda: printed(cpc, line) > before, 1)
 
 
+def first_screen(d, name):
+    """What the system itself writes to a display, once it is asked."""
+    if name == 'mvsce':
+        d.enter()
+        d.wait(r'Logon', 60)
+    elif SYSTEMS[name]['kind'] == 'vm':
+        d.wait(r'VM/370 Online', 60)
+        d.enter()
+    else:
+        d.do('Clear()')
+        d.wait(r'Logon ===>', 60)
+
+
 def logon(run, cpc, stay):
     """A logon at a TN3270 display, a command, and with `stay` no logoff: the
     shutdown meets a user."""
     system = SYSTEMS[cpc.system]
     port = number(cpc.dir, 'cpc.toml', 'tn3270')
+    d = Display(run, port, system.get('lu'))
+    first_screen(d, cpc.system)
     if cpc.system == 'mvsce':
-        d = Display(run, port, system['lu'])
-        d.enter()
-        d.wait(r'Logon', 60)
         d.enter('LOGON ' + system['user'])
         d.wait(r'PASSWORD', 60)
         d.enter(system['password'])
@@ -1047,8 +1062,6 @@ def logon(run, cpc, stay):
         d.enter('LOGOFF')
         d.wait(r'LOGGED OFF|[Ll]ogon', 60)
     elif system['kind'] == 'vm':
-        d = Display(run, port)
-        d.enter()
         d.enter('LOGON ' + system['user'])
         d.wait(r'ENTER PASSWORD|PASSWORD', 60)
         d.enter(system['password'])
@@ -1064,9 +1077,6 @@ def logon(run, cpc, stay):
         d.enter('LOGOFF')
         d.wait(r'LOGOFF AT|VM/370|Online', 60)
     else:
-        d = Display(run, port, system.get('lu'))
-        d.do('Clear()')
-        d.wait(r'Logon ===>', 60)
         d.enter(system['user'])
         d.wait(r'PASSWORD', 60)
         d.enter(system['password'])
@@ -1099,7 +1109,8 @@ def by_argument(run, cpc):
     order of the first records decides whether it ever answers."""
     lu = SYSTEMS[cpc.system].get('lu')
     d = Display(run, number(cpc.dir, 'cpc.toml', 'tn3270'), lu, argument=True)
-    d.wait(r'\S', 20)
+    d.text(30)                      # it answers once the first screen is there
+    first_screen(d, cpc.system)
     d.do('Disconnect()')
     d.kill()
 
