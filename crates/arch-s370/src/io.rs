@@ -1193,9 +1193,9 @@ impl Io {
     /// After a run of instructions: writes what the devices changed more
     /// than [`WRITE_BACK_AGE`] ago to their media, if that is due, as
     /// [`Self::write_back`] does. Without anything due, one load. Where
-    /// only failed writes are left, everything is written: a device that
-    /// synchronizes its file only then has its turn, and nothing else is
-    /// there to hold the CPU up.
+    /// only failed writes are left, everything is written: nothing else is
+    /// there to hold the CPU up, and what is left then is known to be
+    /// failed writes again.
     #[inline]
     pub fn write_back_due(&self) -> Vec<(u16, Option<Failure>)> {
         let due = self.0.write_back_due.load(Ordering::Relaxed);
@@ -1315,8 +1315,8 @@ impl Io {
         self.0.write_back_due.store(NOT_DUE, Ordering::Release);
         let (mut changes, mut failing) = (Vec::new(), Vec::new());
         let mut oldest: Option<Instant> = None;
-        // Not after a write-back of what is old: a device may have left
-        // something without a time, as an FBA disk its synchronization.
+        // Not after a write-back of what is old: a device whose writes
+        // fail may have left something younger, which was not tried.
         let (mut ready, mut retries_alone) = (false, before.is_none());
         for set in 0..CHANNEL_SETS {
             // The set's devices, as of now: its lock is not held while
@@ -2523,11 +2523,10 @@ mod tests {
         assert!(io.flush_all().is_empty());
     }
 
-    /// A disk that writes as its commands do, and synchronizes its file
-    /// only at a flush of everything, as an FBA disk.
-    struct Synced(Arc<Mutex<Vec<Option<Instant>>>>);
+    /// A device that notes what it is to write, and has nothing left.
+    struct Noted(Arc<Mutex<Vec<Option<Instant>>>>);
 
-    impl Device for Synced {
+    impl Device for Noted {
         fn execute(&mut self, _: u8, _: &mut dyn ferrite_ccw::DataTransfer) -> u8 {
             END
         }
@@ -2537,11 +2536,11 @@ mod tests {
         }
     }
 
-    /// While another device's writes fail, a disk is synchronized as
-    /// without them: at the next wait after a write-back of what is old,
-    /// and with each retry.
+    /// While a device's writes fail, the others are asked to write all they
+    /// have at the next wait after a write-back of what is old, and with
+    /// each retry.
     #[test]
-    fn a_disk_is_synchronized_while_another_output_fails() {
+    fn everything_is_written_while_another_output_fails() {
         let (mut cpu, mem) = setup(&[0x9C, 0x00, 0x06, 0x10]); // SIO X'610'
         let kind = ChannelType::BlockMultiplexer;
         let old = Instant::now().checked_sub(2 * WRITE_BACK_AGE);
@@ -2556,7 +2555,7 @@ mod tests {
         );
         let flushes = Arc::new(Mutex::new(Vec::new()));
         cpu.io
-            .attach(0x650, kind, Box::new(Synced(Arc::clone(&flushes))));
+            .attach(0x650, kind, Box::new(Noted(Arc::clone(&flushes))));
         let taken = || std::mem::take(&mut *flushes.lock().unwrap());
         let io = cpu.io.clone();
         assert_eq!(run(&mut cpu, &mem, 1), [0]);

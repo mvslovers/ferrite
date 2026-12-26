@@ -120,7 +120,8 @@ end of Ferrite, even if you kill it. If the host itself fails, any write of the 
 can be lost, since the host keeps them in its memory for a while, and a compressed
 image can be damaged by that. Check each volume before you go on with it
 (@ug-trouble-crash). If that matters to you, add #cmd("fsync = 5") to the disk in
-#cmd("emio.toml"), for the backend #cmd("ckd") only. Ferrite then has the host write
+#cmd("emio.toml"), for the backend #cmd("ckd") only: a disk with fixed blocks has no
+such setting. Ferrite then has the host write
 to its disk at most five seconds after a write, and only the tracks written since
 then are in danger.]
 

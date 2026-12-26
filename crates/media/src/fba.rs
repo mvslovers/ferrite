@@ -59,17 +59,22 @@ const CACHED_GROUPS: usize = 8;
 pub type Sync = Arc<dyn Fn() -> io::Result<()> + Send + std::marker::Sync>;
 
 /// Synchronizes a file with `sync`, if there is one. Once that failed it
-/// always does, with the first error, which `unknown` keeps.
+/// always does, with the first error, which `unknown` keeps. The error
+/// says that the synchronization failed, and no write.
 fn synchronize(sync: Option<&Sync>, unknown: &mut Option<String>) -> io::Result<()> {
     let Some(sync) = sync else {
         return Ok(());
     };
-    let done = sync();
-    if let Some(e) = unknown {
-        return Err(io::Error::other(e.clone()));
+    if let Err(e) = sync() {
+        unknown.get_or_insert(e.to_string());
     }
-    *unknown = done.as_ref().err().map(|e| e.to_string());
-    done
+    match unknown {
+        None => Ok(()),
+        Some(e) => Err(io::Error::other(format!(
+            "the file could not be synchronized with the host's disk: {e}; it has what was \
+             written, the host's disk may not"
+        ))),
+    }
 }
 
 /// The device header of a CFBA image or shadow file.

@@ -10,6 +10,8 @@
 //! - A CCKD and a CFBA image written and closed with what synchronizes
 //!   them: the close succeeds and the option "opened" goes off; for the
 //!   CCKD also with `fsync = always`, and in a new shadow file.
+//! - What the operator is told of an image that cannot be synchronized:
+//!   before its first write, and of an FBA disk at the end of the run.
 //! - One base read by two drives in one process (D228 Q6 (ii), N6), a
 //!   CCKD and a CFBA image, each drive with shadow files of its own, and
 //!   a CCKD read only by two drives (D141): each drive has a handle of
@@ -166,6 +168,141 @@ fn a_written_cfba_is_closed_with_its_syncer() {
     image.close().unwrap();
     drop(image);
     assert!(!opened(&path), "closed");
+}
+
+/// The image of a drive that cannot be synchronized before its first write
+/// is written, and the operator is told at once, naming the drive: of a CKD
+/// image, and of a CFBA one.
+#[test]
+fn an_image_that_cannot_be_synchronized_is_told() {
+    use ferrite_media::ckd::{CkdImage, Format, Header, SyncFile, Track};
+    use ferrite_media::fba;
+    use std::io::Cursor;
+    let (reports, told) = std::sync::mpsc::channel();
+    let sync: SyncFile = std::sync::Arc::new(|| Err(std::io::Error::other("no sync")));
+    let told = || {
+        let Ok(ferrite_cpc::Input::Unsynced { device, failure }) = told.try_recv() else {
+            panic!("not told");
+        };
+        assert!(told.try_recv().is_err(), "once");
+        ferrite::unsynced(device, &failure).to_string()
+    };
+
+    let header = Header {
+        heads: 30,
+        track_size: 19456,
+        device_type: 0x50,
+        serial: *b"000000000001",
+    };
+    let (new, zlib) = (Cursor::new(Vec::new()), Compression::Zlib);
+    let mut ckd = CkdImage::create_compressed(new, header, 1, Format::Compressed, zlib).unwrap();
+    ferrite::synchronize_ckd(&mut ckd, Fsync::Never, sync.clone(), 0x190, &reports);
+    let track = Track::empty(0, 1).to_bytes(19456).unwrap();
+    ckd.write_track(0, 1, &track).unwrap();
+    let mut other = Track::parse(&track).unwrap();
+    other.records[0].data[0] ^= 1;
+    ckd.write_track(0, 1, &other.to_bytes(19456).unwrap())
+        .unwrap();
+    ckd.write_through().unwrap();
+    let m = told();
+    assert!(
+        m.starts_with("FE0508E 190: ") && m.contains("no sync"),
+        "{m}"
+    );
+
+    let header = fba::Header {
+        blocks: 1000,
+        device_type: 0x70,
+        serial: *b"000000000001",
+    };
+    let new = Cursor::new(Vec::new());
+    let mut cfba = FbaImage::create_compressed(new, header, zlib).unwrap();
+    ferrite::synchronize_fba(&mut cfba, sync, 0x2A0, &reports);
+    cfba.write(7, &[0xF1; 512]).unwrap();
+    let m = told();
+    assert!(
+        m.starts_with("FE0508E 2A0: ") && m.contains("no sync"),
+        "{m}"
+    );
+}
+
+/// The file of an FBA disk that cannot be synchronized with the host's disk:
+/// nothing is told while the run writes to it and its CPU waits, as it is
+/// not tried then, and its commands go on. At the end of the run the
+/// operator is told that the synchronization failed, not that changes are
+/// lost, and the run fails. Of a plain image, and of a CFBA one, which has
+/// FE0508E at its first write.
+#[test]
+fn an_fba_disk_that_cannot_be_synchronized_at_the_end_is_told() {
+    use ferrite_arch_s370::{ChannelType, S370_STANDARD_FACILITIES};
+    use ferrite_ccw::{Start, start};
+    use ferrite_cpc::{Input, Machine, host_tod};
+    use ferrite_devices::fba::{FbaDrive, Model};
+    use ferrite_mem::MainStorage;
+    use std::io::Cursor;
+    let header = Header {
+        blocks: 1000,
+        device_type: 0x70,
+        serial: *b"000000000001",
+    };
+    let empty = || Cursor::new(Vec::new());
+    let plain = Cursor::new(vec![0; 1000 * 512]);
+    let plain = FbaImage::open(plain, 0, None).unwrap();
+    let cfba = FbaImage::create_compressed(empty(), header, Compression::Zlib).unwrap();
+    for (mut image, at_first_write) in [(plain, 0), (cfba, 1)] {
+        let (reports, received) = std::sync::mpsc::channel();
+        let sync = std::sync::Arc::new(|| Err(std::io::Error::other("no sync")));
+        ferrite::synchronize_fba(&mut image, sync, 0x2A0, &reports);
+        let mem = MainStorage::new(64 * 1024);
+        let facilities = S370_STANDARD_FACILITIES;
+        let mut m = Machine::new(1, 0, facilities, host_tod(), mem, reports);
+        let drive = Box::new(FbaDrive::new(image, Model::A1));
+        m.io().attach(0x2A0, ChannelType::BlockMultiplexer, drive);
+        // Define Extent of all blocks with writes permitted, Locate to
+        // write block 7, Write.
+        let program = MainStorage::new(64 * 1024);
+        for (at, bytes) in [
+            (0x100, &[0x63, 0, 0x02, 0, 0x40, 0, 0, 16][..]),
+            (0x108, &[0x43, 0, 0x02, 0x10, 0x40, 0, 0, 8]),
+            (0x110, &[0x41, 0, 0x03, 0, 0, 0, 0x02, 0]),
+            (0x200, &[0xC0, 0, 0x02, 0, 0, 0, 0, 0]),
+            (0x208, &[0, 0, 0, 0, 0, 0, 0x03, 0xE7]),
+            (0x210, &[0x01, 0, 0, 1, 0, 0, 0, 7]),
+            (0x300, &[0xF1; 512]),
+        ] {
+            program.write(at, bytes).unwrap();
+        }
+        for _ in 0..2 {
+            let done = m.io().with_device(0x2A0, |d| start(&program, 0x100, d));
+            let Some(Start::Completed(c)) = done else {
+                panic!("{done:?}");
+            };
+            assert_eq!(c.unit | c.deferred.map_or(0, |(_, s)| s), 0x0C);
+            assert!(m.io().flush_all().is_empty());
+        }
+        let mut last = Vec::new();
+        assert!(ferrite::power_off(
+            &mut m,
+            |message| last.push(message.to_string()),
+            |_| ()
+        ));
+        assert_eq!(last.len(), 1, "{last:?}");
+        assert!(
+            last[0].starts_with("FE0505E 2A0: ")
+                && last[0].contains("could not be synchronized")
+                && last[0].contains("no sync")
+                && !last[0].contains("lost"),
+            "{last:?}"
+        );
+        let told: Vec<_> = received
+            .try_iter()
+            .map(|input| match input {
+                Input::Unsynced { device, .. } => device,
+                _ => panic!("another report"),
+            })
+            .collect();
+        assert_eq!(told, vec![0x2A0; at_first_write]);
+    }
 }
 
 /// One CCKD base read by two drives in one process, each with shadow
