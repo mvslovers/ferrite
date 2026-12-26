@@ -341,20 +341,24 @@ fn bind_address(host: &str) -> String {
 /// `0.0.0.0` is every IPv4 address, `::` every address: most hosts give it
 /// IPv4 as well.
 fn overlap(a: &str, b: &str) -> bool {
-    use std::net::IpAddr;
-    let within = |a: &str, b: &str| match a.parse::<IpAddr>() {
-        Ok(every) if every.is_unspecified() => {
-            every.is_ipv6() || !b.parse::<IpAddr>().is_ok_and(|b| b.is_ipv6())
+    let ip = |a: &str| a.parse::<std::net::IpAddr>().ok();
+    let within = |a: &str, b: &str| match ip(a) {
+        Some(every) if every.is_unspecified() => {
+            every.is_ipv6() || !ip(b).is_some_and(|b| b.is_ipv6())
         }
-        _ => is_localhost(a) && is_part_of_localhost(b),
+        // An IPv6 address has several spellings.
+        Some(one) => ip(b) == Some(one),
+        None => is_localhost(a) && is_part_of_localhost(b),
     };
     a.eq_ignore_ascii_case(b) || within(a, b) || within(b, a)
 }
 
 /// Whether the telnet lines on one port of `a` and `b` are one group
-/// (`TelnetLines`), where they [`overlap`].
+/// (`TelnetLines`): those on 127.0.0.1 and on ::1 are only with one on
+/// `localhost` beside them.
 fn one_group(a: &str, b: &str) -> bool {
-    a == b || (is_part_of_localhost(a) && is_part_of_localhost(b))
+    let joins = |a: &str, b: &str| is_localhost(a) && is_part_of_localhost(b);
+    a == b || joins(a, b) || joins(b, a)
 }
 
 /// Whether `v` is an IPv4 address.
@@ -3612,6 +3616,8 @@ mod tests {
             ("localhost", "192.0.2.1", false, false),
             ("127.0.0.1", "0.0.0.0", true, false),
             ("127.0.0.1", "::", true, false),
+            ("127.0.0.1", "::1", false, false),
+            ("::1", "0:0:0:0:0:0:0:1", true, false),
             ("::1", "0.0.0.0", false, false),
             ("::1", "::", true, false),
             ("0.0.0.0", "::", true, false),

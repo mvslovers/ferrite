@@ -273,9 +273,10 @@ CPC is written all the same.
   a port of a CPC under `$FERRITE_HOME/cpcs/` or in use on this host now
   (FE0839I). For `localhost` a port that another program has on `::1` alone
   is in use too, and the ports move, though the CPC would run without `::1`:
-  a client of `localhost` could reach the other program. That is what is known when the CPC is written, no promise
-  for a later start: a CPC elsewhere is seen only while it runs, and
-  another program can take a port meanwhile.
+  a client of `localhost` could reach the other program. That is what is
+  known when the CPC is written, no promise for a later start: a CPC
+  elsewhere is seen only while it runs, and another program can take a port
+  meanwhile.
 
 A guest's own binds, through X'75' (the facility `tcpip`, as MVS/CE's
 FTP server on port 2121), are named by neither file: no offset moves
