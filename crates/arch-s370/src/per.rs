@@ -417,6 +417,38 @@ mod more_tests {
     }
 
     #[test]
+    fn load_control_is_judged_by_the_controls_before_it() {
+        // LCTL 9,11,X'800'. The controls it loads are not those of its
+        // own events (p. 4-16): the fetch is one with the mask or the
+        // area taken away, and none with them given.
+        let on = [0x4000_FFFF, 0x1000, 0x1000];
+        let no_mask = [0x3000_FFFF, 0x1000, 0x1000];
+        let elsewhere = [0x4000_FFFF, 0x5000, 0x5000];
+        for (before, after, event) in [
+            (on, on, true),
+            (on, no_mask, true),
+            (on, elsewhere, true),
+            (no_mask, on, false),
+            (elsewhere, on, false),
+        ] {
+            let (mut cpu, mem) = setup(&[0xB7, 0x9B, 0x08, 0x00], 0);
+            for (k, value) in after.into_iter().enumerate() {
+                mem.write(0x800 + 4 * k as u64, &u32::to_be_bytes(value))
+                    .unwrap();
+            }
+            cpu.cr[9..12].copy_from_slice(&before);
+            let step = cpu.step(&mem);
+            assert_eq!(cpu.cr[9..12], after);
+            if event {
+                assert_eq!(step, Step::ProgramInterruption(ProgramException::Per));
+                assert_eq!(mem.read_u8(150).unwrap(), FETCH << 4);
+            } else {
+                assert_eq!(step, Step::Executed);
+            }
+        }
+    }
+
+    #[test]
     fn mvcl_reports_the_stores_of_its_completed_units() {
         // MVCL 2,4: 512 bytes from X'3000' to X'FF00', so that the unit
         // at X'10000' (beyond the 64K of storage) is an addressing

@@ -3423,18 +3423,18 @@ fn prohibited_fetch_in_the_area(case: &Case) -> bool {
         let Ok(taken) = cpu.settle(&mem) else {
             return false;
         };
-        // The program interruption of the fetch: its old PSW has the
-        // instruction's address, its code is an access exception's.
-        if round == 1
-            && taken > 0
-            && event
-            && in_area
-            && mem.read_u32(44).is_ok_and(|a| a & 0x00FF_FFFF == ia)
-            && mem
-                .read_u16(142)
-                .is_ok_and(|code| matches!(code, 0x04 | 0x05 | 0x10 | 0x11 | 0x12))
-        {
-            return true;
+        if round == 1 && taken > 0 && event && in_area {
+            // The program interruption of the fetch: its code is an
+            // access exception's, its old PSW has the instruction's
+            // address, advanced by the length stored at 141 unless a
+            // segment- or page-translation exception nullifies (p. 6-8).
+            let advanced = match mem.read_u16(142).unwrap_or(0) {
+                0x04 | 0x05 | 0x12 => u32::from(mem.read_u8(141).unwrap_or(0)),
+                0x10 | 0x11 => 0,
+                _ => return false,
+            };
+            let old = mem.read_u32(44).unwrap_or(0);
+            return (ia + advanced) & 0x00FF_FFFF == old & 0x00FF_FFFF;
         }
         cpu.step(&mem);
     }
@@ -5241,8 +5241,9 @@ fn per_events(case: &Case) -> u32 {
 /// by the PER program interruption (H20); the PER address of a storage- or
 /// register-alteration event of an EX target is that of the next
 /// instruction (H21), and so it is for the target of EXECUTE RELATIVE
-/// LONG; an event of SSM or STNSM that turns PER off is not reported
-/// (H22). Such cases are skipped.
+/// LONG; an event of SSM or STNSM that turns PER off, or of LCTL that
+/// turns the event's mask in CR9 off, is not reported (H22). Such cases
+/// are skipped.
 fn per_deviation(case: &Case) -> bool {
     let events = per_events(case);
     let Some(t) = executed(case) else {
@@ -5308,7 +5309,15 @@ fn per_deviation(case: &Case) -> bool {
     events != 0
         && ((matches!(t[0], 0x8B | 0x8F | 0xDF) || beyond) && register
             || matches!(t[0], 0x0A | 0x80 | 0xAC)
+            || t[0] == 0xB7 && events & !event_masks_after(case) != 0
             || execute_type(case) && events & 0x3 != 0)
+}
+
+/// PER's event masks (CR9 bits 0-3) after a case's instruction.
+fn event_masks_after(case: &Case) -> u32 {
+    let (mut cpu, mem) = setup(case);
+    cpu.step(&mem);
+    cpu.cr[9] >> 28
 }
 
 /// The second parts of the operation codes of MULTIPLY AND ADD and
