@@ -104,7 +104,8 @@
 use std::io::{Read, Seek, Write};
 
 use ferrite_ccw::{
-    Compact, Compacted, DataTransfer, Device, Due, Flushed, Interface, LOCAL, Paths, unit,
+    Compact, Compacted, DataTransfer, Device, Due, Effect, Failure, Flushed, Interface, LOCAL,
+    Paths, unit,
 };
 use ferrite_media::ckd::{CkdImage, Compactor, Record, Track};
 
@@ -4651,7 +4652,11 @@ impl<F: Read + Write + Seek + Send + 'static> Device for Dasd<F> {
         let _ = self.chart.save();
         Flushed {
             oldest: self.image.oldest_change(),
-            failure: self.image.failure().map(str::to_owned),
+            failure: self.image.failure().map(|e| Failure {
+                error: e.to_owned(),
+                effect: Effect::EquipmentCheck,
+            }),
+            ready: false,
         }
     }
 
@@ -9445,7 +9450,7 @@ mod tests {
         assert_eq!(on_disk(&disk, 2), 1);
         let f = d.flush(None);
         assert!(f.oldest.is_some());
-        assert_eq!(f.failure.as_deref(), Some("disk full"));
+        assert_eq!(f.failure.unwrap().error, "disk full");
         // Every command but sense ends with equipment check in initial
         // status; sense reads the equipment check.
         let (s, _) = run(

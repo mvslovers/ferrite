@@ -32,6 +32,11 @@
 //! or a reset of block (p. 50). Without the feature the UCS commands get
 //! command reject (pp. 52, 53).
 //!
+//! Not ready ([`Output::set_ready`]), the printer ends every command but
+//! Sense with unit check alone at initial selection and intervention
+//! required (pp. 36-38); made ready, it presents device end alone, with
+//! unit check if it is not ready again by then (p. 38).
+//!
 //! Model choices: the times of print and carriage motion follow the 1100
 //! lines-per-minute model (p. 59; carriage p. 58.2). A skip to a channel
 //! without a punch does not move the carriage. The field-engineering
@@ -59,6 +64,9 @@ pub mod ibm3287;
 
 /// Sense bit 0 (p. 36): command reject.
 pub const COMMAND_REJECT: u8 = 0x80;
+/// Sense bit 1 (pp. 36, 37): intervention required, the printer is not
+/// ready.
+pub const INTERVENTION_REQUIRED: u8 = 0x40;
 /// Sense bit 4 (p. 37): data check, a code not in the UCS storage.
 pub const DATA_CHECK: u8 = 0x08;
 /// Sense bit 7 (p. 37): channel 9 sensed during the last space.
@@ -92,6 +100,11 @@ pub trait Output: Device {
     /// to ASCII, a new line for each line the form moved, a form feed for
     /// a skip to channel 1.
     fn take_text(&mut self) -> String;
+    /// The operator makes the printer ready or not ready, as by its start
+    /// and stop keys or at the end of the forms. Not ready, it refuses
+    /// every command but Sense with unit check and intervention required;
+    /// when it becomes ready, it presents device end alone.
+    fn set_ready(&mut self, ready: bool);
 }
 
 /// A printed line as text: each code by its character of code page 037,
@@ -183,6 +196,10 @@ pub struct Printer {
     pub ucs: Option<Ucs>,
     sense: u8,
     later: Option<(u64, u8)>,
+    ready: bool,
+    /// The printer became ready: to be presented as device end
+    /// ([`Device::status`]).
+    became_ready: bool,
     /// The next command is the first of its chain.
     first: bool,
     /// The chain began with the gate, and no write, skip, space or load
@@ -204,6 +221,8 @@ impl Default for Printer {
             ucs: None,
             sense: 0,
             later: None,
+            ready: true,
+            became_ready: false,
             first: true,
             after_gate: false,
         }
@@ -358,6 +377,14 @@ impl Output for Printer {
     fn take_text(&mut self) -> String {
         text(&std::mem::take(&mut self.printed))
     }
+
+    fn set_ready(&mut self, ready: bool) {
+        self.became_ready |= ready && !self.ready;
+        self.ready = ready;
+        if ready {
+            self.sense &= !INTERVENTION_REQUIRED;
+        }
+    }
 }
 
 impl Device for Printer {
@@ -366,6 +393,10 @@ impl Device for Printer {
         let first = std::mem::replace(&mut self.first, false);
         if !matches!(command, 0x03 | 0x04) {
             self.sense = 0;
+        }
+        if !self.ready && command != 0x04 {
+            self.sense = INTERVENTION_REQUIRED;
+            return unit::UNIT_CHECK;
         }
         match (command & 0x07, motion(command)) {
             // Sense: one byte, not immediate.
@@ -408,6 +439,20 @@ impl Device for Printer {
         self.later.take()
     }
 
+    /// Device end alone when the printer becomes ready; with unit check and
+    /// intervention required if it is not ready again by then
+    /// (p. 38).
+    fn status(&mut self) -> Option<u8> {
+        if !std::mem::take(&mut self.became_ready) {
+            return None;
+        }
+        if self.ready {
+            return Some(unit::DEVICE_END);
+        }
+        self.sense = INTERVENTION_REQUIRED;
+        Some(unit::DEVICE_END | unit::UNIT_CHECK)
+    }
+
     fn chain_end(&mut self) {
         self.first = true;
         self.after_gate = false;
@@ -415,6 +460,7 @@ impl Device for Printer {
 
     fn reset(&mut self) {
         self.later = None;
+        self.became_ready = false;
         self.chain_end();
     }
 }
@@ -461,6 +507,81 @@ mod tests {
         assert_eq!((c.channel, c.count), (channel::INCORRECT_LENGTH, 8));
         let c = completed(run(&mut p, 0x01, Ccw::SLI, &long));
         assert_eq!(c.channel, 0);
+    }
+
+    /// Not ready, every printer refuses all but Sense and prints nothing;
+    /// ready again, it presents device end once and goes on.
+    #[test]
+    fn not_ready_and_ready_again() {
+        use crate::display::ControlUnit;
+        let model = |unit| ibm3287::Ibm3287::new(unit, ibm3287::Settings::default());
+        // Each with a command that prints a line, one without data, and
+        // its data.
+        let line = ferrite_media::ebcdic::encode("HELLO");
+        let screen = [&[0xC8 | 0x10][..], &line].concat();
+        let printers = [
+            (
+                Box::new(Printer::default()) as Box<dyn Output>,
+                0x09,
+                0x0B,
+                &line,
+            ),
+            (Box::new(Printer::with_ucs()), 0x09, 0xEB, &line),
+            (Box::new(ibm3211::Ibm3211::default()), 0x09, 0x0B, &line),
+            (Box::new(model(ControlUnit::B)), 0x05, 0x0F, &screen),
+            (Box::new(model(ControlUnit::D)), 0x05, 0x0F, &screen),
+        ];
+        for (mut p, write, control, bytes) in printers {
+            let run = |p: &mut dyn Output, command: u8, count: u64| {
+                let mem = MainStorage::new(64 * 1024);
+                mem.write(0x2000, bytes).unwrap();
+                let ccw =
+                    u64::from(command) << 56 | 0x2000u64 << 32 | u64::from(Ccw::SLI) << 24 | count;
+                mem.write(0x100, &ccw.to_be_bytes()).unwrap();
+                let s = start(&mem, 0x100, p);
+                (s, mem.read_u8(0x2000).unwrap())
+            };
+            let n = bytes.len() as u64;
+            assert_eq!(p.status(), None);
+            p.set_ready(false);
+            assert_eq!(p.status(), None);
+            for command in [write, control, 0x03] {
+                let (s, _) = run(&mut *p, command, n);
+                assert!(
+                    matches!(
+                        s,
+                        Start::Rejected {
+                            unit: unit::UNIT_CHECK,
+                            channel: 0
+                        }
+                    ),
+                    "{command:02X}: {s:?}"
+                );
+                let (s, sense) = run(&mut *p, 0x04, 1);
+                assert!(matches!(s, Start::Completed(_)), "{s:?}");
+                assert_eq!(sense, INTERVENTION_REQUIRED, "{command:02X}");
+            }
+            assert_eq!(p.take_text(), "");
+            p.set_ready(true);
+            // Not ready again before the channel asks: with unit check
+            // (GA24-3312-9 p. 38).
+            p.set_ready(false);
+            assert_eq!(p.status(), Some(unit::DEVICE_END | unit::UNIT_CHECK));
+            assert_eq!(p.status(), None);
+            assert_eq!(run(&mut *p, 0x04, 1).1, INTERVENTION_REQUIRED);
+            p.set_ready(true);
+            assert_eq!(p.status(), Some(unit::DEVICE_END));
+            assert_eq!(run(&mut *p, 0x04, 1).1, 0);
+            let (s, _) = run(&mut *p, control, n);
+            assert!(!matches!(s, Start::Rejected { .. }), "{s:?}");
+            run(&mut *p, write, n);
+            assert!(p.take_text().contains("HELLO"));
+            // A reset takes the device end away.
+            p.set_ready(false);
+            p.set_ready(true);
+            p.reset();
+            assert_eq!(p.status(), None);
+        }
     }
 
     #[test]

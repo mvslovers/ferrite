@@ -25,15 +25,19 @@
 //!
 //! Model choices: no print time, also in virtual time (the 3287's own
 //! manual, GA27-3153, is not at hand; in the real-time mode no device
-//! takes its mechanical times, D38). The printer is always ready: paper,
-//! cover and power are not modelled. Read Partition Query on a D unit is
+//! takes its mechanical times, D38). Paper, cover and power are not
+//! modelled: the printer is not ready only while its print file cannot be
+//! written ([`Output::set_ready`]). A printout whose text the file
+//! did not take has ended: it is kept, so it does not end with attention,
+//! device end, unit check and intervention required, upon which a program
+//! prints it again ([CU] Figure 3-6 and p. 3-11, procedure 6). Read Partition Query on a D unit is
 //! not modelled for a printer: an invalid structured field.
 
 use ferrite_ccw::{DataTransfer, Device, unit};
 
 use crate::display::{
-    COMMAND_REJECT, ControlUnit, OPERATION_CHECK, Structured, WCC_88, fetch_all, structured_fields,
-    transfer_time, write_check,
+    COMMAND_REJECT, ControlUnit, INTERVENTION_REQUIRED, OPERATION_CHECK, Structured, WCC_88,
+    fetch_all, structured_fields, transfer_time, write_check,
 };
 use crate::ds3270::{Cell, NONDISPLAY, OperationCheck, Screen, Start, WriteCommand};
 use crate::printer::Output;
@@ -98,6 +102,10 @@ pub struct Ibm3287 {
     sense: u8,
     before: Before,
     later: Option<(u64, u8)>,
+    ready: bool,
+    /// The printer became ready: to be presented as device end
+    /// ([`Device::status`]).
+    became_ready: bool,
     /// The printout not yet taken, as text.
     text: String,
     /// The line of the form the next line prints on, from 0.
@@ -115,6 +123,8 @@ impl Ibm3287 {
             sense: 0,
             before: Before::Other,
             later: None,
+            ready: true,
+            became_ready: false,
             text: String::new(),
             line: 0,
         }
@@ -313,6 +323,12 @@ impl Device for Ibm3287 {
         if !matches!(command, 0x04 | 0x03) {
             self.sense = 0;
         }
+        // Not ready: intervention required for all but Sense, as a display
+        // ([CU] Figure 3-4).
+        if !self.ready && command != 0x04 {
+            self.sense = INTERVENTION_REQUIRED;
+            return unit::UNIT_CHECK;
+        }
         let start = match self.before {
             Before::Other => Start::Cursor,
             Before::Transfer => Start::Current,
@@ -421,6 +437,20 @@ impl Device for Ibm3287 {
         self.later.take()
     }
 
+    /// Device end alone when the printer becomes ready; with unit check and
+    /// intervention required if it is not ready again by then
+    /// (as the 1403, GA24-3312-9 p. 38).
+    fn status(&mut self) -> Option<u8> {
+        if !std::mem::take(&mut self.became_ready) {
+            return None;
+        }
+        if self.ready {
+            return Some(unit::DEVICE_END);
+        }
+        self.sense = INTERVENTION_REQUIRED;
+        Some(unit::DEVICE_END | unit::UNIT_CHECK)
+    }
+
     fn chain_end(&mut self) {
         self.before = Before::Other;
     }
@@ -428,6 +458,7 @@ impl Device for Ibm3287 {
     /// A system reset: back to the default size ([CU] p. 1-20).
     fn reset(&mut self) {
         self.later = None;
+        self.became_ready = false;
         self.before = Before::Other;
         self.buffer.default_size();
     }
@@ -436,6 +467,14 @@ impl Device for Ibm3287 {
 impl Output for Ibm3287 {
     fn take_text(&mut self) -> String {
         std::mem::take(&mut self.text)
+    }
+
+    fn set_ready(&mut self, ready: bool) {
+        self.became_ready |= ready && !self.ready;
+        self.ready = ready;
+        if ready {
+            self.sense &= !INTERVENTION_REQUIRED;
+        }
     }
 }
 

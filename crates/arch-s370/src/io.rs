@@ -48,7 +48,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use ferrite_ccw::{Access, Compact, Completion, ControlUnit, Device, Idaws, Start, Waiting};
+use ferrite_ccw::{
+    Access, Compact, Completion, ControlUnit, Device, Failure, Idaws, Start, Waiting,
+};
 use ferrite_mem::MainStorage;
 
 use crate::compare::{Referenced, Source};
@@ -1137,7 +1139,7 @@ impl Io {
     /// programs that changed them, and the writers pack them. What is
     /// left, a track whose write failed and is tried again, has its
     /// time, as after a run ([`Self::write_back_due`]).
-    pub fn write_back(&self) -> Vec<(u16, Option<String>)> {
+    pub fn write_back(&self) -> Vec<(u16, Option<Failure>)> {
         if self.0.writers.load(Ordering::Acquire) {
             return self.write_back_due();
         }
@@ -1180,7 +1182,7 @@ impl Io {
     /// than [`WRITE_BACK_AGE`] ago to their media, if that is due, as
     /// [`Self::write_back`] does. Without anything due, one load.
     #[inline]
-    pub fn write_back_due(&self) -> Vec<(u16, Option<String>)> {
+    pub fn write_back_due(&self) -> Vec<(u16, Option<Failure>)> {
         let due = self.0.write_back_due.load(Ordering::Relaxed);
         if due == NOT_DUE {
             return Vec::new();
@@ -1285,13 +1287,14 @@ impl Io {
         &self,
         before: Option<Instant>,
         now: Instant,
-    ) -> (Vec<(u16, Option<String>)>, Vec<(u16, String)>) {
+    ) -> (Vec<(u16, Option<Failure>)>, Vec<(u16, String)>) {
         // Nothing is due from here on but what a program changes
         // meanwhile ([`Self::programmed`]) and what this write-back
         // leaves.
         self.0.write_back_due.store(NOT_DUE, Ordering::Release);
         let (mut changes, mut failing) = (Vec::new(), Vec::new());
         let mut oldest: Option<Instant> = None;
+        let mut ready = false;
         for set in 0..CHANNEL_SETS {
             // The set's devices, as of now: its lock is not held while
             // they write.
@@ -1314,11 +1317,12 @@ impl Io {
                 };
                 let f = device.flush(before);
                 drop(device);
+                ready |= f.ready;
                 if f.failure.is_some() != was {
                     turned.push((address, f.failure.clone()));
                 }
                 if let Some(e) = f.failure {
-                    failing.push((address, e));
+                    failing.push((address, e.error));
                 }
                 oldest = match (oldest, f.oldest) {
                     (Some(a), Some(b)) => Some(a.min(b)),
@@ -1338,6 +1342,10 @@ impl Io {
                     changes.push((address, failure));
                 }
             }
+        }
+        if ready {
+            // Device end of a device that became ready.
+            self.signal();
         }
         if let Some(t) = oldest {
             let at = t + WRITE_BACK_AGE;
@@ -2324,6 +2332,68 @@ mod tests {
         old: Arc<AtomicBool>,
     }
 
+    /// Writes to a medium fail.
+    fn disk_full() -> Failure {
+        Failure {
+            error: "disk full".to_owned(),
+            effect: ferrite_ccw::Effect::EquipmentCheck,
+        }
+    }
+
+    /// A printer that the next flush makes ready.
+    struct NotReady {
+        ready: bool,
+        status: Option<u8>,
+    }
+
+    impl Device for NotReady {
+        fn execute(&mut self, _: u8, _: &mut dyn ferrite_ccw::DataTransfer) -> u8 {
+            unit::UNIT_CHECK
+        }
+        fn status(&mut self) -> Option<u8> {
+            self.status.take()
+        }
+        fn flush(&mut self, _: Option<Instant>) -> ferrite_ccw::Flushed {
+            let ready = !std::mem::replace(&mut self.ready, true);
+            if ready {
+                self.status = Some(unit::DEVICE_END);
+            }
+            ferrite_ccw::Flushed {
+                ready,
+                ..ferrite_ccw::Flushed::default()
+            }
+        }
+    }
+
+    /// A device that a write-back makes ready has its device end asked for
+    /// without another signal, though no failure was told of before.
+    #[test]
+    fn a_device_that_a_flush_makes_ready_presents_device_end() {
+        let (mut cpu, mem) = setup(&[
+            0x9C, 0x00, 0x00, 0x0E, // SIO   X'00E'        cc 1, not ready
+            0x9D, 0x00, 0x00, 0x0E, // TIO   X'00E'        cc 0
+            0x9D, 0x00, 0x00, 0x0E, // TIO   X'00E'        cc 1, device end
+            0x9D, 0x00, 0x00, 0x0E, // TIO   X'00E'        cc 0
+        ]);
+        cpu.io.attach(
+            0x00E,
+            ChannelType::ByteMultiplexer,
+            Box::new(NotReady {
+                ready: false,
+                status: None,
+            }),
+        );
+        let io = cpu.io.clone();
+        assert_eq!(run(&mut cpu, &mem, 1), [1]);
+        assert_eq!(mem.read_u8(0x44).unwrap(), unit::UNIT_CHECK);
+        // The signal that attaching the device left is used up, so that the
+        // flush's own is what the next TIO finds.
+        assert_eq!(run(&mut cpu, &mem, 1), [0]);
+        assert!(io.flush_all().is_empty());
+        assert_eq!(run(&mut cpu, &mem, 2), [1, 0]);
+        assert_eq!(mem.read_u8(0x44).unwrap(), unit::DEVICE_END);
+    }
+
     impl Device for Cached {
         fn execute(&mut self, command: u8, data: &mut dyn ferrite_ccw::DataTransfer) -> u8 {
             let now = Instant::now();
@@ -2337,16 +2407,14 @@ mod tests {
         }
         fn flush(&mut self, before: Option<Instant>) -> ferrite_ccw::Flushed {
             self.flushes.lock().unwrap().push(before);
-            let failure = self
-                .fail
-                .load(Ordering::SeqCst)
-                .then(|| "disk full".to_owned());
+            let failure = self.fail.load(Ordering::SeqCst).then(disk_full);
             if failure.is_none() && self.changed.is_some_and(|t| before.is_none_or(|b| t < b)) {
                 self.changed = None;
             }
             ferrite_ccw::Flushed {
                 oldest: self.changed,
                 failure,
+                ready: false,
             }
         }
     }
@@ -2403,7 +2471,7 @@ mod tests {
         fail.store(true, Ordering::SeqCst);
         old.store(true, Ordering::SeqCst);
         assert_eq!(run(&mut cpu, &mem, 2), [1, 0]);
-        let failed = vec![(0x610, Some("disk full".to_owned()))];
+        let failed = vec![(0x610, Some(disk_full()))];
         assert_eq!(io.write_back(), failed);
         let retry = io.0.write_back_due.load(Ordering::Relaxed);
         assert!(retry >= io.nanos(Instant::now() + WRITE_BACK_AGE / 2));
@@ -3497,6 +3565,7 @@ mod tests {
             ferrite_ccw::Flushed {
                 oldest: Some(Instant::now() + 60 * WRITE_BACK_AGE),
                 failure: None,
+                ready: false,
             }
         }
     }
@@ -3586,7 +3655,8 @@ mod tests {
                 }
                 ferrite_ccw::Flushed {
                     oldest: None,
-                    failure: Some("disk full".to_owned()),
+                    failure: Some(disk_full()),
+                    ready: false,
                 }
             }
         }
@@ -3619,7 +3689,7 @@ mod tests {
             changes.extend(c);
             failing.extend(f);
         }
-        assert_eq!(changes, [(0x150, Some("disk full".to_owned()))]);
+        assert_eq!(changes, [(0x150, Some(disk_full()))]);
         assert_eq!(failing.len(), 2);
     }
 

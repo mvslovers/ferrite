@@ -92,7 +92,9 @@
 
 use std::io::{Read, Seek, Write};
 
-use ferrite_ccw::{DataTransfer, Device, Due, Flushed, Interface, LOCAL, Paths, unit};
+use ferrite_ccw::{
+    DataTransfer, Device, Due, Effect, Failure, Flushed, Interface, LOCAL, Paths, unit,
+};
 use ferrite_media::fba::{BLOCK, FbaImage};
 
 use crate::dasd::connection::{self, Place, Reach};
@@ -1747,12 +1749,16 @@ impl<F: Read + Write + Seek + Send + 'static> Device for FbaDrive<F> {
     /// (`before` none) also synchronizes the file with the host's disk.
     fn flush(&mut self, before: Option<std::time::Instant>) -> Flushed {
         let failure = match before {
-            None => self.image.flush().err().map(|e| e.to_string()),
+            None => self.image.flush().err().map(|e| Failure {
+                error: e.to_string(),
+                effect: Effect::EquipmentCheck,
+            }),
             Some(_) => None,
         };
         Flushed {
             oldest: None,
             failure,
+            ready: false,
         }
     }
 

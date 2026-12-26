@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 
 use ferrite_arch_s370::{ChannelType, Psw, RateControl, Reset};
 use ferrite_arch_s370::{FacilityState, NotInstalled};
-use ferrite_ccw::{DataTransfer, Device, Due, Interface, PATHS, Paths};
+use ferrite_ccw::{DataTransfer, Device, Due, Effect, Failure, Flushed, Interface, PATHS, Paths};
 use ferrite_cpc::{ConnectScreen, Connecting, Input, Machine, Request, host_tod};
 use ferrite_devices::console::{Entered, Ibm3215};
 use ferrite_devices::ctca::{self, Ctca};
@@ -935,17 +935,27 @@ fn smaller(device: u16, client: &str, display: Model) -> String {
 }
 
 /// The operator's message when writes to a device's medium began to fail
-/// (FE0505E: the host's error; the device's commands end with equipment
-/// check until a write works) or work again (FE0506I).
-pub fn medium(device: u16, failure: Option<&str>) -> Message {
+/// (FE0505E: the host's error; until a write works a DASD's commands end
+/// with equipment check, a printer or a punch is not ready) or work again
+/// (FE0506I).
+pub fn medium(device: u16, failure: Option<&Failure>) -> Message {
     match failure {
-        Some(e) => Message::error(
-            number::MEDIUM_FAILED,
-            format!(
-                "{device:03X}: writing to its medium failed: {e}; the changes stay in storage, \
-                 its commands end with equipment check until a write works"
-            ),
-        ),
+        Some(Failure { error, effect }) => {
+            let effect = match effect {
+                Effect::EquipmentCheck => {
+                    "the changes stay in storage, its commands end with equipment check until a \
+                     write works"
+                }
+                Effect::InterventionRequired => {
+                    "the output stays in storage, the device is not ready (intervention required) \
+                     until a write works"
+                }
+            };
+            Message::error(
+                number::MEDIUM_FAILED,
+                format!("{device:03X}: writing to its medium failed: {error}; {effect}"),
+            )
+        }
         None => Message::info(
             number::MEDIUM_WORKS,
             format!("{device:03X}: writing to its medium works again"),
@@ -1846,19 +1856,94 @@ pub fn tape_image(path: &Path, o: HetOptions, readonly: bool) -> Result<TapeImag
     Ok(TapeImage::with_options(file, options))
 }
 
-/// A printer whose output is appended to a file as it prints.
-struct PrintFile<P> {
-    printer: P,
-    file: File,
+/// The file of a printer or a punch. What cannot be written, as on a full
+/// file system, is kept and tried again with the write-backs
+/// ([`Device::flush`]); the device is not ready meanwhile, so no more than
+/// the output of one command is kept.
+struct OutputFile<W> {
+    file: W,
+    path: PathBuf,
+    /// The output not in the file yet.
+    unwritten: Vec<u8>,
+    /// Since when writes fail, and the host's error.
+    failing: Option<(std::time::Instant, String)>,
 }
 
-impl<P: Output> Device for PrintFile<P> {
+impl<W: Write> OutputFile<W> {
+    fn new(file: W, path: PathBuf) -> Self {
+        Self {
+            file,
+            path,
+            unwritten: Vec::new(),
+            failing: None,
+        }
+    }
+
+    /// Appends `output`. Whether the file has it all.
+    fn append(&mut self, output: &[u8]) -> bool {
+        self.unwritten.extend_from_slice(output);
+        self.write()
+    }
+
+    /// Writes what the file does not have yet. Whether it has it all then.
+    /// A write may take a part before the next one fails: that part is not
+    /// written again.
+    fn write(&mut self) -> bool {
+        let mut written = 0;
+        let mut error = None;
+        while written < self.unwritten.len() && error.is_none() {
+            match self.file.write(&self.unwritten[written..]) {
+                Ok(0) => error = Some(std::io::ErrorKind::WriteZero.into()),
+                Ok(n) => written += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => error = Some(e),
+            }
+        }
+        self.unwritten.drain(..written);
+        self.failing = error.map(|e: std::io::Error| {
+            let since = self.failing.take().map(|(since, _)| since);
+            (
+                since.unwrap_or_else(std::time::Instant::now),
+                format!("{}: {e}", self.path.display()),
+            )
+        });
+        self.failing.is_none()
+    }
+
+    /// The device's flush: tries again what could not be written; `ready`
+    /// makes the device ready when that works.
+    fn flush(&mut self, ready: impl FnOnce()) -> Flushed {
+        let became = self.failing.is_some() && self.write();
+        if became {
+            ready();
+        }
+        Flushed {
+            oldest: self.failing.as_ref().map(|&(since, _)| since),
+            failure: self.failing.as_ref().map(|(_, error)| Failure {
+                error: error.clone(),
+                effect: Effect::InterventionRequired,
+            }),
+            ready: became,
+        }
+    }
+}
+
+/// A printer whose output is appended to a file as it prints. While the
+/// file cannot be written the printer is not ready, as one without paper:
+/// the command whose output is kept ended as it does, the next one gets
+/// intervention required, and device end tells the program when the file
+/// has the output.
+struct PrintFile<P, W> {
+    printer: P,
+    file: OutputFile<W>,
+}
+
+impl<P: Output, W: Write + Send> Device for PrintFile<P, W> {
     fn execute(&mut self, command: u8, data: &mut dyn DataTransfer) -> u8 {
         let status = self.printer.execute(command, data);
         let text = self.printer.take_text();
-        if !text.is_empty() {
-            let _ = self.file.write_all(text.as_bytes());
-            let _ = self.file.flush();
+        if !text.is_empty() && !self.file.append(text.as_bytes()) {
+            self.printer.set_ready(false);
         }
         status
     }
@@ -1878,6 +1963,10 @@ impl<P: Output> Device for PrintFile<P> {
     fn reset(&mut self) {
         self.printer.reset();
     }
+
+    fn flush(&mut self, _before: Option<std::time::Instant>) -> Flushed {
+        self.file.flush(|| self.printer.set_ready(true))
+    }
 }
 
 /// A printer, with its print file if the backend gives one.
@@ -1890,20 +1979,24 @@ fn printer<P: Output + 'static>(
         Some(Backend::PrintFile { path }) => {
             let path = dir.resolve(path);
             let file = ferrite_media::lock::append(&path)?;
-            Ok(Box::new(PrintFile { printer: p, file }))
+            Ok(Box::new(PrintFile {
+                printer: p,
+                file: OutputFile::new(file, path),
+            }))
         }
         _ => Ok(Box::new(p)),
     }
 }
 
 /// A card punch whose cards are appended to a file as they are punched,
-/// or dropped without one.
-struct PunchFile {
+/// or dropped without one. While the file cannot be written the punch is
+/// not ready, as [`PrintFile`]'s printer.
+struct PunchFile<W> {
     punch: CardPunch,
-    file: Option<(File, DeckFormat)>,
+    file: Option<(OutputFile<W>, DeckFormat)>,
 }
 
-impl Device for PunchFile {
+impl<W: Write + Send> Device for PunchFile<W> {
     fn execute(&mut self, command: u8, data: &mut dyn DataTransfer) -> u8 {
         let status = self.punch.execute(command, data);
         let cards = self.punch.take_cards();
@@ -1918,9 +2011,8 @@ impl Device for PunchFile {
                     }
                 }
             }
-            if !out.is_empty() {
-                let _ = file.write_all(&out);
-                let _ = file.flush();
+            if !out.is_empty() && !file.append(&out) {
+                self.punch.set_ready(false);
             }
         }
         status
@@ -1936,6 +2028,13 @@ impl Device for PunchFile {
 
     fn reset(&mut self) {
         self.punch.reset();
+    }
+
+    fn flush(&mut self, _before: Option<std::time::Instant>) -> Flushed {
+        match &mut self.file {
+            Some((file, _)) => file.flush(|| self.punch.set_ready(true)),
+            None => Flushed::default(),
+        }
     }
 }
 
@@ -4138,7 +4237,7 @@ pub fn device_message(request: Request) -> Result<Message, Request> {
         } => client_size(device, client, display),
         Request::Unattributed { device, client } => unattributed(device, &client),
         // Once per facility, from whichever CPU is first.
-        Request::Medium { device, failure } => medium(device, failure.as_deref()),
+        Request::Medium { device, failure } => medium(device, failure.as_ref()),
         Request::Packing { device, failure } => packing(device, &failure),
         Request::Unsynced { device, failure } => unsynced(device, &failure),
         Request::Notice { device, text } => {
@@ -5444,7 +5543,7 @@ pub fn power_on_reset_with(
                     Some(Backend::PunchFile { path, format }) => {
                         let path = dir.resolve(path);
                         let file = ferrite_media::lock::append(&path)?;
-                        Some((file, *format))
+                        Some((OutputFile::new(file, path), *format))
                     }
                     _ => None,
                 };
@@ -6015,5 +6114,124 @@ mod tests {
         let disks = [disk(0x150, true), disk(0x151, false), disk(0x25A, false)];
         assert_eq!(told(&disks), [alone, two]);
         assert_eq!(told(&disks[..2]).len(), 2);
+    }
+
+    /// A file system with room for so many bytes.
+    #[derive(Clone, Default)]
+    struct Disk {
+        room: Arc<AtomicUsize>,
+        file: Arc<Mutex<Vec<u8>>>,
+    }
+
+    impl Write for Disk {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let n = bytes.len().min(self.room.load(Ordering::Relaxed));
+            if n == 0 {
+                return Err(std::io::ErrorKind::StorageFull.into());
+            }
+            self.room.fetch_sub(n, Ordering::Relaxed);
+            self.file.lock().unwrap().extend_from_slice(&bytes[..n]);
+            Ok(n)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Disk {
+        fn new(room: usize) -> Self {
+            let disk = Self::default();
+            disk.room.store(room, Ordering::Relaxed);
+            disk
+        }
+
+        fn text(&self) -> String {
+            String::from_utf8(self.file.lock().unwrap().clone()).unwrap()
+        }
+    }
+
+    /// Two chained commands at X'100', each with a line of its own.
+    fn two(device: &mut dyn Device, command: u8, lines: [&str; 2]) -> ferrite_ccw::Start {
+        let mem = ferrite_mem::MainStorage::new(64 * 1024);
+        for (i, line) in (0u64..).zip(lines) {
+            let bytes = ferrite_media::ebcdic::encode(line);
+            let at = 0x2000 + i * 0x100;
+            mem.write(at, &bytes).unwrap();
+            let flags = if i == 0 { 0x60 } else { 0x20 };
+            let ccw = u64::from(command) << 56 | at << 32 | flags << 24 | bytes.len() as u64;
+            mem.write(0x100 + 8 * i, &ccw.to_be_bytes()).unwrap();
+        }
+        ferrite_ccw::start(&mem, 0x100, device)
+    }
+
+    /// The disk is full in the middle of the first line: its command ends
+    /// as it does, the chained one is refused and gives no output. A flush
+    /// without room tells the failure and keeps the rest; with room for a
+    /// part it writes that part; with room for all the device is ready,
+    /// presents device end, and the file has each byte once.
+    fn full_and_room_again(device: &mut dyn Device, disk: &Disk, command: u8) {
+        let ferrite_ccw::Start::Completed(c) = two(device, command, ["FIRST", "SECOND"]) else {
+            panic!("not started");
+        };
+        // The CCW after the refused one, and its status alone.
+        assert_eq!(
+            (c.ccw_address, c.unit),
+            (0x110, ferrite_ccw::unit::UNIT_CHECK)
+        );
+        assert_eq!(disk.text(), "FI");
+        let f = device.flush(None);
+        let failure = f.failure.unwrap();
+        assert_eq!(failure.effect, Effect::InterventionRequired);
+        assert!(failure.error.starts_with("out.txt: "), "{failure:?}");
+        assert!(f.oldest.is_some() && !f.ready);
+        disk.room.store(2, Ordering::Relaxed);
+        assert!(device.flush(None).failure.is_some());
+        assert_eq!(disk.text(), "FIRS");
+        assert_eq!(device.status(), None);
+        disk.room.store(1000, Ordering::Relaxed);
+        let ready = Flushed {
+            ready: true,
+            ..Flushed::default()
+        };
+        assert_eq!(device.flush(None), ready);
+        assert_eq!(disk.text(), "FIRST\n");
+        assert_eq!(device.status(), Some(ferrite_ccw::unit::DEVICE_END));
+        assert_eq!(device.flush(None), Flushed::default());
+        two(device, command, ["SECOND", "THIRD"]);
+        assert_eq!(disk.text(), "FIRST\nSECOND\nTHIRD\n");
+    }
+
+    #[test]
+    fn output_that_cannot_be_written_is_kept_and_the_device_not_ready() {
+        let disk = Disk::new(2);
+        let file = OutputFile::new(disk.clone(), "out.txt".into());
+        let printer = Printer::default();
+        full_and_room_again(&mut PrintFile { printer, file }, &disk, 0x09);
+        let disk = Disk::new(2);
+        let file = OutputFile::new(disk.clone(), "out.txt".into());
+        let printer = Ibm3211::default();
+        full_and_room_again(&mut PrintFile { printer, file }, &disk, 0x09);
+        for model in [PunchModel::Ibm2540, PunchModel::Ibm3525] {
+            let disk = Disk::new(2);
+            let file = OutputFile::new(disk.clone(), "out.txt".into());
+            let mut punch = PunchFile {
+                punch: CardPunch::new(model),
+                file: Some((file, DeckFormat::Text)),
+            };
+            full_and_room_again(&mut punch, &disk, 0x01);
+        }
+    }
+
+    #[test]
+    fn the_message_says_what_the_device_does_meanwhile() {
+        let failure = |effect| Failure {
+            error: "disk full".to_owned(),
+            effect,
+        };
+        let dasd = medium(0x190, Some(&failure(Effect::EquipmentCheck))).to_string();
+        assert!(dasd.contains("commands end with equipment check"), "{dasd}");
+        let printer = medium(0x00E, Some(&failure(Effect::InterventionRequired))).to_string();
+        assert!(printer.starts_with("FE0505E 00E: "), "{printer}");
+        assert!(printer.contains("the device is not ready"), "{printer}");
     }
 }

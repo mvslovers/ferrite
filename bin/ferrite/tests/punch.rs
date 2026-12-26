@@ -114,3 +114,54 @@ fn punches_to_files() {
     assert!(cards[85..].iter().all(|&b| b == 0x40));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The punch file cannot be written (`/dev/full`): the first card's
+/// command ends as it does, the chained one gets unit check, the operator
+/// is told once, and the end of the run says that the card is lost.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_card_that_cannot_be_written_is_told() {
+    use ferrite_cpc::Input;
+    let dir = directory("punch-full");
+    cpc(&dir, 0x00D);
+    std::os::unix::fs::symlink("/dev/full", dir.join("pch00d.txt")).unwrap();
+    let d = CpcDirectory::open(&dir).unwrap();
+    let (reports, received) = channel();
+    let mut on = power_on_reset(&d, "default", reports).unwrap();
+    load(&mut on, &d, &d.load_profile("default").unwrap()).unwrap();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let (mut ended, mut told) = (false, Vec::new());
+    while !ended || told.is_empty() {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        match received.recv_timeout(left).expect("no message or no end") {
+            Input::Medium { device, failure } => {
+                told.push(ferrite::medium(device, failure.as_ref()).to_string());
+            }
+            Input::Cpu { report, .. } => {
+                ended |= matches!(report, ferrite_cpc::Report::Ended(Ended::DisabledWait(_)));
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].starts_with("FE0505E 00D: writing to its medium failed: ")
+            && told[0].contains("pch00d.txt: ")
+            && told[0].contains("not ready (intervention required)"),
+        "{told:?}"
+    );
+    // The CSW: unit check at the second CCW.
+    let mut csw = [0u8; 8];
+    on.machine.paused(|_, m| m.read(0x40, &mut csw)).unwrap();
+    assert_eq!(csw[1..5], [0x00, 0x03, 0x10, 0x02], "{csw:02X?}");
+    let mut last = Vec::new();
+    assert!(ferrite::power_off(
+        &mut on.machine,
+        |m| last.push(m.to_string()),
+        |_| ()
+    ));
+    assert_eq!(last.len(), 1, "{last:?}");
+    assert!(last[0].contains("changes are lost"), "{last:?}");
+    drop(on);
+    let _ = std::fs::remove_dir_all(&dir);
+}

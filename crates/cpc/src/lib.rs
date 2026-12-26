@@ -21,6 +21,7 @@ use ferrite_arch_s370::{
     Answer, ChannelType, Configuration, Cpu, Diagnose8, FacilitySet, HostClock, Io, NotInstalled,
     Psw, RunState, Step,
 };
+use ferrite_ccw::Failure;
 use ferrite_devices::display::{ControlUnit, Display, Remote, RemoteState};
 use ferrite_devices::ds3270::{Model, usable_size};
 use ferrite_devices::reader::Card;
@@ -241,8 +242,9 @@ pub enum Input {
     Medium {
         /// The I/O address.
         device: u16,
-        /// The host's error; none when writes work again.
-        failure: Option<String>,
+        /// The host's error, and what the device's commands get; none when
+        /// writes work again.
+        failure: Option<Failure>,
     },
     /// Packing the tracks of a device's image began to fail: the tracks
     /// stay in the file unpacked and are tried again.
@@ -393,8 +395,9 @@ pub enum Request {
     Medium {
         /// The I/O address.
         device: u16,
-        /// The host's error; none when writes work again.
-        failure: Option<String>,
+        /// The host's error, and what the device's commands get; none when
+        /// writes work again.
+        failure: Option<Failure>,
     },
     /// Packing the tracks of a device's image began to fail.
     Packing {
@@ -1409,7 +1412,7 @@ impl Drop for Machine {
 }
 
 /// Sends the changes of the media's states to the service element.
-fn media(s: &Setup, changes: Vec<(u16, Option<String>)>) {
+fn media(s: &Setup, changes: Vec<(u16, Option<Failure>)>) {
     for (device, failure) in changes {
         let _ = s.reports.send(Input::Medium { device, failure });
     }
