@@ -67,7 +67,9 @@ dependencies are not accepted.
    `python3 tools/acceptance/accept.py mvsce-A --programs target/release --out DIR`,
    with a directory outside the repository for its log and its files. It
    needs `s3270` on the `PATH`, without which it leaves out the displays, and
-   downloads the release of MVS/CE, 229 MiB.
+   downloads the release of MVS/CE, 229 MiB. A change of the network or
+   console devices is compared with recordings of Hercules as well, by
+   `python3 tools/devrec/devrec.py check all target/release/ferrite`.
 5. A pull request goes to `main` when CI is green and its newest commit has
    the status `review`. One OK is enough for it: the approval of someone who
    may write to the repository, or an automatic review that found nothing to

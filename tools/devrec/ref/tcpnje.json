@@ -1,0 +1,1349 @@
+{
+ "backend": "hercules",
+ "cases": {
+  "commands: HALT I/O on a waiting Read": {
+   "HIO cc": 1,
+   "cc": 0,
+   "ints": [
+    {
+     "residual": 1012,
+     "status": "0d00",
+     "when": "at once"
+    }
+   ],
+   "stored": [
+    ""
+   ]
+  },
+  "commands: Sense, a Write without Enable": {
+   "Sense after it": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "stored": [
+     "80"
+    ]
+   },
+   "Sense on a fresh line": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "stored": [
+     "00"
+    ]
+   },
+   "Write without Enable": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0e00",
+      "when": "at once"
+     }
+    ],
+    "stored": []
+   }
+  },
+  "connection: Disable on a signed-on link": {
+   "cc": 0,
+   "ints": [
+    {
+     "residual": 0,
+     "status": "0c00",
+     "when": "at once"
+    }
+   ],
+   "partner": [
+    {
+     "what": "closed"
+    }
+   ],
+   "stored": []
+  },
+  "connection: an OPEN for other nodes": {
+   "wrong OHOST": [
+    {
+     "kind": "NAK",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 1,
+     "rhost": "OTHER",
+     "rip": true,
+     "what": "control"
+    },
+    {
+     "what": "closed"
+    }
+   ],
+   "wrong RHOST": [
+    {
+     "kind": "NAK",
+     "ohost": "OTHER",
+     "oip": true,
+     "reason": 1,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    },
+    {
+     "what": "closed"
+    }
+   ]
+  },
+  "connection: an OPEN while the link is up": {
+   "partner": [
+    {
+     "kind": "NAK",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 2,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    },
+    {
+     "what": "closed"
+    },
+    {
+     "what": "closed"
+    }
+   ]
+  },
+  "connection: no one at the partner's port": {
+   "cc": 0,
+   "ints": [
+    {
+     "residual": 0,
+     "status": "0c00",
+     "when": "at once"
+    }
+   ],
+   "stored": [
+    "103d"
+   ]
+  },
+  "connection: the machine opens the link": {
+   "cc": 0,
+   "ints": [
+    {
+     "residual": 0,
+     "status": "0c00",
+     "when": "at once"
+    }
+   ],
+   "partner": [
+    {
+     "kind": "OPEN",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 0,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    }
+   ],
+   "partner after ACK": [
+    {
+     "records": [
+      "012d"
+     ],
+     "what": "block"
+    }
+   ],
+   "stored": [
+    "1070"
+   ]
+  },
+  "connection: the partner opens and says nothing": {
+   "SOH ENQ 1": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "103d"
+    ]
+   },
+   "SOH ENQ 2": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "103d"
+    ]
+   },
+   "first SOH ENQ": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "stored": [
+     "103d"
+    ]
+   },
+   "partner": [
+    {
+     "kind": "ACK",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 0,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    }
+   ]
+  },
+  "connection: the partner opens the link": {
+   "ACK 0": {
+    "cc": 0,
+    "ints": "none",
+    "partner": [
+     {
+      "records": [
+       "1070"
+      ],
+      "what": "block"
+     }
+    ],
+    "stored": [
+     ""
+    ]
+   },
+   "SOH ENQ": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "stored": [
+     "012d"
+    ]
+   },
+   "first SOH ENQ": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "stored": [
+     "103d"
+    ]
+   },
+   "partner": [
+    {
+     "kind": "ACK",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 0,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    }
+   ]
+  },
+  "connection: the partner opens while no program drives the line": {
+   "8 s after the last turn": [
+    {
+     "kind": "ACK",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 0,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    }
+   ],
+   "before the first SOH ENQ": "refused",
+   "first SOH ENQ": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "stored": [
+     "103d"
+    ]
+   }
+  },
+  "connection: the partner opens with SYN NAK": {
+   "SOH ENQ 1 after SYN NAK": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "323d"
+    ]
+   },
+   "SOH ENQ 2 after SYN NAK": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [
+     {
+      "records": [
+       "012d"
+      ],
+      "what": "block"
+     }
+    ],
+    "stored": [
+     "103d"
+    ]
+   },
+   "SOH ENQ after the partner ACK 0": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [
+     {
+      "records": [
+       "012d"
+      ],
+      "what": "block"
+     }
+    ],
+    "stored": [
+     "1070"
+    ]
+   },
+   "first SOH ENQ": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "stored": [
+     "103d"
+    ]
+   },
+   "partner": [
+    {
+     "kind": "ACK",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 0,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    }
+   ]
+  },
+  "data: RSCS's null blocks between the machine's blocks": {
+   "data 81": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   },
+   "data 83": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   },
+   "data 86": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   },
+   "data 87": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   },
+   "null 82": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [
+     {
+      "records": [
+       "1002818fcf9a80c4f8f1404040404000"
+      ],
+      "what": "block"
+     }
+    ],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   },
+   "null 84": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [
+     {
+      "records": [
+       "1002a48fcf9a80c4f8f3404040404000"
+      ],
+      "what": "block"
+     }
+    ],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   },
+   "null 85": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   },
+   "null 88": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [
+     {
+      "records": [
+       "1002a78fcf9a80c4f8f6404040404000",
+       "1002878fcf9a80c4f8f7404040404000"
+      ],
+      "what": "block"
+     }
+    ],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   }
+  },
+  "data: a record that comes while no Read runs": {
+   "cc": 0,
+   "ints": [
+    {
+     "residual": 994,
+     "status": "0c00",
+     "when": "at once"
+    }
+   ],
+   "partner": [],
+   "stored": [
+    "1002838fcf9a80e3c8d9c5c5404040001026"
+   ]
+  },
+  "data: an idle link": [
+   {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   },
+   {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   }
+  ],
+  "data: the machine signs off": {
+   "cc": 0,
+   "ints": [
+    {
+     "residual": 1004,
+     "status": "0c00",
+     "when": "at once"
+    }
+   ],
+   "partner": [
+    {
+     "records": [
+      "1002818fcff0c200"
+     ],
+     "what": "block"
+    }
+   ],
+   "stored": [
+    "1002908fcf001026"
+   ]
+  },
+  "data: the machine writes ENQ, then NAK": {
+   "ENQ": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   },
+   "NAK": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   }
+  },
+  "data: the machine's blocks, then ACK 0": {
+   "ACK 0": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [
+     {
+      "records": [
+       "1002818fcf9a80c6c9d9e2e340404000",
+       "1002828fcf9a80e2c5c3d6d5c4404000"
+      ],
+      "what": "block"
+     }
+    ],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   },
+   "block FIRST": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   },
+   "block SECOND": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   }
+  },
+  "data: the partner signs off": {
+   "cc": 0,
+   "ints": [
+    {
+     "residual": 1002,
+     "status": "0c00",
+     "when": "at once"
+    }
+   ],
+   "partner": [],
+   "stored": [
+    "1002818fcff0c2001026"
+   ]
+  },
+  "data: two records in a block, read 1": {
+   "cc": 0,
+   "ints": [
+    {
+     "residual": 994,
+     "status": "0c00",
+     "when": "at once"
+    }
+   ],
+   "stored": [
+    "1002818fcf9a80d6d5c54040404040001026"
+   ]
+  },
+  "data: two records in a block, read 2": {
+   "cc": 0,
+   "ints": [
+    {
+     "residual": 994,
+     "status": "0c00",
+     "when": "at once"
+    }
+   ],
+   "partner": [],
+   "stored": [
+    "1002828fcf9a80e3e6d64040404040001026"
+   ]
+  },
+  "loss: the machine reads the signoff, the partner opens again with SYN NAK": {
+   "SOH ENQ": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [
+     {
+      "records": [
+       "012d"
+      ],
+      "what": "block"
+     }
+    ],
+    "stored": [
+     "103d"
+    ]
+   },
+   "next read": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1002,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [
+     {
+      "what": "closed"
+     }
+    ],
+    "stored": [
+     "1002908fcff0c2001026"
+    ]
+   },
+   "null 82": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "323d"
+    ]
+   },
+   "null 83": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "103d"
+    ]
+   },
+   "null 84": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "103d"
+    ]
+   },
+   "read at the close": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "stored": [
+     "103d"
+    ]
+   },
+   "the partner opens": [
+    {
+     "kind": "ACK",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 0,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    }
+   ]
+  },
+  "loss: the partner closes while no turn runs": {
+   "null 81": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   },
+   "null 82, 3 s after the close": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "103d"
+    ]
+   },
+   "null 83": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1002,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcff0c2001026"
+    ]
+   },
+   "the partner opens": [
+    {
+     "kind": "ACK",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 0,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    }
+   ]
+  },
+  "loss: the partner closes while the machine reads": {
+   "next read": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1002,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [
+     {
+      "what": "closed"
+     }
+    ],
+    "stored": [
+     "1002908fcff0c2001026"
+    ]
+   },
+   "read": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "stored": [
+     "103d"
+    ]
+   }
+  },
+  "loss: the partner closes, the machine signs off": {
+   "next read": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1002,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [
+     {
+      "what": "closed"
+     }
+    ],
+    "stored": [
+     "1002908fcff0c2001026"
+    ]
+   },
+   "read at the close": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "stored": [
+     "103d"
+    ]
+   },
+   "the machine signs off": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1002,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "stored": [
+     "1002908fcff0c2001026"
+    ]
+   },
+   "the partner opens 8 s after the signoff": [
+    {
+     "kind": "ACK",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 0,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    }
+   ]
+  },
+  "loss: the partner closes, then opens again": {
+   "a read after": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1002,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcff0c2001026"
+    ]
+   },
+   "next read": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1002,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [
+     {
+      "what": "closed"
+     }
+    ],
+    "stored": [
+     "1002908fcff0c2001026"
+    ]
+   },
+   "read after the partner's SOH ENQ": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [
+     {
+      "records": [
+       "1070"
+      ],
+      "what": "block"
+     }
+    ],
+    "stored": [
+     "012d"
+    ]
+   },
+   "read at the close": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "stored": [
+     "103d"
+    ]
+   },
+   "the partner opens 8 s after the last turn": [
+    {
+     "kind": "ACK",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 0,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    }
+   ]
+  },
+  "loss: the partner opens again before the next turn": {
+   "null 81": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   },
+   "null 82": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1002,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcff0c2001026"
+    ]
+   },
+   "null 83": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1002,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcff0c2001026"
+    ]
+   },
+   "the partner opens": [
+    {
+     "kind": "NAK",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 2,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    },
+    {
+     "what": "closed"
+    }
+   ]
+  },
+  "loss: the partner opens again with SYN NAK": {
+   "SOH ENQ": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [
+     {
+      "records": [
+       "012d"
+      ],
+      "what": "block"
+     }
+    ],
+    "stored": [
+     "103d"
+    ]
+   },
+   "null 82": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1002,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcff0c2001026"
+    ]
+   },
+   "null 83": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "323d"
+    ]
+   },
+   "null 84": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "103d"
+    ]
+   },
+   "read at the close": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "stored": [
+     "103d"
+    ]
+   },
+   "the partner opens": [
+    {
+     "kind": "ACK",
+     "ohost": "PART",
+     "oip": true,
+     "reason": 0,
+     "rhost": "HERE",
+     "rip": true,
+     "what": "control"
+    }
+   ]
+  },
+  "restart: the machine starts over after a signoff it read no answer to": {
+   "SOH ENQ": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner after ACK": [
+     {
+      "records": [
+       "012d"
+      ],
+      "what": "block"
+     }
+    ],
+    "partner at once": [
+     {
+      "kind": "OPEN",
+      "ohost": "PART",
+      "oip": true,
+      "reason": 0,
+      "rhost": "HERE",
+      "rip": true,
+      "what": "control"
+     }
+    ],
+    "stored": [
+     "1070"
+    ]
+   },
+   "partner": [
+    {
+     "records": [
+      "1002818fcff0c200"
+     ],
+     "what": "block"
+    }
+   ],
+   "partner after Enable": [
+    {
+     "what": "closed"
+    }
+   ],
+   "signoff": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 0,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "stored": []
+   }
+  },
+  "signon: I, J, ACK 0 after J": {
+   "ACK 0": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1004,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcf001026"
+    ]
+   },
+   "I and J": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 964,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [
+     {
+      "records": [
+       "1002808fcff0c929d7c1d9e3404040400100000000000003f4404040404040404040404040404040400010000000"
+      ],
+      "what": "block"
+     }
+    ],
+    "stored": [
+     "1002808fcff0d129d7c1d9e34040404001ffffffff000003f44040404040404040404040404040404000100000001026"
+    ]
+   }
+  },
+  "signon: a null block before I": {
+   "I": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [
+     {
+      "records": [
+       "1002a18fcff0c929d7c1d9e3404040400100000000000003f4404040404040404040404040404040400010000000"
+      ],
+      "what": "block"
+     }
+    ],
+    "stored": [
+     "103d"
+    ]
+   },
+   "null 80": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "after a wait"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "103d"
+    ]
+   }
+  },
+  "signon: the partner does not answer I": {
+   "cc": 0,
+   "ints": [
+    {
+     "residual": 1010,
+     "status": "0c00",
+     "when": "after a wait"
+    }
+   ],
+   "partner": [
+    {
+     "records": [
+      "1002808fcff0c929d7c1d9e3404040400100000000000003f4404040404040404040404040404040400010000000"
+     ],
+     "what": "block"
+    }
+   ],
+   "stored": [
+    "103d"
+   ]
+  }
+ },
+ "device": "tcpnje",
+ "provenance": {
+  "binary": "hercules",
+  "date": "2026-12-04",
+  "host": "Linux x86_64",
+  "interface": "TCP",
+  "masked": "An interruption's time is given as when it came after its program began:\n`at once` (within 1.2 s), `after a wait` (1.2 to 4.5 s: the far station's\nown answer, about 3 s on Hercules, 2.5 s on Ferrite) or `later`; no\ninterruption within the case's wait is `none`. The partner's received\ncontrol records and blocks are compared whole, the addresses in them as\nwhether they are 127.0.0.1.",
+  "version": "4.9.1.1-SDL-g6c9007d"
+ }
+}

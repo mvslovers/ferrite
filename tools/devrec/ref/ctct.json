@@ -1,0 +1,1778 @@
+{
+ "backend": "hercules",
+ "cases": {
+  "chaining: read data-chained to a read": {
+   "data": [
+    "04080406080000005353",
+    "04080406080000005454545454545454"
+   ],
+   "ints": [
+    {
+     "ccw": "001010",
+     "dev": "0610",
+     "residual": 966,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "chaining: read, command-chained no-op": {
+   "block": {
+    "after": "0000",
+    "data": {
+     "first": "4e4e4e4e4e4e4e4e",
+     "last": "4e4e4e4e4e4e4e4e",
+     "len": 1024
+    },
+    "hwOffset": 1032,
+    "n": 1034,
+    "rsv": "0000",
+    "seglen": 1030,
+    "type": "0800"
+   },
+   "ints": [
+    {
+     "ccw": "001010",
+     "dev": "0610",
+     "residual": 1,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "chaining: write data-chained": {
+   "ints": [
+    {
+     "ccw": "001050",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "partner": "4f4e45",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "chaining: write, command-chained write": {
+   "ints": [
+    {
+     "ccw": "001050",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "partner": "4f4e45545746",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "commands: X'27' on 610 of a pair just started": {
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0610",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "commands: X'27' on 611 of a pair just started": {
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "commands: by code": {
+   "02 on 610": {
+    "data": "04080406080000000202020202020202",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "02 on 611": {
+    "data": "04080406080000000202020202020202",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "03 on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 64,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "03 on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 64,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "04 on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "04 on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "05 on 610": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "4142434445464748494a",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "05 on 611": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "4142434445464748494a",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "06 on 610": {
+    "data": "04080406080000000606060606060606",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "06 on 611": {
+    "data": "04080406080000000606060606060606",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "07 on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "07 on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "09 on 610": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "4142434445464748494a",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "09 on 611": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "4142434445464748494a",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "0A on 610": {
+    "data": "04080406080000000a0a0a0a0a0a0a0a",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "0A on 611": {
+    "data": "04080406080000000a0a0a0a0a0a0a0a",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "0C on 610": {
+    "data": "0caaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "0C on 611": {
+    "data": "0caaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "0D on 610": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "4142434445464748494a",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "0D on 611": {
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "4142434445464748494a",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "0E on 610": {
+    "data": "04080406080000000e0e0e0e0e0e0e0e",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "0E on 611": {
+    "data": "04080406080000000e0e0e0e0e0e0e0e",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "14 on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 64,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "14 on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 64,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "17 on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "17 on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "1B on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "1B on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "23 on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "23 on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "24 on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "24 on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "2B on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "2B on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "34 on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 64,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "34 on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 64,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "43 on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "43 on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "44 on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "44 on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "64 on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "64 on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "83 on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "83 on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "C3 on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "C3 on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "E4 on 610": {
+    "data": "ff308808308801aaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 57,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "E4 on 611": {
+    "data": "ff308808308801aaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 57,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "FF on 610": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "FF on 611": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   }
+  },
+  "connection: no partner at rport, then the partner connects to lport": {
+   "a stranger is closed": true,
+   "partner from rport": [
+    true,
+    true
+   ],
+   "read": {
+    "block": {
+     "after": "0000",
+     "data": {
+      "first": "5050505050505050",
+      "last": "5050505050505050",
+      "len": 1024
+     },
+     "hwOffset": 1032,
+     "n": 1034,
+     "rsv": "0000",
+     "seglen": 1030,
+     "type": "0800"
+    },
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "write": {
+    "ints": [
+     {
+      "ccw": "001048",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "48454c4c4f20574f524c44",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "write before a connection": {
+    "ints": [
+     {
+      "ccw": "001048",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   }
+  },
+  "connection: the partner closes": {
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0610",
+     "residual": 1024,
+     "status": "0c40"
+    }
+   ],
+   "next": [
+    {
+     "ccw": "001008",
+     "dev": "0610",
+     "residual": 1024,
+     "status": "0c40"
+    }
+   ],
+   "next sio": {
+    "cc": 0
+   },
+   "sio": {
+    "cc": 0
+   },
+   "write": {
+    "ints": [
+     {
+      "ccw": "001048",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "write again": {
+    "ints": [
+     {
+      "ccw": "001048",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   }
+  },
+  "connection: the partner resets, then connects again": {
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0610",
+     "residual": 1034,
+     "status": "0e40"
+    }
+   ],
+   "next": [
+    {
+     "ccw": "001008",
+     "dev": "0610",
+     "residual": 1024,
+     "status": "0c40"
+    }
+   ],
+   "next sio": {
+    "cc": 0
+   },
+   "partner from rport again": false,
+   "sio": {
+    "cc": 0
+   },
+   "tch": {
+    "cc": 0
+   },
+   "write": {
+    "ints": [
+     {
+      "ccw": "001048",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "write after": {
+    "ints": [
+     {
+      "ccw": "001048",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "write again": {
+    "ints": [
+     {
+      "ccw": "001048",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "partner": "",
+    "sio": {
+     "cc": 0
+    }
+   }
+  },
+  "cross: a no-op on 610 while 611 reads": {
+   "before": [],
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0610",
+     "residual": 16,
+     "status": "0c00"
+    },
+    {
+     "ccw": "001088",
+     "dev": "0611",
+     "residual": 1034,
+     "status": "0040"
+    }
+   ],
+   "other data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "other sio": {
+    "cc": 0
+   },
+   "partner": "",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "cross: a read on 610 with its data while 611 reads": {
+   "before": [],
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0610",
+     "residual": 0,
+     "status": "0c00"
+    },
+    {
+     "ccw": "001088",
+     "dev": "0611",
+     "residual": 1034,
+     "status": "0040"
+    }
+   ],
+   "other data": "04080406080000005252525252525252",
+   "other sio": {
+    "cc": 0
+   },
+   "partner": "",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "cross: a read on 611 without its data while 610 reads": {
+   "before": [],
+   "ints": [
+    {
+     "ccw": "001088",
+     "dev": "0610",
+     "residual": 1034,
+     "status": "0040"
+    },
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 1034,
+     "status": "0000"
+    }
+   ],
+   "other data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "other sio": {
+    "cc": 0
+   },
+   "partner": "",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "cross: a write on 611 while 610 reads": {
+   "again": {
+    "after its data": [
+     {
+      "ccw": "001088",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "before": [],
+    "ints": [
+     {
+      "ccw": "001048",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "other data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "other sio": {
+     "cc": 0
+    },
+    "partner": "43524f5353",
+    "sio": {
+     "cc": 0
+    }
+   },
+   "before": [],
+   "ints": [
+    {
+     "ccw": "001088",
+     "dev": "0610",
+     "residual": 1034,
+     "status": "0040"
+    },
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "other data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "other sio": {
+    "cc": 0
+   },
+   "partner": "43524f5353",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "halt: HDV, HIO, TCH with nothing outstanding": {
+   "hdv": {
+    "cc": 1,
+    "csw": "000010080c000000"
+   },
+   "hdv611": {
+    "cc": 1,
+    "csw": "000010500c000000"
+   },
+   "hio": {
+    "cc": 1,
+    "csw": "000010080c000000"
+   },
+   "ints1": [],
+   "ints2": [],
+   "ints3": [],
+   "tch": {
+    "cc": 0
+   }
+  },
+  "halt: HDV, TCH, HIO on an armed read, then data": {
+   "block": {
+    "after": "0000",
+    "data": {
+     "first": "4848484848484848",
+     "last": "4848484848484848",
+     "len": 1024
+    },
+    "hwOffset": 1032,
+    "n": 1034,
+    "rsv": "0000",
+    "seglen": 1030,
+    "type": "0800"
+   },
+   "hdv": {
+    "cc": 2
+   },
+   "hio": {
+    "cc": 2
+   },
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0610",
+     "residual": 0,
+     "status": "0000"
+    }
+   ],
+   "ints2": [],
+   "next": {
+    "block": {
+     "after": "0000",
+     "data": {
+      "first": "4949494949494949",
+      "last": "4949494949494949",
+      "len": 1024
+     },
+     "hwOffset": 1032,
+     "n": 1034,
+     "rsv": "0000",
+     "seglen": 1030,
+     "type": "0800"
+    },
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "sio": {
+    "cc": 0
+   },
+   "tch": {
+    "cc": 0
+   }
+  },
+  "read: 1024 sent at once, count 1034": {
+   "block": {
+    "after": "0000",
+    "data": {
+     "first": "4141414141414141",
+     "last": "4141414141414141",
+     "len": 1024
+    },
+    "hwOffset": 1032,
+    "n": 1034,
+    "rsv": "0000",
+    "seglen": 1030,
+    "type": "0800"
+   },
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0610",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "read: 2048 sent before, two reads": [
+   {
+    "block": {
+     "after": "0000",
+     "data": {
+      "first": "4444444444444444",
+      "last": "4444444444444444",
+      "len": 1024
+     },
+     "hwOffset": 1032,
+     "n": 1034,
+     "rsv": "0000",
+     "seglen": 1030,
+     "type": "0800"
+    },
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   {
+    "block": {
+     "after": "0000",
+     "data": {
+      "first": "4545454545454545",
+      "last": "4545454545454545",
+      "len": 1024
+     },
+     "hwOffset": 1032,
+     "n": 1034,
+     "rsv": "0000",
+     "seglen": 1030,
+     "type": "0800"
+    },
+    "ints": [
+     {
+      "ccw": "001008",
+      "dev": "0610",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   }
+  ],
+  "read: 28 and 40 bytes wait for 1024": {
+   "after 68": [],
+   "block": {
+    "after": "0000",
+    "data": {
+     "first": "5050505050505050",
+     "last": "5252525252525252",
+     "len": 1024
+    },
+    "hwOffset": 1032,
+    "n": 1034,
+    "rsv": "0000",
+    "seglen": 1030,
+    "type": "0800"
+   },
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0610",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "read: 512, a wait, 512": {
+   "after 512": [],
+   "block": {
+    "after": "0000",
+    "data": {
+     "first": "4242424242424242",
+     "last": "4343434343434343",
+     "len": 1024
+    },
+    "hwOffset": 1032,
+    "n": 1034,
+    "rsv": "0000",
+    "seglen": 1030,
+    "type": "0800"
+   },
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0610",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "read: count 1024 SLI": {
+   "block": {
+    "after": "",
+    "data": {
+     "first": "0001020304050607",
+     "last": "f0f1f2f3f4f5f6f7",
+     "len": 1016
+    },
+    "hwOffset": 1032,
+    "n": 1024,
+    "rsv": "0000",
+    "seglen": 1030,
+    "type": "0800"
+   },
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0610",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "read: count 1033 no SLI": {
+   "block": {
+    "after": "00",
+    "data": {
+     "first": "0001020304050607",
+     "last": "f8f9fafbfcfdfeff",
+     "len": 1024
+    },
+    "hwOffset": 1032,
+    "n": 1033,
+    "rsv": "0000",
+    "seglen": 1030,
+    "type": "0800"
+   },
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0610",
+     "residual": 0,
+     "status": "0c40"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "read: count 1034 SLI": {
+   "block": {
+    "after": "0000",
+    "data": {
+     "first": "0001020304050607",
+     "last": "f8f9fafbfcfdfeff",
+     "len": 1024
+    },
+    "hwOffset": 1032,
+    "n": 1034,
+    "rsv": "0000",
+    "seglen": 1030,
+    "type": "0800"
+   },
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0610",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "read: count 1035 no SLI": {
+   "block": {
+    "after": "0000",
+    "data": {
+     "first": "0001020304050607",
+     "last": "f8f9fafbfcfdfeff",
+     "len": 1024
+    },
+    "hwOffset": 1032,
+    "n": 1034,
+    "rsv": "0000",
+    "seglen": 1030,
+    "type": "0800"
+   },
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0610",
+     "residual": 1,
+     "status": "0c40"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "read: count 2000 SLI": {
+   "block": {
+    "after": "0000",
+    "data": {
+     "first": "0001020304050607",
+     "last": "f8f9fafbfcfdfeff",
+     "len": 1024
+    },
+    "hwOffset": 1032,
+    "n": 1034,
+    "rsv": "0000",
+    "seglen": 1030,
+    "type": "0800"
+   },
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0610",
+     "residual": 966,
+     "status": "0c00"
+    }
+   ],
+   "sio": {
+    "cc": 0
+   }
+  },
+  "read: each address reads its own connection": {
+   "after 1024 on 611": [],
+   "block": {
+    "after": "0000",
+    "data": {
+     "first": "5353535353535353",
+     "last": "5353535353535353",
+     "len": 1024
+    },
+    "hwOffset": 1032,
+    "n": 1034,
+    "rsv": "0000",
+    "seglen": 1030,
+    "type": "0800"
+   },
+   "ints": [
+    {
+     "ccw": "001008",
+     "dev": "0610",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "read on 611": {
+    "data": "04080406080000004f4f4f4f4f4f4f4f",
+    "ints": [
+     {
+      "ccw": "001048",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0c00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "sio": {
+    "cc": 0
+   }
+  },
+  "write: count 1": {
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0e00"
+    }
+   ],
+   "partner": "",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "write: count 16 longer": {
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "partner": "4c4f4e474552",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "write: count less than hwOffset": {
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0e00"
+    }
+   ],
+   "partner": "",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "write: count less than hwOffset, SLI": {
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0e00"
+    }
+   ],
+   "partner": "",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "write: good after bad": {
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "partner": "414654455220424144",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "write: hwOffset 0, count 2": {
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "partner": "",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "write: no trailer": {
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "partner": "4e4f454e44",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "write: on 610": {
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0610",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "partner": "4f4e363130",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "write: payload of 2000": {
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "partner": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "write: segment length 4": {
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0e00"
+    }
+   ],
+   "partner": "",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "write: segment of 6 bytes": {
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "partner": "",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "write: segment past hwOffset": {
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0e00"
+    }
+   ],
+   "partner": "",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "write: two segments": {
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "partner": "4f4e4554574f",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "write: type 86DD, reserved 1234": {
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0c00"
+    }
+   ],
+   "partner": "54595045",
+   "sio": {
+    "cc": 0
+   }
+  },
+  "write: unit check, then sense": {
+   "ints": [
+    {
+     "ccw": "001048",
+     "dev": "0611",
+     "residual": 0,
+     "status": "0e00"
+    }
+   ],
+   "partner": "",
+   "sense": {
+    "data": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ints": [
+     {
+      "ccw": "001088",
+      "dev": "0611",
+      "residual": 0,
+      "status": "0e00"
+     }
+    ],
+    "sio": {
+     "cc": 0
+    }
+   },
+   "sio": {
+    "cc": 0
+   }
+  }
+ },
+ "device": "ctct",
+ "provenance": {
+  "binary": "hercules",
+  "date": "2026-11-18",
+  "host": "Linux x86_64",
+  "interface": "TCP",
+  "masked": "A Read's block is compared by its structure (hwOffset, the segment's\nlength, type and reserved halfword, the data's length, first and last\nbytes, what follows); a Write by the bytes the partner received.",
+  "version": "4.9.1.54-SDL-g4423125-modified"
+ }
+}

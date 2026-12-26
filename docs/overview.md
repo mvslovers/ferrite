@@ -137,6 +137,11 @@ each run is the same as the one before.
   `crates/arch-s370/tests`). Where the two differ, the manual decides. It
   needs a Hercules with an addition for this purpose
   ([Running the Hercules oracle](../tools/oracle/README.md)).
+- **Recordings of Hercules** are the reference for the devices that are
+  Hercules' own or have a program on the network at their other end: the
+  CTCI, CTCT, CTCE and TCPNJE lines and the consoles for telnet. Ferrite
+  runs the same channel programs, and every difference must be a known one
+  ([devrec](../tools/devrec/README.md)).
 - **Tests of the programs** run `ferrite` and `ferritectl` as a user does,
   with small CPCs of their own.
 - **The reference is tested too**: a test fails when a command, a key of
@@ -145,8 +150,8 @@ each run is the same as the one before.
   (`tools/acceptance/accept.py`): MVS/CE for every pull request, all of them
   before a release.
 
-`cargo test` runs all but the last. A test that needs what is not in the
-repository is left out.
+`cargo test` runs all but the recordings and the whole systems. A test that
+needs what is not in the repository is left out.
 
 ## Comments in the code
 
