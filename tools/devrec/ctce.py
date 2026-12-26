@@ -117,7 +117,7 @@ class Partner:
                                     'data': d[:16].hex(), 'last': d[-4:].hex(),
                                     '_counter': h[4]})
 
-    def connections(self, n, timeout=8):
+    def connections(self, n, timeout=30):
         end = time.monotonic() + timeout
         while len(self.hellos) < n and time.monotonic() < end:
             time.sleep(0.02)
@@ -126,7 +126,7 @@ class Partner:
     def connect(self, flags=(0, 0), port=None):
         """Connects to the machine's lport with a hello: whether it was
         taken."""
-        end = time.monotonic() + 8
+        end = time.monotonic() + 30
         while True:
             c = socket.socket()
             try:
@@ -164,27 +164,36 @@ class Partner:
     def close(self):
         for c in self.conns + ([self.out] if self.out else []):
             self.shut(c)
-        self.s.close()
+        # On Linux close() does not wake the accepting thread, and the port
+        # stays bound until it returns.
+        self.shut(self.s)
 
 
 def start(backend, binary, workdir):
     """The machine, connected both ways to its partner; what the hellos
-    said."""
+    said. Neither is left when the start fails."""
     b = ports()
     lport, rport = b, b + 1000
-    p = Partner(rport, lport)
-    if backend == 'hercules':
-        m = machine.Hercules(binary, workdir, ['0500 CTCE %d 127.0.0.1 %d' % (lport, rport)])
-    else:
-        m = machine.Ferrite(binary, workdir, FERRITE_IOCP,
-                            '[device."500"]\nbackend = "ctce"\nlport = %d\nrhost = "127.0.0.1"\n'
-                            'rport = %d\n' % (lport, rport))
-    first = p.connections(1)
-    taken = p.connect()
-    renewed = p.connections(2)
-    time.sleep(0.3)
-    p.take(0)
-    m.interrupts()
+    p, m = Partner(rport, lport), None
+    try:
+        if backend == 'hercules':
+            m = machine.Hercules(binary, workdir, ['0500 CTCE %d 127.0.0.1 %d' % (lport, rport)])
+        else:
+            m = machine.Ferrite(binary, workdir, FERRITE_IOCP,
+                                '[device."500"]\nbackend = "ctce"\nlport = %d\n'
+                                'rhost = "127.0.0.1"\nrport = %d\n' % (lport, rport))
+        first = p.connections(1)
+        taken = p.connect()
+        renewed = p.connections(2)
+        if not (first and taken and renewed):
+            raise RuntimeError('no connection with the partner: the machine\'s %s, the '
+                               'partner\'s %s, the machine\'s renewed %s' % (first, taken, renewed))
+        time.sleep(0.3)
+        p.take(0)
+        m.interrupts()
+    except BaseException:
+        close(m, p)
+        raise
     hellos = []
     for h in p.hellos[:2]:
         hellos.append({'flags': h[0:2].hex(), 'port is lport': struct.unpack('<H', h[2:4])[0] == lport,
@@ -192,6 +201,15 @@ def start(backend, binary, workdir):
                        'device': '%04X' % struct.unpack('<H', h[10:12])[0], 'tail': h[12:16].hex()})
     return m, p, {'first connection': first, 'partner taken': taken, 'renewed': renewed,
                   'hellos': hellos}
+
+
+def close(m, p):
+    """The machine, if there is one, and its partner closed."""
+    try:
+        if m:
+            m.close()
+    finally:
+        p.close()
 
 
 def interruption(i):
@@ -419,8 +437,7 @@ def cases_extended(backend, binary, workdir, res):
         out['data'] = s.get(8)
         res['extended: the partner writes end-of-file while the machine reads'] = out
     finally:
-        m.close()
-        p.close()
+        close(m, p)
 
 
 def cases_first(backend, binary, workdir, res):
@@ -437,8 +454,7 @@ def cases_first(backend, binary, workdir, res):
         out['frames'] = s.p.take()
         res['attention: before the first command'] = out
     finally:
-        m.close()
-        p.close()
+        close(m, p)
 
 
 def cases_backward(backend, binary, workdir, res):
@@ -455,8 +471,7 @@ def cases_backward(backend, binary, workdir, res):
         out['data'] = s.get(32)
         res['read backward'] = out
     finally:
-        m.close()
-        p.close()
+        close(m, p)
 
 
 def cases_wrap(backend, binary, workdir, res):
@@ -471,8 +486,7 @@ def cases_wrap(backend, binary, workdir, res):
         out = {'write': s.io([(0x01, BUF, SLI, 65535)], wait=3), 'frames': s.p.take(1)}
         res['large: a write of 65535 bytes against a read of 65535'] = out
     finally:
-        m.close()
-        p.close()
+        close(m, p)
 
 
 def cases_connection(backend, binary, workdir, res, setup):
@@ -505,8 +519,7 @@ def cases_connection(backend, binary, workdir, res, setup):
         out['data'] = s.get()
         res['connection: the partner closes while the machine reads, and comes back'] = out
     finally:
-        m.close()
-        p.close()
+        close(m, p)
 
 
 def run(backend, binary, workdir):
@@ -520,8 +533,7 @@ def run(backend, binary, workdir):
                       cases_sense, cases_large):
             group(s, res)
     finally:
-        m.close()
-        p.close()
+        close(m, p)
     cases_extended(backend, binary, workdir, res)
     cases_first(backend, binary, workdir, res)
     cases_backward(backend, binary, workdir, res)

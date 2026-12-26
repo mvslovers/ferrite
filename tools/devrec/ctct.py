@@ -88,11 +88,14 @@ class Partner:
             with self.lock:
                 self.rx += b
 
-    def connected(self, timeout=5):
+    def connected(self, timeout=30):
+        """Waits for the machine's connection."""
         end = time.monotonic() + timeout
-        while self.conn is None and time.monotonic() < end:
+        while self.conn is None:
+            if time.monotonic() > end:
+                raise RuntimeError('no connection to the partner at port %d within %s s'
+                                   % (self.port, timeout))
             time.sleep(0.02)
-        return self.conn is not None
 
     def send(self, data):
         self.conn.sendall(data)
@@ -105,10 +108,22 @@ class Partner:
     def _end(self, how):
         """Stops listening, wakes the reading thread with `how` (on Linux
         close() does not end a connection while another thread reads it)
-        and closes the connection once that thread is done."""
+        and closes the connection, if there is one, once that thread is
+        done."""
         if self.s:
+            try:
+                # On Linux close() does not wake the accepting thread, and
+                # the port stays bound until it returns.
+                self.s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
             self.s.close()
-        self.conn.shutdown(how)
+        if self.conn is None:
+            return
+        try:
+            self.conn.shutdown(how)
+        except OSError:
+            pass    # the machine has ended the connection
         self.reader.join(2)
         self.conn.close()
 
@@ -118,7 +133,8 @@ class Partner:
 
     def reset(self):
         """Closes the connection with a reset (RST) and stops listening."""
-        self.conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+        if self.conn:
+            self.conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
         self._end(socket.SHUT_RD)
 
     def connect_from(self, src, dst, timeout=2):
@@ -144,21 +160,38 @@ def emio(b, bufsize):
 
 
 def start(backend, binary, workdir, bufsize=1024, listen=True):
-    """The machine and the two partners."""
+    """The machine and the two partners; none of them left when the start
+    fails."""
     b = ports()
-    p0, p1 = Partner(b + 1000, listen), Partner(b + 1001, listen)
-    if backend == 'hercules':
-        m = machine.Hercules(binary, workdir, [
-            '0610 CTCT %d 127.0.0.1 %d %d' % (b, b + 1000, bufsize),
-            '0611 CTCT %d 127.0.0.1 %d %d' % (b + 1, b + 1001, bufsize)])
-    else:
-        m = machine.Ferrite(binary, workdir, FERRITE_IOCP, emio(b, bufsize))
-    if listen:
-        p0.connected()
-        p1.connected()
-    time.sleep(0.3)
-    m.interrupts()
-    return m, p0, p1, b
+    m, partners = None, []
+    try:
+        for k in (0, 1):
+            partners.append(Partner(b + 1000 + k, listen))
+        if backend == 'hercules':
+            m = machine.Hercules(binary, workdir, [
+                '0610 CTCT %d 127.0.0.1 %d %d' % (b, b + 1000, bufsize),
+                '0611 CTCT %d 127.0.0.1 %d %d' % (b + 1, b + 1001, bufsize)])
+        else:
+            m = machine.Ferrite(binary, workdir, FERRITE_IOCP, emio(b, bufsize))
+        if listen:
+            for p in partners:
+                p.connected()
+        time.sleep(0.3)
+        m.interrupts()
+    except BaseException:
+        close(m, *partners)
+        raise
+    return m, partners[0], partners[1], b
+
+
+def close(m, *partners):
+    """The machine, if there is one, and its partners closed."""
+    try:
+        if m:
+            m.close()
+    finally:
+        for p in partners:
+            p.close()
 
 
 def interruption(i):
@@ -357,7 +390,7 @@ def cases_fresh(backend, binary, workdir, res):
             res['commands: X\'27\' on %X of a pair just started' % dev] = s.op(
                 dev, [(0x27, BUF, SLI, 64)])
         finally:
-            m.close()
+            close(m, p0, p1)
 
 
 def cross(s, reader, other, ccws, rdata=False):
@@ -402,7 +435,7 @@ def cases_cross(backend, binary, workdir, res):
                 out['again']['after its data'] = s.ints(3)
             res['cross: ' + name] = out
         finally:
-            m.close()
+            close(m, p0, p1)
     m, p0, p1, _ = start(backend, binary, workdir + '/data-chained')
     s = Suite(m, p0, p1)
     try:
@@ -414,7 +447,7 @@ def cases_cross(backend, binary, workdir, res):
         r['data'] = [s.m.read(BUF, 10).hex(), s.m.read(BUF2, 16).hex()]
         res['chaining: read data-chained to a read'] = r
     finally:
-        m.close()
+        close(m, p0, p1)
 
 
 def cases_connection(backend, binary, workdir, res):
@@ -439,7 +472,7 @@ def cases_connection(backend, binary, workdir, res):
         out['read'] = s.read(send=b'P' * 1024)
         res['connection: no partner at rport, then the partner connects to lport'] = out
     finally:
-        m.close()
+        close(m, p0, p1)
     # The partner closes (FIN): the armed Read is not ended; Writes end
     # normally, their data lost.
     m, p0, p1, b = start(backend, binary, workdir + '/close')
@@ -456,7 +489,7 @@ def cases_connection(backend, binary, workdir, res):
         out['write again'] = s.write(frame([b'GONE AGAIN']))
         res['connection: the partner closes'] = out
     finally:
-        m.close()
+        close(m, p0, p1)
     # The partner resets (RST); then it connects again from rport.
     m, p0, p1, b = start(backend, binary, workdir + '/reset')
     s = Suite(m, p0, p1)
@@ -477,7 +510,7 @@ def cases_connection(backend, binary, workdir, res):
         out['write after'] = s.write(frame([b'BACK']))
         res['connection: the partner resets, then connects again'] = out
     finally:
-        m.close()
+        close(m, p0, p1)
 
 
 def run(backend, binary, workdir):
@@ -490,7 +523,7 @@ def run(backend, binary, workdir):
         for group in (cases_reads, cases_writes, cases_commands, cases_chaining, cases_halt):
             group(s, res)
     finally:
-        m.close()
+        close(m, p0, p1)
     cases_fresh(backend, binary, workdir, res)
     cases_cross(backend, binary, workdir, res)
     cases_connection(backend, binary, workdir, res)
