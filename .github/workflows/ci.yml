@@ -162,9 +162,12 @@ jobs:
 
   # The network and console devices against the recordings of Hercules in
   # tools/devrec: the five checks side by side, without a Hercules. It is for
-  # the devices, what serves their other ends, the channel and the tool. For
-  # any other change the job ends after its first step. A push to main has
-  # had it as a pull request.
+  # the devices, what serves their other ends, the channel and the tool, and
+  # for all that a check runs through on its way to them: the program ferrite,
+  # which attaches the devices, the files of the CPC directory, the operator's
+  # commands and their messages, by which the tool drives the machine, the
+  # CPU and storage, and the code page. For any other change the job ends
+  # after its first step. A push to main has had it as a pull request.
   devrec:
     name: devices against recordings (Linux x86-64)
     if: github.event_name != 'push'
@@ -181,9 +184,12 @@ jobs:
         env:
           BASE: ${{ github.base_ref }}
         run: |
-          paths='^(crates/(ccw|cpc|host|tn3270)/|crates/arch-s370/src/io\.rs$'
+          paths='^(bin/ferrite/(Cargo\.toml$|build\.rs$|build/|src/)'
+          paths+='|crates/(arch|ccw|command|control|cpc|host|isa|mem|se|system|tn3270)/'
+          paths+='|crates/arch-s370/(Cargo\.toml$|src/)'
+          paths+='|crates/media/(Cargo\.toml$|src/(lib|ebcdic|ldipl|lock)\.rs$)'
           paths+='|crates/devices/(Cargo\.toml$'
-          paths+='|src/(lib|console|ctca|ctce|ctci|ctct|display|ibm2703|shared)(\.rs$|/))'
+          paths+='|src/(lib|console|ctca|ctce|ctci|ctct|display|ibm2703|reader|shared)(\.rs$|/))'
           paths+='|Cargo\.(lock|toml)$|rust-toolchain|\.cargo/'
           paths+='|tools/devrec/|\.github/workflows/ci\.yml$)'
           if [ -z "$BASE" ]; then
