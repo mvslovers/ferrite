@@ -33,13 +33,20 @@ fn a_job_whose_wake_up_was_taken_does_not_wait_for_the_sleep() {
     );
     let mut took = Duration::ZERO;
     for _ in 0..ROUNDS {
+        // Lets the CPU's thread go to sleep: the next job then wakes it,
+        // and no wake-up is left when that job begins.
+        thread::sleep(Duration::from_millis(20));
         // The `late` of a job runs on the CPU's thread between its look
-        // for jobs and its sleep.
+        // for jobs and its sleep. The job waits until it is late.
+        let (go, gone) = channel::<()>();
         let (here, is_here) = channel();
         let given = Arc::new(AtomicBool::new(false));
         let next = Arc::clone(&given);
-        let hold = m.hold(0);
+        let io = m.io().clone();
         let late = move || {
+            // A host under load may not have let it sleep: of the wake-ups,
+            // only that of the job given now is to count.
+            io.woken(0);
             here.send(()).unwrap();
             while !next.load(Ordering::Acquire) {
                 thread::yield_now();
@@ -47,8 +54,11 @@ fn a_job_whose_wake_up_was_taken_does_not_wait_for_the_sleep() {
             // Takes the wake-up, and does not wait.
             thread::park_timeout(Duration::ZERO);
         };
-        assert_eq!(m.with_cpu_within(0, Duration::ZERO, |_, _| (), late), None);
-        drop(hold);
+        let waits = move |_: &mut _, _: &_| {
+            let _ = gone.recv();
+        };
+        assert_eq!(m.with_cpu_within(0, Duration::ZERO, waits, late), None);
+        drop(go);
         is_here.recv_timeout(LONG).unwrap();
         let begun = Instant::now();
         let job = m.queue(0, |c, _| c.state, || {});

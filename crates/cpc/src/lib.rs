@@ -119,13 +119,17 @@ fn pause(due: Duration, tick: Option<Duration>) -> Pause {
     }
 }
 
+/// The time to an event due in `units` TOD-clock units, in whole
+/// microseconds.
+fn until(units: u64) -> Duration {
+    Duration::from_micros(units / TOD_MICROSECOND)
+}
+
 /// How a waiting CPU's thread waits: with an event due in `event`
 /// TOD-clock units, by [`pause`] on this host; with none, parked for
 /// [`IDLE`], until it is woken.
 fn wait_pause(event: Option<u64>) -> Pause {
-    event.map_or(Pause::Park(IDLE), |units| {
-        pause(Duration::from_micros(units / TOD_MICROSECOND), PARK_TICK)
-    })
+    event.map_or(Pause::Park(IDLE), |units| pause(until(units), PARK_TICK))
 }
 
 /// The longest a CPU waits for another CPU that is running and makes no
@@ -613,7 +617,7 @@ struct Setup {
     executed: Arc<Vec<AtomicU64>>,
     busy: Arc<Vec<AtomicU64>>,
     looks: Arc<AtomicU64>,
-    longest: Arc<AtomicU64>,
+    past_half: Arc<AtomicU64>,
     consoles: Consoles,
     quit: Arc<AtomicBool>,
 }
@@ -638,8 +642,9 @@ pub struct Machine {
     epoch: Instant,
     /// The looks of the CPUs in the wait state for what they wait for.
     looks: Arc<AtomicU64>,
-    /// The longest sleep one of them chose after a look, in nanoseconds.
-    longest: Arc<AtomicU64>,
+    /// The longest sleep one of them chose that goes more than half the
+    /// way to its event, in nanoseconds.
+    past_half: Arc<AtomicU64>,
     /// The operator's console is open: commands may still come.
     pub console_open: bool,
     /// The connect screen shown to a client until the program writes to
@@ -797,7 +802,7 @@ impl Machine {
         let executed = Arc::new((0..cpus).map(|_| AtomicU64::new(0)).collect::<Vec<_>>());
         let busy = Arc::new((0..cpus).map(|_| AtomicU64::new(0)).collect::<Vec<_>>());
         let looks = Arc::new(AtomicU64::new(0));
-        let longest = Arc::new(AtomicU64::new(0));
+        let past_half = Arc::new(AtomicU64::new(0));
         let consoles = Consoles::default();
         let quit = Arc::new(AtomicBool::new(false));
         let epoch = Instant::now();
@@ -817,7 +822,7 @@ impl Machine {
                     executed: Arc::clone(&executed),
                     busy: Arc::clone(&busy),
                     looks: Arc::clone(&looks),
-                    longest: Arc::clone(&longest),
+                    past_half: Arc::clone(&past_half),
                     consoles: consoles.clone(),
                     quit: Arc::clone(&quit),
                 };
@@ -841,7 +846,7 @@ impl Machine {
             busy,
             epoch,
             looks,
-            longest,
+            past_half,
             console_open: true,
             connect_screen: None,
             consoles,
@@ -957,11 +962,13 @@ impl Machine {
         self.looks.load(Ordering::Relaxed)
     }
 
-    /// The longest sleep a CPU in the wait state chose after a look, of
-    /// all CPUs since the power-on reset: what it chose, not how long the
-    /// host let it sleep. For the tests of the sleeps, too.
-    pub fn longest_sleep(&self) -> Duration {
-        Duration::from_nanos(self.longest.load(Ordering::Relaxed))
+    /// The longest sleep a CPU in the wait state chose that goes more than
+    /// half of the way that was left to its event, of all CPUs since the
+    /// power-on reset: what it chose, not how long the host let it sleep.
+    /// Only the last sleeps go so far, and they are short. For the tests of
+    /// the sleeps, too.
+    pub fn longest_sleep_past_half(&self) -> Duration {
+        Duration::from_nanos(self.past_half.load(Ordering::Relaxed))
     }
 
     /// Has the CPU at `cpu` carry out `f` on its thread, between two
@@ -1542,9 +1549,15 @@ fn run_cpu(s: Setup) {
                 }
                 Step::Wait => {
                     s.looks.fetch_add(1, Ordering::Relaxed);
-                    let pause = wait_pause(cpu.next_event(&s.mem));
-                    s.longest
-                        .fetch_max(nanos(pause.length()), Ordering::Relaxed);
+                    let event = cpu.next_event(&s.mem);
+                    let pause = wait_pause(event);
+                    // Written only where it grows: the CPUs share it.
+                    if event.is_some_and(|units| pause.length() > until(units) / 2) {
+                        let chosen = nanos(pause.length());
+                        if chosen > s.past_half.load(Ordering::Relaxed) {
+                            s.past_half.fetch_max(chosen, Ordering::Relaxed);
+                        }
+                    }
                     Some(pause)
                 }
                 Step::Stopped => {
