@@ -43,7 +43,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use ferrite_devices::dasd::chart;
 use ferrite_devices::dasd::medium::{self, Flags, Kind};
@@ -671,7 +671,15 @@ fn fill_fba<F: Read + Write + Seek>(
     mut fill: impl FnMut(u32, &mut [u8]) -> Result<(), String>,
     failed: impl Fn(std::io::Error) -> String,
 ) -> Result<(), String> {
-    image.set_sync(sync);
+    // The image's own error of a synchronization that failed is worded for
+    // the disk of a run; here the error of `sync` says all.
+    let unsynced = Arc::new(OnceLock::new());
+    let first = Arc::clone(&unsynced);
+    image.set_sync(Arc::new(move || {
+        sync().inspect_err(|e| {
+            let _ = first.set(e.to_string());
+        })
+    }));
     let blocks = image.blocks();
     let mut buf = Vec::new();
     for first in (0..blocks).step_by(GROUP_BLOCKS as usize) {
@@ -683,7 +691,10 @@ fn fill_fba<F: Read + Write + Seek>(
             image.write(first, &buf).map_err(&failed)?;
         }
     }
-    image.close().map_err(&failed)
+    image.close().map_err(|e| match unsynced.get() {
+        Some(e) => failed(std::io::Error::other(e.clone())),
+        None => failed(e),
+    })
 }
 
 /// `init` of an FBA volume of `model` (D140, D142, D146): the model's
@@ -2069,7 +2080,8 @@ mod tests {
     /// header says "closed" as well. Where the first one fails, it is an error,
     /// the file has the whole image, and a compressed one stays marked
     /// "opened", though a later one works: what was lost is not known. Any
-    /// other that fails is an error too.
+    /// other that fails is an error too. The error is the synchronization's
+    /// own, with nothing added.
     #[test]
     fn a_new_image_is_synchronized() {
         let kinds = [
@@ -2095,10 +2107,10 @@ mod tests {
                 assert!(there[1024..] == end[1024..], "{what}");
             }
             let (done, left, _) = new_image(ckd, cfba, written, Some(0));
-            assert!(done.unwrap_err().contains("no sync"), "{what}");
+            assert_eq!(done, Err("no sync".into()), "{what}");
             for n in 1..seen.len() {
                 let done = new_image(ckd, cfba, written, Some(n)).0;
-                assert!(done.unwrap_err().contains("no sync"), "{what}, {n}");
+                assert_eq!(done, Err("no sync".into()), "{what}, {n}");
             }
             if compressed {
                 assert!(opened(&left), "{what}: not closed");
