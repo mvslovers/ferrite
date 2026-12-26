@@ -1035,7 +1035,10 @@ fn icm(c: &mut Cpu, mem: &MainStorage, i: Op) -> Exec {
             reg = (reg & !(0xFF << shift)) | (u32::from((v >> (8 * k)) as u8) << shift);
         }
     }
-    c.gpr[r1] = reg;
+    // With mask 0 the register is not altered: no PER event (p. 4-20).
+    if n != 0 {
+        c.gpr[r1] = reg;
+    }
     c.psw.cc = if n == 0 || v == 0 {
         0
     } else if (v >> (8 * n - 1)) & 1 != 0 {

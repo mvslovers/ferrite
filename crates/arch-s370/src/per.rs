@@ -417,6 +417,54 @@ mod more_tests {
     }
 
     #[test]
+    fn a_register_is_altered_when_a_value_is_placed_in_it() {
+        // The paragraph on general-register alteration (p. 4-20). All
+        // registers and storage are zero, so that no value changes; the
+        // register whose mask bit is on alone, and whether the
+        // instruction alters it.
+        let cases: [(&str, &[u8], usize, bool); 17] = [
+            ("LR 7,7", &[0x18, 0x77], 7, true),
+            ("SLR 7,7", &[0x1F, 0x77], 7, true),
+            ("LA 7,0(7)", &[0x41, 0x77, 0x00, 0x00], 7, true),
+            ("AH 7,X'800'", &[0x4A, 0x70, 0x08, 0x00], 7, true),
+            ("SRL 7,0", &[0x88, 0x70, 0x00, 0x00], 7, true),
+            ("SLA 7,0", &[0x8B, 0x70, 0x00, 0x00], 7, true),
+            ("BXH 7,8,X'800'", &[0x86, 0x78, 0x08, 0x00], 7, true),
+            ("BXLE 7,8,X'800'", &[0x87, 0x78, 0x08, 0x00], 7, true),
+            // Both lengths zero.
+            ("MVCL 4,6", &[0x0E, 0x46], 4, true),
+            ("MVCL 4,6", &[0x0E, 0x46], 7, true),
+            ("CLCL 4,6", &[0x0F, 0x46], 5, true),
+            ("CLCL 4,6", &[0x0F, 0x46], 6, true),
+            ("ICM 7,1,X'800'", &[0xBF, 0x71, 0x08, 0x00], 7, true),
+            // "Not considered to alter the general register when the
+            // mask is zero".
+            ("ICM 7,0,X'800'", &[0xBF, 0x70, 0x08, 0x00], 7, false),
+            // Equal operands: no register is replaced.
+            ("CS 7,8,X'800'", &[0xBA, 0x78, 0x08, 0x00], 7, false),
+            ("CDS 6,8,X'800'", &[0xBB, 0x68, 0x08, 0x00], 6, false),
+            ("CR 7,7", &[0x19, 0x77], 7, false),
+        ];
+        for (name, code, register, altered) in cases {
+            let (mut cpu, mem) = setup(code, 0);
+            cpu.cr[9] = 0x1000_0000 | 0x8000 >> register;
+            let step = cpu.step(&mem);
+            if altered {
+                let per = Step::ProgramInterruption(ProgramException::Per);
+                assert_eq!(step, per, "{name}, register {register}");
+                assert_eq!(mem.read_u8(150).unwrap(), REGISTER << 4, "{name}");
+            } else {
+                assert_eq!(step, Step::Executed, "{name}, register {register}");
+            }
+        }
+        // CS with unequal operands loads the first.
+        let (mut cpu, mem) = setup(&[0xBA, 0x78, 0x08, 0x00], REGISTER);
+        cpu.gpr[7] = 1;
+        let per = Step::ProgramInterruption(ProgramException::Per);
+        assert_eq!(cpu.step(&mem), per);
+    }
+
+    #[test]
     fn load_control_is_judged_by_the_controls_before_it() {
         // LCTL 9,11,X'800'. The controls it loads are not those of its
         // own events (p. 4-16): the fetch is one with the mask or the

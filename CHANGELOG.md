@@ -82,6 +82,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - `ferrite import hercules` tells (FE0607W) of two listeners on one port
   where one of them is on `::`, or both on one IPv6 address written in two
   ways, and no longer of one on `0.0.0.0` beside one on an IPv6 address.
+- INSERT CHARACTERS UNDER MASK with a mask of zero, which leaves its
+  register as it is, is no general-register-alteration event of
+  program-event recording (PER). It was reported as one.
 
 ## [1.0.0] - 2026-12-24
 
