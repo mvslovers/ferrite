@@ -6,9 +6,9 @@ name: CI
 # channel is compared with Hercules in more random cases.
 #
 # The weekly run takes the newest Rust in place of the oldest one supported,
-# to find what a new one no longer accepts. Its random cases are other ones
-# each week, and it runs TK5 beside MVS/CE. A run started by hand does these
-# two as well.
+# to find what a new one no longer accepts. It has the 20,000 random cases,
+# the same ones each week, and it runs TK5 beside MVS/CE. A run started by
+# hand does these two as well.
 on:
   pull_request:
   push:
