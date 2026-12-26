@@ -6,7 +6,7 @@
 mod common;
 
 use std::io::{Read, Write};
-use std::net::{Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
@@ -162,7 +162,15 @@ fn another_program_on_the_ipv6_loopback() {
     if !ipv6_loopback("another_program_on_the_ipv6_loopback") {
         return;
     }
-    let other = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).unwrap();
+    // Not a port the system chose: on 127.0.0.1 that one may be another
+    // socket's. These are below the ones it chooses from.
+    let other = (32_000..32_768)
+        .find_map(|port| {
+            let other = TcpListener::bind((Ipv6Addr::LOCALHOST, port)).ok()?;
+            TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok()?;
+            Some(other)
+        })
+        .unwrap();
     let port = other.local_addr().unwrap().port();
     let (all, seen) = run(&cpc("other-on-ipv6", port, ""));
     assert_eq!(all[0], [SocketAddr::from(([127, 0, 0, 1], port))]);

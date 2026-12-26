@@ -155,13 +155,21 @@ mod tests {
     }
 
     /// The second address has another program on the port: it is told, and
-    /// the first one serves. Port 0 takes another port.
+    /// the first one serves. The port is not one the system chose: on the
+    /// first address that one may be another socket's. It is below those,
+    /// and free on both.
     #[test]
     fn a_port_in_use_on_the_second_address() {
         let Some(second) = second("a_port_in_use_on_the_second_address") else {
             return;
         };
-        let taken = TcpListener::bind((second, 0)).unwrap();
+        let taken = (32_000..32_768)
+            .find_map(|port| {
+                let taken = TcpListener::bind((second, port)).ok()?;
+                TcpListener::bind((FIRST, port)).ok()?;
+                Some(taken)
+            })
+            .unwrap();
         let port = taken.local_addr().unwrap().port();
         let l = both(FIRST, second, port).unwrap();
         assert_eq!((l.all.len(), l.at), (1, format!("127.0.0.1:{port}")));
