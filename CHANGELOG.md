@@ -134,6 +134,10 @@ What is new in each version of Ferrite, the latest first. Versions follow
   system's Read then ended with a timeout. Where a system writes several
   times without reading, no record is lost any more, and they stay in
   their order.
+- A Support Element that looks for its CPC while a new CPC process replaces
+  the files of one that was killed no longer takes the old port with the new
+  token: it did not find the CPC then, and sent the token to whatever
+  program had that port.
 
 ## [1.0.0] - 2026-12-24
 
