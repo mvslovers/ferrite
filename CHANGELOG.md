@@ -52,6 +52,14 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - A system reset or a load returns a 3270 display in its alternate size to
   24 by 80, with an empty screen: the last messages of the old system go
   then, not at the next system's first write.
+- An FBA disk's file is synchronized with the host's disk when the run ends,
+  and a compressed one (CFBA) also before its first write, whatever other
+  disks the CPC has. Before, it was also synchronized whenever a CPU waited
+  after a channel program, unless a CKD disk of the CPC was compressed or had
+  an `fsync` other than `"never"`. No document promised that, but a failure of
+  the host can now take more of such a run's writes. A failure of Ferrite
+  alone still loses none
+  ([#56](https://github.com/mvslovers/ferrite/issues/56)).
 
 ### Fixed
 
@@ -119,19 +127,10 @@ What is new in each version of Ferrite, the latest first. Versions follow
   "opened". As before, check an image that was in use when the host failed
   with `ferrite dasd check`
   ([#1](https://github.com/mvslovers/ferrite/issues/1)).
-- An FBA disk's file is synchronized with the host's disk when the run ends,
-  and a compressed one (CFBA) also before its first write, whatever other
-  disks the CPC has. Without a CKD disk that is compressed or has an `fsync`
-  other than `"never"` beside it, it was also synchronized whenever a CPU
-  waited after a channel program, which no document promised: a failure of
-  the host can now take more of such a run's writes than before. A failure
-  of Ferrite alone still loses none
-  ([#56](https://github.com/mvslovers/ferrite/issues/56)).
-- When that synchronization fails, FE0505E no longer says that the disk's
-  changes are lost, or that its commands end with equipment check: the file
-  has what was written, and the message says so
-  ([#63](https://github.com/mvslovers/ferrite/issues/63)).
-
+- When the file of an FBA disk cannot be synchronized with the host's disk,
+  FE0505E no longer says that the disk's changes are lost, or that its
+  commands end with equipment check: the file has what was written, and the
+  message says so ([#63](https://github.com/mvslovers/ferrite/issues/63)).
 - A record of the partner that the system refuses with NAK on a line with
   `backend = "tcpnje"` is no longer lost without a word: FE0218W names the
   link and the record's length. NJE over TCP does not repeat a record, so a
