@@ -3,12 +3,13 @@ name: CI
 # Every pull request and every push to main: tools/check.sh with all its
 # steps on Linux x86-64, a run of MVS/CE, and the tests on the other
 # platforms Ferrite is built for. A change of the CPU, the storage or the
-# channel is compared with Hercules in more random cases.
+# channel is compared with Hercules in more random cases, and one of the
+# network and console devices with recordings of Hercules.
 #
 # The weekly run takes the newest Rust in place of the oldest one supported,
 # to find what a new one no longer accepts. It has the 20,000 random cases,
-# the same ones each week, and it runs TK5 beside MVS/CE. A run started by
-# hand does these two as well.
+# the same ones each week, and the recordings, and it runs TK5 beside MVS/CE.
+# A run started by hand does these three as well.
 on:
   pull_request:
   push:
@@ -111,7 +112,7 @@ jobs:
           paths+='|crates/arch-s370/(Cargo\.toml$|src/|tests/(lockstep\.rs$|fuzz\.rs$|common/))'
           paths+='|crates/devices/(Cargo\.toml$|src/(lib|printer)\.rs$)'
           paths+='|crates/media/(Cargo\.toml$|src/ebcdic\.rs$)'
-          paths+='|rust-toolchain|\.cargo/'
+          paths+='|Cargo\.(lock|toml)$|rust-toolchain|\.cargo/'
           paths+='|tools/oracle/|tools/check\.sh$|\.github/workflows/ci\.yml$)'
           if [ -z "$BASE" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -159,6 +160,67 @@ jobs:
           path: target/check/*.log
           if-no-files-found: ignore
 
+  # The network and console devices against the recordings of Hercules in
+  # tools/devrec: the five checks side by side, without a Hercules. It is for
+  # the devices, what serves their other ends, the channel and the tool. For
+  # any other change the job ends after its first step. A push to main has
+  # had it as a pull request.
+  devrec:
+    name: devices against recordings (Linux x86-64)
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history: the change is compared with its base.
+          fetch-depth: 0
+      # The weekly run and one started by hand compare whatever changed.
+      - name: Whether the change is in the recordings
+        id: cases
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          paths='^(crates/(ccw|cpc|host|tn3270)/|crates/arch-s370/src/io\.rs$'
+          paths+='|crates/devices/(Cargo\.toml$'
+          paths+='|src/(lib|console|ctca|ctce|ctci|ctct|display|ibm2703|shared)(\.rs$|/))'
+          paths+='|Cargo\.(lock|toml)$|rust-toolchain|\.cargo/'
+          paths+='|tools/devrec/|\.github/workflows/ci\.yml$)'
+          if [ -z "$BASE" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit
+          fi
+          # Both names of a renamed file count.
+          changed=$(git diff --name-only --no-renames "origin/$BASE...HEAD")
+          if grep -E "$paths" <<< "$changed"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Nothing of this change is in the recordings."
+          fi
+      - name: Rust
+        if: steps.cases.outputs.run
+        run: |
+          rustup toolchain install 1.89 --profile minimal --no-self-update
+          rustup default 1.89
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.cases.outputs.run
+      - name: Build ferrite
+        if: steps.cases.outputs.run
+        run: cargo build --locked --release -p ferrite
+      # A check that fails keeps its directory in TMPDIR.
+      - name: tools/devrec/devrec.py check all
+        if: steps.cases.outputs.run
+        timeout-minutes: 15
+        run: |
+          mkdir -p "$RUNNER_TEMP/devrec"
+          TMPDIR=$RUNNER_TEMP/devrec python3 tools/devrec/devrec.py check all target/release/ferrite
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: devrec
+          path: ${{ runner.temp }}/devrec
+          if-no-files-found: ignore
+
   # A real system from its release, by tools/acceptance/accept.py: MVS/CE, and
   # weekly TK5 too. Two IPLs, a job from the card reader, a TSO logon at a
   # display, and its own shutdown twice.
@@ -171,7 +233,7 @@ jobs:
           ${{ fromJSON(contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name)
           && '["mvsce", "tk5"]' || '["mvsce"]') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust
@@ -192,8 +254,12 @@ jobs:
         with:
           path: ~/releases
           key: releases-${{ matrix.system }}-${{ hashFiles(format('cpc-systems/{0}/system.toml', matrix.system)) }}
+      # This step and "Run it" have less time together than the job: a step
+      # that runs out of its time has failed, but a job is cancelled, as by a
+      # newer push, and keeps no log.
       - name: Fetch the release
         if: steps.release.outputs.cache-hit != 'true'
+        timeout-minutes: 20
         env:
           FERRITE_HOME: ${{ runner.temp }}/fetch
         run: |
@@ -204,8 +270,6 @@ jobs:
         with:
           path: ~/releases
           key: ${{ steps.release.outputs.cache-primary-key }}
-      # It has less time than the job: a step that runs out of its time has
-      # failed, but a job is cancelled, as by a newer push.
       - name: Run it
         timeout-minutes: 55
         run: |
