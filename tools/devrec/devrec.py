@@ -160,7 +160,8 @@ def compare(device, reference, observed):
                 explained |= leaves
                 wrong += faults
                 if not faults:
-                    known_n += len(leaves)
+                    # A leaf that varies may have Hercules' value this time.
+                    known_n += sum(not same(a.get(p, ABSENT), b.get(p, ABSENT)) for p in leaves)
                     reasons.add(e['why'])
         for p in sorted(set(a) | set(b)):
             x, y = a.get(p, ABSENT), b.get(p, ABSENT)
@@ -177,30 +178,46 @@ def compare(device, reference, observed):
 
 
 def end(process):
-    """Ends a check that runs still, and the machine it has started. The
-    check is asked first (stopped), so that it can say where its directory
-    is; what is left of it after GRACE seconds is killed."""
+    """Ends a check that runs still, and the machine it has started, also
+    one that a check left behind. The check is asked first (leave_well), so
+    that it can say where its directory is; what is left of it after GRACE
+    seconds is killed."""
     if process.poll() is None:
         process.terminate()
         try:
             process.wait(GRACE)
         except subprocess.TimeoutExpired:
-            pass
-        if hasattr(os, 'killpg'):
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass  # Nothing is left of it.
-        else:
             process.kill()
-        process.wait()
+    if hasattr(os, 'killpg'):
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass  # Nothing is left of it.
+    process.wait()
 
 
-def stopped(number, _):
-    """SIGTERM for a check: it leaves as from any failure, by observe(). A
-    second one does not disturb that."""
-    signal.signal(number, signal.SIG_IGN)
-    raise SystemExit('the check was ended')
+def leave_well():
+    """From here on a signal that ends the tool ends it as any failure
+    does: it closes what it has started and says where its directory is. A
+    second signal does not disturb that. One that is ignored, as SIGHUP
+    under nohup, stays so."""
+    numbers = [n for n in (getattr(signal, name, None) for name in ('SIGTERM', 'SIGHUP', 'SIGINT'))
+               if n is not None and signal.getsignal(n) != signal.SIG_IGN]
+
+    def leave(*_):
+        for n in numbers:
+            signal.signal(n, signal.SIG_IGN)
+        raise SystemExit('the check was ended')
+
+    for n in numbers:
+        signal.signal(n, leave)
+
+
+def tell(device, out):
+    """What the check of the device has said."""
+    out.seek(0)
+    print('== %s\n%s' % (device, out.read()))
+    out.close()
 
 
 def check_all(binary):
@@ -222,18 +239,23 @@ def check_all(binary):
                     if not late:
                         continue
                 end(process)
-                out.seek(0)
-                print('== %s\n%s' % (device, out.read()))
+                tell(device, out)
                 if late:
                     print('%s: not done within %s s, ended' % (device, LIMIT))
                 sys.stdout.flush()
-                out.close()
                 failed[device] = late or process.returncode != 0
                 del running[device]
             time.sleep(0.1)
     finally:
+        # All are asked at once, so that they close side by side, and all
+        # have ended before the first print, which fails if the terminal is
+        # closed.
+        for _, process in running.values():
+            process.terminate()
         for _, process in running.values():
             end(process)
+        for device, (out, _) in running.items():
+            tell(device, out)
     for device in DEVICES:
         print('%s  %s' % ('FAIL' if failed[device] else 'PASS', device))
     print('%d s' % (time.monotonic() - begun))
@@ -273,13 +295,14 @@ def main(argv):
             got = json.load(f)
         return 0 if compare(device, ref, got) else 1
     if verb == 'check' and device == 'all' and len(argv) > 3:
+        leave_well()
         return 0 if check_all(argv[3]) else 1
     if verb == 'check':
         with open(os.path.join(HERE, 'ref', device + '.json')) as f:
             ref = json.load(f)
         print('reference: Hercules %s on %s, %s' % (ref['provenance']['version'],
               ref['provenance']['host'], ref['provenance']['date']))
-        signal.signal(signal.SIGTERM, stopped)
+        leave_well()
         fits = []
 
         def good(got):

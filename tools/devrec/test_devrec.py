@@ -10,7 +10,9 @@ import json
 import os
 import queue
 import re
+import signal
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -86,6 +88,10 @@ class Compared(unittest.TestCase):
                                           entry)[0], total)
         for total in (7, 8, 9):
             self.assertTrue(self.compare({'total': 9, 'cc': 0}, {'total': total, 'cc': 1}, entry)[0])
+        # Only what differs is counted.
+        for total, n in ((8, 2), (9, 1)):
+            self.assertIn(' %d known differences' % n,
+                          self.compare({'total': 9, 'cc': 0}, {'total': total, 'cc': 1}, entry)[1])
         self.assertFalse(self.compare({'total': 9, 'cc': 0}, {'total': 8, 'cc': 2}, entry)[0])
         self.assertFalse(self.compare({'total': 9, 'cc': 0}, {'cc': 1}, entry)[0])
 
@@ -169,6 +175,11 @@ class Messages(unittest.TestCase):
                       '        ' + other)
             self.assertEqual(m.wait_for('FE0306I', 1, 2, like), [first, other])
 
+    def test_a_reply_with_storage_that_is_not_there(self):
+        m = Child('FE0306I 0FFFF0  ' + ' '.join(['00000000'] * 4), '        100000  beyond storage')
+        with self.assertRaisesRegex(machine.FerriteError, '100000  beyond storage'):
+            m.wait_for('FE0306I', 60, 2, machine.STORAGE)
+
     def test_other_messages_do_not_put_the_end_off(self):
         class Chatter:
             """A queue with an unrelated message each 5 ms, for 3 s."""
@@ -229,7 +240,10 @@ class Clock:
 
 class Ended:
     """A check that ends well, seen only when LIMIT is over."""
-    returncode = None
+    returncode, pid = None, 0
+
+    def wait(self):
+        return self.returncode
 
     def poll(self):
         return self.returncode
@@ -260,12 +274,29 @@ def written(path):
         return False
 
 
+def free(port):
+    """Whether nobody listens at the port."""
+    try:
+        socket.create_server(('127.0.0.1', port)).close()
+        return True
+    except OSError:
+        return False
+
+
+def wait_until(ready):
+    """Waits for `ready`, for a minute at most."""
+    end = time.monotonic() + 60
+    while not ready() and time.monotonic() < end:
+        time.sleep(0.05)
+
+
 class Tool(unittest.TestCase):
     def test_a_check_that_has_ended_is_not_late(self):
         process, out = Ended(), io.StringIO()
         with mock.patch.object(devrec, 'DEVICES', ('ctci',)), \
                 mock.patch.object(devrec, 'time', Clock(process)), \
                 mock.patch.object(devrec.subprocess, 'Popen', lambda *a, **k: process), \
+                mock.patch.object(devrec.os, 'killpg', create=True), \
                 contextlib.redirect_stdout(out):
             self.assertTrue(devrec.check_all('ferrite'), out.getvalue())
 
@@ -301,14 +332,8 @@ class Tool(unittest.TestCase):
             with open(note) as f:
                 port = int(f.read())
             # The port of the check's machine is free: it has ended too.
-            for _ in range(50):
-                try:
-                    socket.create_server(('127.0.0.1', port)).close()
-                    break
-                except OSError:
-                    time.sleep(0.1)
-            else:
-                self.fail('the machine of the check runs on')
+            wait_until(lambda: free(port))
+            self.assertTrue(free(port), 'the machine of the check runs on')
         said = out.getvalue()
         for device in devrec.DEVICES:
             self.assertIn('the check of %s' % device, said)
@@ -349,9 +374,90 @@ class Tool(unittest.TestCase):
             self.assertTrue(os.path.isdir(work))
             self.assertTrue(os.path.exists(closed), 'the machine was not closed')
 
+    @unittest.skipUnless(hasattr(os, 'killpg'), 'process groups')
+    def test_no_machine_is_left(self):
+        """Neither by a check that ends without closing it, nor when the
+        tool itself is ended, by any signal and also by two."""
+        with tempfile.TemporaryDirectory() as d:
+            note, tool = os.path.join(d, 'child'), os.path.join(d, 'tool.py')
+            with open(tool, 'w') as f:
+                f.write('import subprocess, sys, time\n'
+                        'sys.path.append(%r)\n'
+                        'import devrec\n'
+                        'if sys.argv[2] == "all":\n'
+                        '    devrec.__file__, devrec.DEVICES = __file__, ("ctce",)\n'
+                        '    sys.exit(devrec.main(sys.argv))\n'
+                        'print("the check of", sys.argv[2], flush=True)\n'
+                        'machine = ("import socket, time;"\n'
+                        '           "s = socket.create_server((\'127.0.0.1\', 0));"\n'
+                        '           "print(s.getsockname()[1], flush=True);"\n'
+                        '           "time.sleep(300)")\n'
+                        'subprocess.Popen([sys.executable, "-c", machine],\n'
+                        '                 stdout=open(%r, "w"))\n'
+                        'while sys.argv[3].endswith("hangs") or not open(%r).read():\n'
+                        '    time.sleep(0.05)\n' % (devrec.HERE, note, note))
+            for signals in ((), (signal.SIGTERM,), (signal.SIGHUP,), (signal.SIGINT, signal.SIGINT)):
+                with self.subTest(signals=signals):
+                    if os.path.exists(note):
+                        os.remove(note)
+                    p = subprocess.Popen([sys.executable, tool, 'check', 'all',
+                                          'hangs' if signals else 'ends'],
+                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                         text=True)
+                    if signals:
+                        wait_until(lambda: written(note))
+                        for number in signals:
+                            p.send_signal(number)
+                    said = p.communicate(timeout=120)[0]
+                    self.assertEqual(p.returncode, 1 if signals else 0)
+                    self.assertIn('the check of ctce\n', said)
+                    with open(note) as f:
+                        port = int(f.read())
+                    wait_until(lambda: free(port))
+                    self.assertTrue(free(port), 'the machine runs on')
+
+    @unittest.skipUnless(hasattr(os, 'killpg'), 'process groups')
+    def test_a_closed_terminal_leaves_no_check(self):
+        """The tool is ended and cannot print, and its checks do not end
+        when they are asked to."""
+        class Closed(io.StringIO):
+            def write(self, _):
+                raise BrokenPipeError
+
+        with tempfile.TemporaryDirectory() as d:
+            tool = os.path.join(d, 'tool.py')
+            notes = [os.path.join(d, device) for device in devrec.DEVICES]
+            with open(tool, 'w') as f:
+                f.write('import os, signal, socket, sys, time\n'
+                        'signal.signal(signal.SIGTERM, signal.SIG_IGN)\n'
+                        's = socket.create_server(("127.0.0.1", 0))\n'
+                        'with open(os.path.join(%r, sys.argv[2]), "w") as f:\n'
+                        '    print(s.getsockname()[1], file=f)\n'
+                        'time.sleep(300)\n' % d)
+            clock = mock.Mock(monotonic=lambda: 0)
+
+            def sleep(_):
+                wait_until(lambda: all(map(written, notes)))
+                raise SystemExit
+            clock.sleep = sleep
+            with mock.patch.object(devrec, '__file__', tool), \
+                    mock.patch.object(devrec, 'time', clock), \
+                    mock.patch.object(devrec, 'GRACE', 0.1), \
+                    contextlib.redirect_stdout(Closed()), \
+                    self.assertRaises(BrokenPipeError):
+                devrec.check_all('ferrite')
+            for note in notes:
+                with open(note) as f:
+                    port = int(f.read())
+                self.assertTrue(free(port), '%s runs on' % os.path.basename(note))
+
     def test_a_program_by_its_name_on_the_path(self):
-        self.assertEqual(devrec.program(os.path.basename(sys.executable)),
-                         os.path.abspath(devrec.shutil.which(os.path.basename(sys.executable))))
+        with tempfile.TemporaryDirectory() as d:
+            there = os.path.join(d, 'devrec-test.exe')
+            with open(there, 'w'):
+                os.chmod(there, 0o755)
+            with mock.patch.dict(os.environ, PATH=d):
+                self.assertEqual(devrec.program('devrec-test.exe'), there)
         self.assertEqual(devrec.program(os.path.join('target', 'ferrite')),
                          os.path.join(os.getcwd(), 'target', 'ferrite'))
 
