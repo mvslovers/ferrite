@@ -1310,6 +1310,12 @@ impl Cckd {
         Ok(true)
     }
 
+    /// The option "opened" may not be on the host's disk: the next write
+    /// writes it again.
+    pub(crate) fn unmark(&mut self) {
+        self.marked = false;
+    }
+
     /// Before a close: the free space at the image's end that the file
     /// does not have, left by writes that failed, is none.
     fn trim<F: Seek>(&mut self, file: &mut F) -> io::Result<()> {

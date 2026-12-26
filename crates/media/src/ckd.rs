@@ -442,8 +442,10 @@ const GIVEN_UP_BOUND: u64 = 64 << 20;
 /// can, until the file is synchronized.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Fsync {
-    /// When the image is closed. If that fails, no later close works
-    /// either: what the host's system lost is not known.
+    /// When the image is closed, and a compressed one once before its
+    /// first write, so that the disk does not say "closed" of an image
+    /// being written. If that fails, no later close works either: what
+    /// the host's system lost is not known.
     #[default]
     Never,
     /// At most this long after a write, by [`Compactor::compact`] or
@@ -586,18 +588,28 @@ impl<F: Read + Write + Seek> Store<F> {
         done
     }
 
-    /// Before the first write to a compressed image whose file is
-    /// synchronized: its option "opened" is on the disk first, since from
-    /// then on its free space chain does not hold, and whoever opens the
+    /// Before the first write to a compressed image since it was opened or
+    /// closed: its option "opened" is on the host's disk first, whatever
+    /// the setting, if there is something that synchronizes. From then on
+    /// its tables and free space chain do not hold, and whoever opens the
     /// image after a failure of the host must know.
     fn open_for_writes(&mut self) -> io::Result<()> {
-        if !self.synchronizes() {
+        let Some(sync) = self.syncer.as_ref().map(|s| Arc::clone(&s.0)) else {
             return Ok(());
-        }
+        };
         match self.layout(|c, file| c.mark_opened(file)) {
             Some(Ok(true)) => {
                 self.wrote();
-                self.sync()
+                if self.synchronizes() {
+                    return self.sync();
+                }
+                // With [`Fsync::Never`] a failure keeps the image from
+                // being closed, as any does, but not from being written:
+                // the next write tries this again.
+                sync().inspect_err(|e| {
+                    self.unknown.get_or_insert_with(|| e.to_string());
+                    self.layout(|c, _| c.unmark());
+                })
             }
             Some(Err(e)) => Err(e),
             _ => Ok(()),
@@ -743,6 +755,12 @@ impl<F: Read + Write + Seek> Store<F> {
     /// the end: an orderly end leaves nothing to a failure of the host.
     fn close(&mut self, repair: bool) -> io::Result<()> {
         let sync = self.syncer.as_ref().map(|s| Arc::clone(&s.0));
+        if repair {
+            // What a run left that did not close the image may not be on
+            // the disk yet, and the chain is written over space that
+            // entries there may still point to.
+            self.open_for_writes()?;
+        }
         if self.layout(|c, file| c.settle(file)).unwrap_or(Ok(false))? {
             self.wrote();
         }
@@ -3591,6 +3609,31 @@ mod tests {
         }
     }
 
+    /// With [`Fsync::Never`] a compressed image is not written before the
+    /// disk has its option "opened": a synchronization that fails is told,
+    /// the next write tries it again, and the image is not closed any more.
+    #[test]
+    fn not_written_before_the_disk_has_it_opened() {
+        for (name, mut image, disk) in volatile_images() {
+            if image.format() == Format::Plain {
+                continue;
+            }
+            image.set_fsync(Fsync::Never, disk.syncer());
+            image.write_track(0, 1, &track(0, 1, 1)).unwrap();
+            disk.fail(&[true, true]);
+            for _ in 0..2 {
+                let e = image.write_through().unwrap_err();
+                assert!(e.to_string().contains("no sync"), "{name}: {e}");
+            }
+            let synced = disk.synced();
+            image.write_through().unwrap();
+            image.write_track(0, 2, &track(0, 2, 2)).unwrap();
+            image.write_through().unwrap();
+            assert_eq!(disk.synced(), synced + 1, "{name}: once");
+            assert!(image.flush().is_err(), "{name}");
+        }
+    }
+
     /// With [`Fsync::Within`] the file is synchronized when a write is
     /// that old, by the image's compactor or its write-back; with
     /// [`Fsync::Never`] only when it is closed. A synchronization that
@@ -3602,12 +3645,15 @@ mod tests {
         for (name, mut image, disk) in volatile_images() {
             let start = disk.synced();
             // Never: no compactor for an image with nothing to pack, and
-            // no synchronization before the end.
+            // no synchronization before the end but the one that puts a
+            // compressed image's option "opened" on the disk.
             image.set_fsync(Fsync::Never, disk.syncer());
             image.write_track(0, 1, &track(0, 1, 1)).unwrap();
             image.write_through().unwrap();
             image.write_back(None).unwrap();
-            assert_eq!(disk.synced(), start, "{name}");
+            let marked = usize::from(image.format() != Format::Plain);
+            assert_eq!(disk.synced(), start + marked, "{name}");
+            let start = disk.synced();
             assert!(!disk.current(), "{name}");
             // Not yet due.
             image.set_fsync(long, disk.syncer());

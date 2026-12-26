@@ -42,6 +42,7 @@
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use ferrite_devices::dasd::chart;
 use ferrite_devices::dasd::medium::{self, Flags, Kind};
@@ -51,7 +52,7 @@ use ferrite_devices::dasd::{
     IBM_3390_3, IBM_3390_9, MODELS_3340, MODELS_3344, MODELS_3380, MODELS_3390, model_of,
 };
 use ferrite_devices::fba::Model;
-use ferrite_media::ckd::{CkdImage, Compression, Format, Header, Record, Track};
+use ferrite_media::ckd::{CkdImage, Compression, Format, Fsync, Header, Record, Track};
 use ferrite_media::ebcdic;
 use ferrite_media::fba::{self, BLOCK, FbaImage, GROUP_BLOCKS};
 use ferrite_media::lock::{self, Lock, LockError};
@@ -1701,6 +1702,11 @@ pub fn check(req: &CheckRequest, out: Report) -> Result<Checked, String> {
         ));
         return Ok(Checked::of(&Findings::default()));
     }
+    // A repair synchronizes the file with the host's disk, by a second
+    // handle of it: the header says that the image is closed only once all
+    // else is there.
+    let handle = file.try_clone().map_err(|e| format!("{name}: {e}"))?;
+    let sync = Arc::new(move || handle.sync_data());
     if is_fba(&file).map_err(|e| format!("{name}: {e}"))? {
         let mut image = FbaImage::open(file, 0, None).map_err(|e| format!("{name}: {e}"))?;
         let mut f = check_fba(&mut image);
@@ -1715,6 +1721,7 @@ pub fn check(req: &CheckRequest, out: Report) -> Result<Checked, String> {
         } else if !image.not_closed() {
             out(format!("{name}: nothing to repair"));
         } else {
+            image.set_sync(sync);
             image.close().map_err(|e| format!("{name}: {e}"))?;
             out(format!(
                 "{name}: repaired: the free space and the header are written"
@@ -1743,6 +1750,7 @@ pub fn check(req: &CheckRequest, out: Report) -> Result<Checked, String> {
     } else {
         // What the run that did not close it had written through is
         // packed as well.
+        image.set_fsync(Fsync::Never, sync);
         let unpacked = image.pack_unpacked().map_err(|e| format!("{name}: {e}"))?;
         image.repair().map_err(|e| format!("{name}: {e}"))?;
         out(format!(

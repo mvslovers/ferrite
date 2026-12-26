@@ -482,7 +482,21 @@ impl<F: Read + Write + Seek> FbaImage<F> {
                 file.seek(SeekFrom::Start((*origin + u64::from(block)) * BLOCK as u64))?;
                 file.write_all(data)
             }
-            Store::Compressed(c) => c.transfer(block, Transfer::Write(data)),
+            Store::Compressed(c) => {
+                // Its option "opened" is on the host's disk before the
+                // first write: whoever opens the image after a failure of
+                // the host must know. If that fails, the next write tries
+                // it again.
+                if let Some(sync) = &self.sync
+                    && c.tables.mark_opened(&mut c.file)?
+                    && let Err(e) = sync()
+                {
+                    self.unknown.get_or_insert_with(|| e.to_string());
+                    c.tables.unmark();
+                    return Err(e);
+                }
+                c.transfer(block, Transfer::Write(data))
+            }
         }
     }
 
