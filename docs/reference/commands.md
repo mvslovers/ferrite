@@ -1053,6 +1053,15 @@ attaches none larger.
 | `--format fba\|cfba` | `cfba` | The image format of an FBA volume |
 | `--compress zlib\|bzip2\|none` | `zlib` | The compression of a CCKD or CFBA image |
 
+When the command ends without an error, the new image is on the host's disk,
+of whatever format: a failure of the host (a power cut) after that does not
+harm it. A compressed image is marked "opened" until all of it is there, so
+that one that a failure during the command left half-written does not say
+that it was closed. If the host cannot synchronize the file, the command
+ends with an error. The file has the whole volume then, and Ferrite takes
+it, but a failure of the host can damage it; a compressed one stays marked
+"opened".
+
 ### `ferrite dasd copy <from> <to>`
 
 Copies a volume, also into another image format (`--format`, `--compress` as
@@ -1065,7 +1074,10 @@ with its shadow files (as `shadow` in `emio.toml`) is copied into one image, as
 Hercules' `dasdcopy ... sf=` merges them. An FBA volume is copied group by
 group of 120 blocks, a group of zeros left null in a CFBA image; a CFBA copy
 keeps the device header and its serial, and a plain image's copy gets the
-3370's device type (X'70'), as a plain image does not tell its device.
+3370's device type (X'70'), as a plain image does not tell its device. The
+copy is synchronized with the host's disk as a new volume of `init` is:
+delete the source only when the command has ended without an error. After
+one the sidecar may not be copied.
 
 ### `ferrite dasd check <file> [--shadow <template>] [--repair]`
 

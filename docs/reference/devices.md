@@ -471,9 +471,10 @@ Whatever `fsync` says, and for CFBA images too, a run has a compressed
 image's option "opened" on the host's disk before the first write that
 follows, and takes it off only once all else is on the disk; so does
 `ferrite dasd check --repair`. An image that says it was closed is then
-whole after a failure of the host, if a run or `--repair` closed it. That is
-not so of a new image: `ferrite dasd init` and `copy` do not synchronize
-the file they write.
+whole after a failure of the host. That holds for a new image too: one that
+`ferrite dasd init` or `copy` writes is marked "opened" until all of it is on
+the disk
+([commands](commands.md#ferrite-dasd-init-file-type-cylindersblocks)).
 
 The exception is a host or a file system that cannot synchronize the file.
 With `"never"`, and for a CFBA image, the image is written all the same when

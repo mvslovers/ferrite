@@ -208,7 +208,8 @@ impl Store {
         if flags.is_empty() && !self.lower {
             return match std::fs::remove_file(&self.path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-                _ => sync_directory(&self.path, self.fsync),
+                _ if self.fsync => sync_directory(&self.path),
+                _ => Ok(()),
             };
         }
         replace(&self.path, flags.text(kind).as_bytes(), self.fsync)
@@ -230,15 +231,18 @@ pub(crate) fn replace(path: &Path, bytes: &[u8], fsync: bool) -> std::io::Result
     }
     drop(file);
     std::fs::rename(&new, path)?;
-    sync_directory(path, fsync)
+    if fsync {
+        sync_directory(path)?;
+    }
+    Ok(())
 }
 
-/// The directory's entry of the file at `path`, synchronized where `fsync`
-/// asks for it. Not on Windows: a directory there opens as no file (std's
+/// The directory's entry of the file at `path`, synchronized with the
+/// host's disk. Not on Windows: a directory there opens as no file (std's
 /// `File::open` of one is refused with "Access is denied"), and NTFS keeps
-/// a rename in its own log; the file itself is synchronized before.
-fn sync_directory(path: &Path, fsync: bool) -> std::io::Result<()> {
-    if !fsync || cfg!(windows) {
+/// a new name in its own log; the file itself is synchronized before.
+pub fn sync_directory(path: &Path) -> std::io::Result<()> {
+    if cfg!(windows) {
         return Ok(());
     }
     let directory = match path.parent() {
@@ -495,7 +499,7 @@ mod tests {
         new.push(".new");
         assert!(!PathBuf::from(new).exists());
         std::fs::remove_file(&path).unwrap();
-        sync_directory(&path, true).unwrap();
+        sync_directory(&path).unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
 }

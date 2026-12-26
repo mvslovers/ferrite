@@ -274,7 +274,8 @@ impl Cckd {
 
     /// A new image of `cylinders` null tracks of format 1 (home address
     /// and R0), as `dasdinit -z -r` makes it but without any track
-    /// written: the device header must already be in the file.
+    /// written: the device header must already be in the file. Its option
+    /// "opened" is on until the first close, as [`Self::create_as`] says.
     pub(crate) fn create<F: Write + Seek>(
         file: &mut F,
         wide: bool,
@@ -297,6 +298,10 @@ impl Cckd {
         Self::create_as(file, false, 0, blocks, true, compression)
     }
 
+    /// A new image, not closed: its header has the option "opened" from the
+    /// first, and never said "closed" before the first close. So it needs
+    /// no synchronization before the first write for a failure of the host
+    /// to leave no image that says "closed" and is not whole.
     fn create_as<F: Write + Seek>(
         file: &mut F,
         wide: bool,
@@ -331,7 +336,9 @@ impl Cckd {
         c.end = L1_OFFSET + (c.l1.len() * c.width()) as u64;
         file.seek(SeekFrom::Start(L1_OFFSET))?;
         file.write_all(&vec![0u8; c.l1.len() * c.width()])?;
-        c.close(file)?;
+        c.write_header(file, &[], true)?;
+        file.flush()?;
+        c.marked = true;
         Ok(c)
     }
 
@@ -1359,6 +1366,22 @@ impl Cckd {
             file.write_all(&b)?;
         }
         between(file)?;
+        self.options &= !OPT_OPENED;
+        self.marked = false;
+        self.write_header(file, &chain, false)?;
+        file.flush()?;
+        self.dirty = false;
+        Ok(())
+    }
+
+    /// Writes the compressed device header with the free space `chain`, its
+    /// option "opened" on or as the image has it.
+    fn write_header<F: Write + Seek>(
+        &self,
+        file: &mut F,
+        chain: &[(u64, u64)],
+        opened: bool,
+    ) -> io::Result<()> {
         let total: u64 = chain.iter().map(|f| f.1).sum();
         let largest = chain.iter().map(|f| f.1).max().unwrap_or(0);
         let imbedded: u64 = self
@@ -1371,8 +1394,7 @@ impl Cckd {
             .sum();
         let mut h = [0u8; CDH_SIZE];
         h[..3].copy_from_slice(&self.vrm);
-        self.options &= !OPT_OPENED;
-        h[3] = self.options;
+        h[3] = self.options | if opened { OPT_OPENED } else { 0 };
         self.put(&mut h[4..8], self.l1.len() as u64);
         self.put(&mut h[8..12], L2_ENTRIES as u64);
         let fields = [
@@ -1401,11 +1423,7 @@ impl Cckd {
         h[tail] = self.null_format;
         h[tail + 1] = self.compression.code();
         self.put(&mut h[tail + 2..tail + 4], self.parameter as u16 as u64);
-        self.marked = false;
-        write_at(file, CDH_OFFSET, &h)?;
-        file.flush()?;
-        self.dirty = false;
-        Ok(())
+        write_at(file, CDH_OFFSET, &h)
     }
 }
 
