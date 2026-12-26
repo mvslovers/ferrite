@@ -215,7 +215,7 @@ def cases_reads(s, res):
         out['block'] = block(s.m.read(BUF, 0x5000 - out['ints'][0]['residual']))
     res['read: a datagram to an armed read'] = out
     for i in range(3):
-        p.send(b'PKT%d' % i * (10 * (i + 1)))
+        p.send(f'PKT{i}'.encode() * (10 * (i + 1)))
     time.sleep(0.5)
     res['read: three queued, one read'] = s.read()
     p.send(bytes(range(100)))

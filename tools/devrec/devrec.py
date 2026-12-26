@@ -58,8 +58,13 @@ def observe(device, backend, binary, good=lambda data: True):
     return data
 
 
+# The lines marked for the analysis below: whoever starts the tool names on its
+# command line the program to be checked and the files to be read and written,
+# and does it with their own rights. No name comes from outside.
+
+
 def write(path, data):
-    with open(path, 'w') as f:
+    with open(path, 'w') as f:  # NOSONAR: the user's own
         json.dump(data, f, indent=1, sort_keys=True)
         f.write('\n')
 
@@ -89,7 +94,7 @@ def known(expected, case, path):
 
 
 def compare(device, reference, observed):
-    with open(os.path.join(HERE, 'expected', device + '.json')) as f:
+    with open(os.path.join(HERE, 'expected', device + '.json')) as f:  # NOSONAR: the user's own
         expected = json.load(f)['differences']
     ref, got = reference['cases'], observed['cases']
     bad = known_n = 0
@@ -124,7 +129,7 @@ def check_all(binary):
     begun, running = time.monotonic(), {}
     for device in DEVICES:
         out = tempfile.TemporaryFile('w+', encoding='utf-8')
-        running[device] = out, subprocess.Popen(
+        running[device] = out, subprocess.Popen(  # NOSONAR: the user's own
             [sys.executable, os.path.abspath(__file__), 'check', device, binary],
             stdout=out, stderr=subprocess.STDOUT)
     results = []
@@ -160,9 +165,9 @@ def main(argv):
         print('%d cases in %s' % (len(data['cases']), argv[4]))
         return 0
     if verb == 'compare':
-        with open(argv[3]) as f:
+        with open(argv[3]) as f:  # NOSONAR: the user's own
             ref = json.load(f)
-        with open(argv[4]) as f:
+        with open(argv[4]) as f:  # NOSONAR: the user's own
             got = json.load(f)
         return 0 if compare(device, ref, got) else 1
     if verb == 'check' and device == 'all' and len(argv) > 3:
