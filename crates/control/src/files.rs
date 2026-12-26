@@ -161,17 +161,37 @@ impl Files {
 
     /// Reads the port and the token, as the service element does at each
     /// opening; each file is closed at once, so that the CPC's rename of a
-    /// new port does not fail on Windows.
+    /// new port does not fail on Windows. Both are of one CPC process: the
+    /// port is read again after the token, and where it is another by then,
+    /// [`Files::write`] came between, and both are read once more. As that
+    /// removes the old port before it writes a new token, an old port that
+    /// is still there has its own token.
     pub fn read(&self) -> io::Result<(u16, String)> {
+        self.read_with(|| {})
+    }
+
+    /// [`Files::read`], with `between` called after each first look at the
+    /// port, for the tests.
+    fn read_with(&self, mut between: impl FnMut()) -> io::Result<(u16, String)> {
+        loop {
+            let port = self.read_port()?;
+            between();
+            let token = fs::read_to_string(&self.token)?;
+            if self.read_port()? == port {
+                return Ok((port, token.trim().to_string()));
+            }
+        }
+    }
+
+    /// The port in its file.
+    fn read_port(&self) -> io::Result<u16> {
         let port = fs::read_to_string(&self.port)?;
-        let port = port.trim().parse().map_err(|_| {
+        port.trim().parse().map_err(|_| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("{} has no port: {port:?}", self.port.display()),
             )
-        })?;
-        let token = fs::read_to_string(&self.token)?;
-        Ok((port, token.trim().to_string()))
+        })
     }
 
     /// Removes the port and the token, at the CPC process's end (D229
@@ -290,6 +310,36 @@ mod tests {
         files.remove().unwrap();
         fs::write(&files.port, "x").unwrap();
         assert_eq!(files.read().unwrap_err().kind(), io::ErrorKind::InvalidData);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A CPC process that starts replaces the files of one that was killed
+    /// while a service element reads them: the old port never comes with
+    /// the new token, neither once both files are new nor while the new
+    /// port is not there yet.
+    #[test]
+    fn files_replaced_while_they_are_read_are_of_one_process() {
+        let d = scratch("replaced");
+        let files = Files::of(&d).unwrap();
+        let (old, new) = (Token::new().unwrap(), Token::new().unwrap());
+        files.write(4711, &old).unwrap();
+        let mut looks = 0;
+        let read = files.read_with(|| {
+            looks += 1;
+            if looks == 1 {
+                files.write(4712, &new).unwrap();
+            }
+        });
+        assert_eq!(read.unwrap(), (4712, new.as_str().to_string()));
+        assert_eq!(looks, 2);
+
+        files.write(4711, &old).unwrap();
+        let read = files.read_with(|| {
+            files.write(4712, &new).unwrap();
+            fs::remove_file(&files.port).unwrap();
+        });
+        assert_eq!(read.unwrap_err().kind(), io::ErrorKind::NotFound);
+        files.remove().unwrap();
         fs::remove_dir_all(&d).unwrap();
     }
 }
