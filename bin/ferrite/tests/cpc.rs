@@ -284,8 +284,9 @@ fn a_power_on_reset_that_fails_writes_no_files() {
     let d = directory("cpc-no-reset");
     common::cpc(&d);
     let (mut child, received) = common::start_cpc(&d, &["--reset", "nosuch"]);
-    let status = common::ended(&mut child, &said(&received));
-    let seen: Vec<String> = received.iter().collect();
+    let mut seen = said(&received);
+    let status = common::ended(&mut child, &seen);
+    seen.extend(received.iter());
     assert!(!status.success(), "{seen:?}");
     assert!(common::first(&seen).starts_with("FE0004I "), "{seen:?}");
     assert!(seen.iter().any(|l| l.contains("nosuch")), "{seen:?}");
@@ -316,8 +317,9 @@ fn a_base_of_the_media_library_that_is_not_there() {
         )
         .unwrap();
         let (mut child, received) = common::start(&home);
-        let status = common::ended(&mut child, &said(&received));
-        let seen: Vec<String> = received.iter().collect();
+        let mut seen = said(&received);
+        let status = common::ended(&mut child, &seen);
+        seen.extend(received.iter());
         assert!(!status.success(), "{seen:?}");
         let error = seen
             .into_iter()
@@ -362,8 +364,9 @@ fn a_directory_for_print_or_shadow_files_that_is_not_there() {
     };
     with("printers/new/prt.txt");
     let (mut child, received) = common::start_cpc(&d, &[]);
-    let status = common::ended(&mut child, &said(&received));
-    let seen: Vec<String> = received.iter().collect();
+    let mut seen = said(&received);
+    let status = common::ended(&mut child, &seen);
+    seen.extend(received.iter());
     assert!(!status.success(), "{seen:?}");
     assert!(!d.join("printers").exists(), "{seen:?}");
     with("printers/prt.txt");
@@ -387,8 +390,9 @@ fn the_power_on_reset_of_another_iocds_slot() {
     let d = directory("cpc-iocds");
     common::cpc(&d);
     let (mut child, received) = common::start_cpc(&d, &["--iocds", "B9"]);
-    let status = common::ended(&mut child, &said(&received));
-    let seen: Vec<String> = received.iter().collect();
+    let mut seen = said(&received);
+    let status = common::ended(&mut child, &seen);
+    seen.extend(received.iter());
     assert!(!status.success(), "{seen:?}");
     assert!(seen.iter().any(|l| l.contains("B9")), "{seen:?}");
     let files = Files::of(&d).unwrap();
@@ -466,8 +470,9 @@ fn a_signal_without_a_service_element_ends_the_process() {
     let (mut child, received) = common::start_cpc(&d, &[]);
     common::serving(&d, &mut child, &received);
     common::sigterm(&child);
-    let status = common::ended(&mut child, &said(&received));
-    let seen: Vec<String> = received.iter().collect();
+    let mut seen = said(&received);
+    let status = common::ended(&mut child, &seen);
+    seen.extend(received.iter());
     assert!(status.success(), "{status:?}: {seen:?}");
     assert!(!files.port.exists() && !files.token.exists(), "{seen:?}");
     assert!(seen.iter().any(|l| l.starts_with("FE0715I")), "{seen:?}");
