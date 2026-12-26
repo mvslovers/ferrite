@@ -1333,7 +1333,7 @@ impl Machine {
                 Event::Unattributed { device, client } => {
                     request = Some(Request::Unattributed { device, client });
                 }
-                Event::Inbound { device, record } => {
+                Event::Inbound { device, record, .. } => {
                     if let Some(c) = consoles.get(&device) {
                         c.state.lock().unwrap().inbound(&record);
                     }

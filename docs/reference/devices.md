@@ -142,7 +142,8 @@ stream in `crates/tn3270/src/ds3270.rs`.
   rows and 80 columns and at most 16384 positions; without one the display
   takes the IOCP's. A new client is a new power-on, its size from then on.
 - A client that sends a record of more than 262,144 bytes, which no display
-  needs, loses its connection (Ferrite's own limit; no RFC names one).
+  needs, loses its connection (Ferrite's own limit; no RFC names one). Up to
+  16 records of a client wait for the CPC; one that sends faster has to wait.
 - **A system reset**, a load's too, returns a display in the alternate size
   to 24 by 80 (p. 1-20). Its buffer is empty then, and Ferrite sends the
   client an Erase/Write without data, so that it shows the same (a model
@@ -2710,7 +2711,7 @@ differences:
   the `aliases`. On correspondence `<` and `>` type the cent and degree
   keys, which TCAM's CR41 takes as < and >; they print as ¢ and °.
 - Model choices: up to one line typed while the keyboard is locked is kept
-  and sent when it unlocks (4096 keys and RETURN at most), beyond it the
+  and sent when it unlocks (2046 keys and RETURN at most), beyond it the
   bell rings; the block check
   after circled B is not compared (no 2741 sends one); the carrier is not
   returned at the margin. Not modelled: Type I Terminal Interrupt (no test
