@@ -294,6 +294,11 @@ struct Out {
 
 const BEL: u8 = 0x07;
 
+/// The keys kept while the keyboard is locked, without RETURN: with a shift
+/// before each, circled D before them, and new line and circled C after
+/// them they fit into what the line keeps, so that the end is not lost.
+const HELD: usize = (TYPE_AHEAD - 3) / 2;
+
 /// The 2741's state, between its keyboard and its printer.
 #[derive(Debug)]
 struct Session {
@@ -307,7 +312,7 @@ struct Session {
     upper: bool,
     /// Bypass received: nothing prints.
     inhibited: bool,
-    /// Keys typed while the keyboard was locked: [`TYPE_AHEAD`] and RETURN
+    /// Keys typed while the keyboard was locked: [`HELD`] and RETURN
     /// at most.
     held: Vec<Key>,
 }
@@ -383,9 +388,9 @@ impl Session {
             match key {
                 Key::Attn if self.terminal.receive_interrupt => out.hold = true,
                 Key::Attn => out.print.push(BEL),
-                // One line is kept, of the length that the line keeps.
+                // One line is kept, which the 2703's line can take whole.
                 _ if self.held.contains(&Key::Return) => out.print.push(BEL),
-                _ if key != Key::Return && self.held.len() >= TYPE_AHEAD => out.print.push(BEL),
+                _ if key != Key::Return && self.held.len() >= HELD => out.print.push(BEL),
                 _ => self.held.push(key),
             }
             return;
@@ -839,22 +844,22 @@ mod tests {
     }
 
     /// Of a line typed while the keyboard is locked as much is kept as the
-    /// 2703's line keeps; the bell rings for the rest, and RETURN ends it.
+    /// 2703's line keeps with its end, also if the case changes at each key;
+    /// the bell rings for the rest, and RETURN ends it.
     #[test]
     fn a_long_line_at_the_locked_keyboard() {
         let (mut s, _) = session(Terminal::new(Code::Ebcd));
         keys(&mut s, "\r");
-        let out = keys(&mut s, &"b".repeat(TYPE_AHEAD + 3));
+        let line = "Bb".repeat(HELD / 2);
+        assert_eq!(line.len(), HELD);
+        let out = keys(&mut s, &format!("{line}bbb"));
         assert_eq!((out.line, out.print), (vec![], vec![BEL; 3]));
-        assert_eq!(s.held.len(), TYPE_AHEAD);
         let out = keys(&mut s, "\rb");
         assert_eq!((out.line, out.print), (vec![], vec![BEL]));
-        assert_eq!(s.held.len(), TYPE_AHEAD + 1);
         let out = received(&mut s, &[EOT]);
-        assert_eq!(
-            out.print,
-            ["b".repeat(TYPE_AHEAD).as_bytes(), b"\r\n"].concat()
-        );
+        assert_eq!(out.print, [line.as_bytes(), b"\r\n"].concat());
+        assert!(out.line.len() <= TYPE_AHEAD, "{}", out.line.len());
+        assert!(out.line.ends_with(&chars(&[NL, EOT])));
         assert!(!s.transmit && s.held.is_empty());
     }
 

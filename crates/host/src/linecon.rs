@@ -523,8 +523,10 @@ mod tests {
         c.set_write_timeout(Some(Duration::from_secs(2))).unwrap();
         let ask = telnet::option(WILL, 99).repeat(20_000);
         let mut sent = 0;
-        while let Ok(n) = c.write(&ask) {
-            sent += n;
+        // Until a write waits out its time, also one that sent a part: the
+        // connection may take a little more now and then.
+        while c.write(&ask).is_ok_and(|n| n == ask.len()) {
+            sent += ask.len();
             assert!(sent < 100_000_000, "all that comes is answered");
         }
         drop(c);

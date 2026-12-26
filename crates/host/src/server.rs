@@ -13,7 +13,7 @@ use std::mem::discriminant;
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -62,12 +62,50 @@ pub enum Event {
         device: u16,
         /// The record: AID, cursor address, data.
         record: Vec<u8>,
+        /// Its place in the queue, free again with the event.
+        place: Place,
     },
     /// The client of the device disconnected.
     Disconnected {
         /// The device number.
         device: u16,
     },
+}
+
+/// The records of a session that wait for the machine at most. No more is
+/// read from the client until it has taken one: a client that sends faster
+/// would fill the host's storage. An operator does not come near it.
+pub const WAITING: usize = 16;
+
+/// The records of a session that wait for the machine.
+#[derive(Debug, Default)]
+struct Queue {
+    waiting: Mutex<usize>,
+    taken: Condvar,
+}
+
+impl Queue {
+    /// A place for a record, once fewer than [`WAITING`] wait.
+    fn place(self: &Arc<Self>) -> Place {
+        let mut waiting = self.waiting.lock().unwrap();
+        while *waiting >= WAITING {
+            waiting = self.taken.wait(waiting).unwrap();
+        }
+        *waiting += 1;
+        Place(Arc::clone(self))
+    }
+}
+
+/// The place of a record among those that wait for the machine. Dropped,
+/// it is free, also with a machine that takes no more.
+#[derive(Debug)]
+pub struct Place(Arc<Queue>);
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        *self.0.waiting.lock().unwrap() -= 1;
+        self.0.taken.notify_one();
+    }
 }
 
 /// A client's screen, as the server learned it (D167 Q2).
@@ -695,6 +733,7 @@ fn session<T: From<Event>>(
         .is_none()
         .then(|| unattributed(reply.map_or_else(|why| why, |r| Why::Unnamed(Reply::of(&r)))));
     let mut missing = Missing::new(missing, asked);
+    let queue = Arc::new(Queue::default());
     loop {
         let mut seat = match seated.take() {
             Some(s) => s,
@@ -745,10 +784,13 @@ fn session<T: From<Event>>(
                     missing.tell(registry, events, device);
                 }
                 Ok(Some(Inbound::Record(record))) => {
-                    if events
-                        .send(Event::Inbound { device, record }.into())
-                        .is_err()
-                    {
+                    let place = queue.place();
+                    let inbound = Event::Inbound {
+                        device,
+                        record,
+                        place,
+                    };
+                    if events.send(inbound.into()).is_err() {
                         break;
                     }
                 }
@@ -1159,6 +1201,53 @@ mod tests {
         }
     }
 
+    /// Of a client that sends faster than the machine takes, [`WAITING`]
+    /// records wait and the others stay with the client; all come, in their
+    /// order. A session that waits ends with the machine.
+    #[test]
+    fn few_records_wait_for_the_machine() {
+        use crate::client::Client as Tester;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut registry = Registry::default();
+        registry.add(0x240, None, None);
+        let registry = Arc::new(Mutex::new(registry));
+        let (events, received) = channel::<Event>();
+        serve(listener, Arc::clone(&registry), events);
+        let wait = Duration::from_secs(10);
+        let mut client = Tester::connect(addr, "240");
+        let told = received.recv_timeout(wait).unwrap();
+        assert!(matches!(told, Event::Connected { .. }), "{told:?}");
+        for n in 0..100 {
+            client.send(&[aid::ENTER, 0x40, 0x40, n]);
+        }
+        let mut waiting = VecDeque::new();
+        for n in 0..84 {
+            while waiting.len() < WAITING {
+                waiting.push_back(received.recv_timeout(wait).unwrap());
+            }
+            if n < 3 {
+                let more = received.recv_timeout(Duration::from_millis(100));
+                assert!(more.is_err(), "{more:?}");
+            }
+            match waiting.pop_front() {
+                Some(Event::Inbound { record, .. }) => assert_eq!(record[3], n),
+                e => panic!("{e:?}"),
+            }
+        }
+        // Sixteen wait, one more is read: the session waits for a place.
+        client.send(&[aid::CLEAR]);
+        while waiting.len() < WAITING {
+            waiting.push_back(received.recv_timeout(wait).unwrap());
+        }
+        drop((received, waiting));
+        let end = Instant::now() + wait;
+        while registry.lock().unwrap().entries()[0].in_use() {
+            assert!(Instant::now() < end, "the display is in use");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn assigns_by_name_group_and_first_free() {
         let mut r = Registry::default();
@@ -1339,6 +1428,7 @@ mod tests {
             Event::Inbound {
                 device: 0x240,
                 record,
+                ..
             } => assert_eq!(record, [0x6D]),
             e => panic!("{e:?}"),
         }
