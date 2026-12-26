@@ -42,7 +42,9 @@ All commits must be signed off, certifying the
 git commit -s
 ```
 
-This adds a `Signed-off-by: Your Name <you@example.org>` line. Pull requests
+This adds a `Signed-off-by: Your Name <you@example.org>` line. Everyone
+whom a commit names as `Co-authored-by` must have signed it off as well, with
+a `Signed-off-by` line of their own with the same mail address. Pull requests
 with unsigned commits cannot be merged.
 
 ### License

@@ -2184,12 +2184,13 @@ For development (the tests, and `tools/check.sh`, which runs them all):
 | `CHECK_BASE` | The commit a change begins at, for `tools/check.sh`'s look at its commits (default `origin/main`) |
 
 `tools/check.sh` runs every check of a change, as CI does for a pull
-request: the commits' sign-off, the format, clippy (for Windows too),
-the links of the code's documentation, the licences of the dependencies,
-the bare-metal images, all tests and, with `FERRITE_HERCULES_BIN`, the
-comparison with Hercules in the four configurations of `tools/oracle`. It
-ends with a line per step: `PASS` or `FAIL` with its seconds, or `SKIP`
-with what is missing on this host. The exit code is 1 if a step failed.
+request: the commits' sign-off and the test of that check, the format,
+clippy (for Windows too), the links of the code's documentation, the
+licences of the dependencies, the bare-metal images, all tests and, with
+`FERRITE_HERCULES_BIN`, the comparison with Hercules in the four
+configurations of `tools/oracle`. It ends with a line per step: `PASS`
+or `FAIL` with its seconds, or `SKIP` with what is missing on this host.
+The exit code is 1 if a step failed.
 
 | Option | Meaning |
 |---|---|

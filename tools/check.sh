@@ -87,6 +87,7 @@ if git rev-parse -q --verify "$base^{commit}" > /dev/null; then
 else
     skip "commits signed off" "no commit $base (CHECK_BASE)"
 fi
+step "test of the sign-off check" tools/commit-check-test.sh
 step "format" cargo fmt --all --check
 step "clippy" cargo clippy --workspace --all-targets -- -D warnings
 step "clippy with stats" \
