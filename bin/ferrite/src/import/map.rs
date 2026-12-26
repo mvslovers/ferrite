@@ -353,13 +353,8 @@ fn overlap(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b) || within(a, b) || within(b, a)
 }
 
-/// Whether the telnet lines on one port of `a` and `b` are one group
-/// (`TelnetLines`): those on 127.0.0.1 and on ::1 are only with one on
-/// `localhost` beside them.
-fn one_group(a: &str, b: &str) -> bool {
-    let joins = |a: &str, b: &str| is_localhost(a) && is_part_of_localhost(b);
-    a == b || joins(a, b) || joins(b, a)
-}
+/// What [`Mapper::listeners`] calls the telnet lines.
+const TELNET_LINES: &str = "the telnet lines";
 
 /// Whether `v` is an IPv4 address.
 fn ipv4(v: &str) -> bool {
@@ -2957,7 +2952,9 @@ impl Mapper<'_> {
         }
     }
 
-    /// The ports the CPC listens on: (address, port, what).
+    /// The ports the CPC listens on: (address, port, what). Telnet lines
+    /// on 127.0.0.1 or ::1 are given on `localhost` where one of their port
+    /// is on it: the CPC makes them one group there (`TelnetLines`).
     fn listeners(&self) -> Vec<(String, u16, String)> {
         let (p, b) = &self.cpc.tn3270;
         let mut out = vec![(
@@ -2987,11 +2984,21 @@ impl Mapper<'_> {
                 _ => default.into(),
             };
             let what = if backend == "telnet-line" {
-                "the telnet lines".to_string()
+                TELNET_LINES.to_string()
             } else {
                 format!("device {:03X} ({backend})", d.number)
             };
             out.push((bind, port as u16, what));
+        }
+        let on_localhost: BTreeSet<u16> = out
+            .iter()
+            .filter(|(b, _, w)| w == TELNET_LINES && is_localhost(b))
+            .map(|(_, p, _)| *p)
+            .collect();
+        for (bind, port, what) in &mut out {
+            if what == TELNET_LINES && on_localhost.contains(port) && is_part_of_localhost(bind) {
+                *bind = LOCALHOST.into();
+            }
         }
         out
     }
@@ -3005,9 +3012,7 @@ impl Mapper<'_> {
             let clash = seen.iter().find(|(b, p, w)| {
                 *p == port
                     && overlap(b, &bind)
-                    && !(w == "the telnet lines"
-                        && what == "the telnet lines"
-                        && one_group(b, &bind))
+                    && !(w == TELNET_LINES && what == TELNET_LINES && *b == bind)
             });
             if let Some((_, _, other)) = clash {
                 let text = format!("port {port}: {what} and {other} both listen on it");
@@ -3024,13 +3029,15 @@ impl Mapper<'_> {
     fn ports(&mut self) {
         for (bind, port) in self.ports_of_the_import() {
             if let Some(e) = ferrite_system::ports::refused(&bind, port, false) {
-                let what = self
+                let mut what: Vec<String> = self
                     .listeners()
                     .into_iter()
                     .filter(|(b, p, _)| *b == bind && *p == port)
                     .map(|(_, _, w)| w)
-                    .collect::<Vec<_>>()
-                    .join(", ");
+                    .collect();
+                // Many lines of one group are told of once.
+                what.dedup();
+                let what = what.join(", ");
                 self.general(
                     Kind::PortTaken,
                     format!(
@@ -3604,28 +3611,27 @@ mod tests {
     }
 
     /// `localhost` is 127.0.0.1 and ::1, so that a listener on the one is in
-    /// the way of one on the other, but telnet lines on both are one group.
+    /// the way of one on the other.
     #[test]
     fn listeners_on_one_port() {
-        for (a, b, both, group) in [
-            ("localhost", "LOCALHOST", true, true),
-            ("localhost", "127.0.0.1", true, true),
-            ("localhost", "::1", true, true),
-            ("localhost", "0.0.0.0", true, false),
-            ("localhost", "::", true, false),
-            ("localhost", "192.0.2.1", false, false),
-            ("127.0.0.1", "0.0.0.0", true, false),
-            ("127.0.0.1", "::", true, false),
-            ("127.0.0.1", "::1", false, false),
-            ("::1", "0:0:0:0:0:0:0:1", true, false),
-            ("::1", "0.0.0.0", false, false),
-            ("::1", "::", true, false),
-            ("0.0.0.0", "::", true, false),
-            ("::", "::", true, true),
-            ("192.0.2.1", "192.0.2.1", true, true),
+        for (a, b, both) in [
+            ("localhost", "LOCALHOST", true),
+            ("localhost", "127.0.0.1", true),
+            ("localhost", "::1", true),
+            ("localhost", "0.0.0.0", true),
+            ("localhost", "::", true),
+            ("localhost", "192.0.2.1", false),
+            ("127.0.0.1", "0.0.0.0", true),
+            ("127.0.0.1", "::", true),
+            ("127.0.0.1", "::1", false),
+            ("::1", "0:0:0:0:0:0:0:1", true),
+            ("::1", "0.0.0.0", false),
+            ("::1", "::", true),
+            ("0.0.0.0", "::", true),
+            ("::", "::", true),
+            ("192.0.2.1", "192.0.2.1", true),
         ] {
             assert_eq!((overlap(a, b), overlap(b, a)), (both, both), "{a} {b}");
-            assert_eq!((one_group(a, b), one_group(b, a)), (group, group));
         }
     }
 
@@ -4051,6 +4057,55 @@ mod tests {
         assert_eq!(taken.len(), 2, "{taken:?}");
         assert!(taken[0].contains("port 3505"));
         assert!(taken[1].contains("port 4000") && taken[1].contains("device 670"));
+    }
+
+    /// Telnet lines of one port on 127.0.0.1 and ::1, however it is
+    /// written, are one group where one of the port is on `localhost`: they
+    /// are not in each other's way, and no address of theirs is looked for
+    /// that the host may not have. Without one on `localhost` they are
+    /// listeners of their own.
+    #[test]
+    fn telnet_lines_on_localhost_are_one_group() {
+        const LONG: &str = "0:0:0:0:0:0:0:1";
+        for (binds, clashes) in [
+            (&["127.0.0.1", "::1", LONG, "LOCALHOST"][..], 0),
+            (&["127.0.0.1", "::1"], 0),
+            (&["::1", "::1"], 0),
+            (&["::1", LONG], 1),
+            (&["localhost", "0.0.0.0"], 1),
+        ] {
+            let lines: String = binds
+                .iter()
+                .enumerate()
+                .map(|(n, b)| format!("068{n} 2703 lport=4000 lhost={b} term=tty dial=in\n"))
+                .collect();
+            let d = scratch("telnet-group", &[("hercules.cnf", &lines)]);
+            let taken = notes(&map(&d, None), Kind::PortTaken);
+            assert_eq!(taken.len(), clashes, "{binds:?}: {taken:?}");
+        }
+        // The group's port is tried as `localhost`, which a host without
+        // ::1 has too.
+        let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+            .and_then(|l| l.local_addr())
+            .unwrap()
+            .port();
+        let lines = format!(
+            "0680 2703 lport={port} term=tty dial=in\n\
+             0681 2703 lport={port} lhost=::1 term=tty dial=in\n"
+        );
+        let d = scratch("telnet-group", &[("hercules.cnf", &lines)]);
+        let options = Options {
+            base: Some(d.to_path_buf()),
+            name: "TEST".into(),
+            try_ports: true,
+            ..Options::default()
+        };
+        let c = import(&d.join("hercules.cnf"), &options, &|_| None);
+        let taken = notes(&c, Kind::PortTaken);
+        assert!(
+            !taken.iter().any(|n| n.contains(&port.to_string())),
+            "{taken:?}"
+        );
     }
 
     /// `SHRDPORT` is the device server (D135 Q7), and each storage control
