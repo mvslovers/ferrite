@@ -40,8 +40,10 @@
 //! parses its arguments into the requests and prints the lines.
 
 use std::fs::{File, OpenOptions};
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use ferrite_devices::dasd::chart;
 use ferrite_devices::dasd::medium::{self, Flags, Kind};
@@ -51,7 +53,7 @@ use ferrite_devices::dasd::{
     IBM_3390_3, IBM_3390_9, MODELS_3340, MODELS_3344, MODELS_3380, MODELS_3390, model_of,
 };
 use ferrite_devices::fba::Model;
-use ferrite_media::ckd::{CkdImage, Compression, Format, Header, Record, Track};
+use ferrite_media::ckd::{CkdImage, Compression, Format, Fsync, Header, Record, SyncFile, Track};
 use ferrite_media::ebcdic;
 use ferrite_media::fba::{self, BLOCK, FbaImage, GROUP_BLOCKS};
 use ferrite_media::lock::{self, Lock, LockError};
@@ -1576,6 +1578,33 @@ impl Checked {
     }
 }
 
+/// Closes a CFBA image that a run did not close, as the end of a run does:
+/// its header says that it is closed only once `sync` has put all else on
+/// the host's disk. If that fails, the image stays open, and says so.
+fn close_fba<F: Read + Write + Seek>(
+    image: &mut FbaImage<F>,
+    sync: SyncFile,
+) -> Result<(), String> {
+    image.set_sync(sync);
+    image.close().map_err(not_repaired)
+}
+
+/// As [`close_fba`] for a CKD image. What the run had written through is
+/// packed as well; how many tracks they are.
+fn close_ckd<F: Read + Write + Seek>(
+    image: &mut CkdImage<F>,
+    sync: SyncFile,
+) -> Result<usize, String> {
+    image.set_fsync(Fsync::Never, sync);
+    let unpacked = image.pack_unpacked().map_err(not_repaired)?;
+    image.repair().map_err(not_repaired)?;
+    Ok(unpacked)
+}
+
+fn not_repaired(e: std::io::Error) -> String {
+    format!("not repaired, and still marked opened: writing it to the host's disk failed: {e}")
+}
+
 /// `ferrite dasd check <file> [--shadow <template>] [--repair]`.
 fn check_args(args: &[String]) -> Result<ExitCode, String> {
     let mut path = None;
@@ -1701,21 +1730,29 @@ pub fn check(req: &CheckRequest, out: Report) -> Result<Checked, String> {
         ));
         return Ok(Checked::of(&Findings::default()));
     }
+    // A repair synchronizes the file with the host's disk, by a second
+    // handle of it.
+    let sync: Option<SyncFile> = if repair {
+        let handle = file.try_clone().map_err(|e| format!("{name}: {e}"))?;
+        Some(Arc::new(move || handle.sync_data()))
+    } else {
+        None
+    };
     if is_fba(&file).map_err(|e| format!("{name}: {e}"))? {
         let mut image = FbaImage::open(file, 0, None).map_err(|e| format!("{name}: {e}"))?;
         let mut f = check_fba(&mut image);
         let outside = fba_outside(image.blocks());
         check_sidecar(path, None, Kind::Fba, outside, &mut f);
         tell(path, None, &f, out);
-        if !repair {
+        let Some(sync) = sync else {
             return Ok(Checked::of(&f));
-        }
+        };
         if !f.errors.is_empty() {
             out(format!("{name}: not repaired: the check found errors"));
         } else if !image.not_closed() {
             out(format!("{name}: nothing to repair"));
         } else {
-            image.close().map_err(|e| format!("{name}: {e}"))?;
+            close_fba(&mut image, sync).map_err(|e| format!("{name}: {e}"))?;
             out(format!(
                 "{name}: repaired: the free space and the header are written"
             ));
@@ -1733,18 +1770,15 @@ pub fn check(req: &CheckRequest, out: Report) -> Result<Checked, String> {
     let header = image.header().clone();
     check_tracks(path, None, &header, image.cylinders(), &mut f);
     tell(path, None, &f, out);
-    if !repair {
+    let Some(sync) = sync else {
         return Ok(Checked::of(&f));
-    }
+    };
     if !f.errors.is_empty() {
         out(format!("{name}: not repaired: the check found errors"));
     } else if !image.not_closed() {
         out(format!("{name}: nothing to repair"));
     } else {
-        // What the run that did not close it had written through is
-        // packed as well.
-        let unpacked = image.pack_unpacked().map_err(|e| format!("{name}: {e}"))?;
-        image.repair().map_err(|e| format!("{name}: {e}"))?;
+        let unpacked = close_ckd(&mut image, sync).map_err(|e| format!("{name}: {e}"))?;
         out(format!(
             "{name}: repaired: the free space and the header are written"
         ));
@@ -1768,5 +1802,88 @@ pub fn command(args: &[String]) -> Result<ExitCode, String> {
         Some("copy") => copy_args(&args[1..]),
         Some("check") => check_args(&args[1..]),
         _ => Err(USAGE.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{self, Cursor};
+    use std::sync::Mutex;
+
+    use super::*;
+
+    /// How a repair synchronizes: each time fine, or never.
+    fn syncer(works: bool) -> (SyncFile, Arc<Mutex<u32>>) {
+        let count = Arc::new(Mutex::new(0));
+        let c = Arc::clone(&count);
+        let sync = move || {
+            *c.lock().unwrap() += 1;
+            if works {
+                Ok(())
+            } else {
+                Err(io::Error::other("no sync"))
+            }
+        };
+        (Arc::new(sync), count)
+    }
+
+    /// A repair says that an image is closed only once the host's disk has
+    /// all else: before the free space chain, before the header, and after
+    /// it. Where that fails the image keeps its option "opened", for a CKD
+    /// image as for a CFBA one.
+    #[test]
+    fn a_repair_synchronizes() {
+        let header = Header {
+            heads: 30,
+            track_size: 56832,
+            device_type: 0x90,
+            serial: *b"000000000001",
+        };
+        let fba_header = fba::Header {
+            blocks: 1000,
+            device_type: 0x70,
+            serial: *b"000000000001",
+        };
+        let (format, zlib) = (Format::Compressed, Compression::Zlib);
+        let new = Cursor::new(Vec::new());
+        let ckd = CkdImage::create_compressed(new, header, 1, format, zlib).unwrap();
+        let mut ckd = ckd.into_inner().unwrap().into_inner();
+        ckd[515] |= 0x80;
+        let mut file = Cursor::new(Vec::new());
+        let mut cfba = FbaImage::create_compressed(&mut file, fba_header, zlib).unwrap();
+        cfba.close().unwrap();
+        drop(cfba);
+        let mut cfba = file.into_inner();
+        cfba[515] |= 0x80;
+        for works in [true, false] {
+            let mut file = Cursor::new(ckd.clone());
+            let (sync, count) = syncer(works);
+            let mut image = CkdImage::open(&mut file).unwrap();
+            let ckd_done = close_ckd(&mut image, sync).map(|_| ());
+            drop(image);
+            let ckd_open = file.into_inner()[515] & 0x80 != 0;
+            let ckd_count = *count.lock().unwrap();
+
+            let mut file = Cursor::new(cfba.clone());
+            let (sync, count) = syncer(works);
+            let mut image = FbaImage::open(&mut file, 0, None).unwrap();
+            let cfba_done = close_fba(&mut image, sync);
+            drop(image);
+            let cfba_open = file.into_inner()[515] & 0x80 != 0;
+            let cfba_count = *count.lock().unwrap();
+
+            for (done, open, count) in [
+                (ckd_done, ckd_open, ckd_count),
+                (cfba_done, cfba_open, cfba_count),
+            ] {
+                assert_eq!((done.is_ok(), open), (works, !works), "{done:?}");
+                if works {
+                    assert!(count >= 3, "{count}");
+                } else {
+                    let e = done.unwrap_err();
+                    assert!(e.contains("not repaired") && e.contains("no sync"), "{e}");
+                }
+            }
+        }
     }
 }

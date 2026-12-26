@@ -28,6 +28,8 @@
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
 
+use crate::ckd::TellUnsynced;
+
 pub use crate::cckd::Compression;
 use crate::cckd::{Cckd, Packing};
 use crate::ckd::invalid;
@@ -133,6 +135,8 @@ pub struct FbaImage<F> {
     /// The device's blocks.
     blocks: u32,
     sync: Option<Sync>,
+    /// Told when a synchronization fails before the first write.
+    tell: Option<TellUnsynced>,
     /// A synchronization failed, and nothing notes what it may have lost:
     /// its error, which every later one has as well.
     unknown: Option<String>,
@@ -257,6 +261,7 @@ impl<F: Read + Write + Seek> FbaImage<F> {
             store: Store::Plain { file, origin },
             blocks,
             sync: None,
+            tell: None,
             unknown: None,
             read_only,
         })
@@ -305,6 +310,7 @@ impl<F: Read + Write + Seek> FbaImage<F> {
             })),
             blocks,
             sync: None,
+            tell: None,
             unknown: None,
             read_only,
         })
@@ -442,6 +448,13 @@ impl<F: Read + Write + Seek> FbaImage<F> {
         self.sync = Some(sync);
     }
 
+    /// Has `tell` told, at once, that the option "opened" of a CFBA image
+    /// could not be synchronized before the first write, as
+    /// [`CkdImage::tell_unsynced`](crate::ckd::CkdImage::tell_unsynced).
+    pub fn tell_unsynced(&mut self, tell: TellUnsynced) {
+        self.tell = Some(tell);
+    }
+
     fn check(&self, block: u32, count: usize) -> io::Result<()> {
         let blocks = count.div_ceil(BLOCK) as u64;
         if u64::from(block) + blocks > u64::from(self.blocks) {
@@ -482,7 +495,24 @@ impl<F: Read + Write + Seek> FbaImage<F> {
                 file.seek(SeekFrom::Start((*origin + u64::from(block)) * BLOCK as u64))?;
                 file.write_all(data)
             }
-            Store::Compressed(c) => c.transfer(block, Transfer::Write(data)),
+            Store::Compressed(c) => {
+                // Its option "opened" is on the host's disk before the
+                // first write: whoever opens the image after a failure of
+                // the host must know. If that fails, it is told and keeps
+                // the image from being closed, but not from being written,
+                // as with a CKD image.
+                if let Some(sync) = &self.sync
+                    && c.tables.mark_opened(&mut c.file)?
+                    && let Err(e) = sync()
+                {
+                    let e = e.to_string();
+                    if let Some(tell) = &self.tell {
+                        tell(&e);
+                    }
+                    self.unknown.get_or_insert(e);
+                }
+                c.transfer(block, Transfer::Write(data))
+            }
         }
     }
 

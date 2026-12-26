@@ -423,7 +423,7 @@ says when that is done ([configuration](configuration.md)):
 
 | `fsync` | The file is synchronized | After a failure of the host | Cost |
 |---|---|---|---|
-| `"never"` (the default) | when the image is closed at the end of the run | the image can lack any of the run's writes, and a compressed image can be inconsistent: check it (`ferrite dasd check`) | none |
+| `"never"` (the default) | when the image is closed at the end of the run; a compressed one also once before its first write | the image can lack any of the run's writes, and a compressed image that the run wrote can be inconsistent, but then its header does not say that it was closed (but for the exception below): check it (`ferrite dasd check`) | one synchronization a run for a compressed image that is written |
 | a number of seconds | by the storage control's writer, at most so long after a write; earlier when much space of a compressed image waits to be free | no track is harmed but those written since the last synchronization. Such a track of an uncompressed image is as before or as written. One of a compressed image can also be unreadable (its table entry is on the disk without its data: the drive answers equipment check, and `ferrite dasd check` names the track), or read as an earlier version of itself; never as another track | one synchronization an interval |
 | `"always"` | at the end of every channel program that wrote, before its ending is presented; a compressed image's track data first and its table entries after, each synchronized | every track is as a program that ended left it; a track of a program that had not ended is as before or as written | one synchronization for each program that wrote, two for a compressed image. The storage control's writer makes it: the program's ending waits for it, the CPU that started the program does not (below) |
 
@@ -439,11 +439,28 @@ compressed image it wrote with the option on, as a failure of the emulator
 does: Ferrite works out the free space from the tables when it opens it,
 and `ferrite dasd check --repair` closes it.
 
-With a number of seconds or `"always"`, a compressed image is kept so
-that this holds: its option "opened" is on the disk before the first
-write, the space a table entry gives up is used again only after a
-synchronization, a new table is on the disk before the entry that points
-to it, and what the writer packs gets its entry after its data. The
+Whatever `fsync` says, and for CFBA images too, a run has a compressed
+image's option "opened" on the host's disk before the first write that
+follows, and takes it off only once all else is on the disk; so does
+`ferrite dasd check --repair`. An image that says it was closed is then
+whole after a failure of the host, if a run or `--repair` closed it. That is
+not so of a new image: `ferrite dasd init` and `copy` do not synchronize
+the file they write.
+
+The exception is a host or a file system that cannot synchronize the file.
+With `"never"`, and for a CFBA image, the image is written all the same when
+the synchronization of the option fails, and the operator is told at once,
+once for each image (FE0508E). From then on a failure of the host can leave
+an image that says it was closed and is damaged: check it. The run does not
+close such an image (FE0505E at its end), nor does `--repair`, which ends
+with an error and leaves the option on where it cannot synchronize the file.
+Ferrite opens the image in that state as well. With a number of seconds or
+`"always"` the write fails instead: equipment check, and FE0505E.
+
+With a number of seconds or `"always"`, a compressed image is moreover kept
+so that this holds: the space a table entry gives up is used again only
+after a synchronization, a new table is on the disk before the entry that
+points to it, and what the writer packs gets its entry after its data. The
 tables it makes lie at multiples of their entry size, so that no entry
 crosses a sector of the disk (tables the image had before stay where
 they are). A

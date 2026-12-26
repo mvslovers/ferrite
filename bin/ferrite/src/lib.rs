@@ -1561,11 +1561,22 @@ pub fn fsync_of(setting: ferrite_se::config::Fsync) -> Fsync {
     }
 }
 
+/// What an image tells the operator through `reports` when it could not
+/// be synchronized before its first write (FE0508E, [`unsynced`]).
+pub fn tell_unsynced(device: u16, reports: &Sender<Input>) -> ferrite_media::ckd::TellUnsynced {
+    let to = reports.clone();
+    Arc::new(move |e| {
+        let failure = e.to_owned();
+        let _ = to.send(Input::Unsynced { device, failure });
+    })
+}
+
 /// The operator's message when the file of a device's image could not
-/// be synchronized with the host's disk at its interval (FE0508E;
-/// `fsync` of the device in `emio.toml`): the image file has what
+/// be synchronized with the host's disk at its interval, or a compressed
+/// one before its first write (FE0508E; `fsync` of the device in
+/// `emio.toml`): the image file has what
 /// was written, the host's disk may not, and the host's system may have
-/// dropped it. It is tried again at the next interval.
+/// dropped it. An interval tries it again.
 pub fn unsynced(device: u16, failure: &str) -> Message {
     Message::error(
         number::UNSYNCED,
@@ -4772,6 +4783,7 @@ pub fn power_on_reset_with(
                         // host's disk: as `fsync` says, and in any case when
                         // the image is closed (D81).
                         image.set_fsync(fsync_of(*fsync), sync);
+                        image.tell_unsynced(tell_unsynced(d.number, &notices));
                         Some((image, path, false, (medium, sidecar), tracks))
                     } else {
                         Some((image, path, true, (medium, sidecar), tracks))
@@ -5091,6 +5103,7 @@ pub fn power_on_reset_with(
                         })?;
                         if let Some(sync) = sync {
                             image.set_sync(sync);
+                            image.tell_unsynced(tell_unsynced(d.number, &notices));
                         }
                         let primary = primary_control_unit(d, &iocds);
                         let switch = match primary {
