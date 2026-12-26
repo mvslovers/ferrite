@@ -117,7 +117,7 @@ fn ask(
 fn quit(mut child: Run, received: &Receiver<String>, mut seen: Vec<String>) {
     writeln!(child.stdin.as_mut().unwrap(), "quit").unwrap();
     let status = ended(&mut child, &seen);
-    seen.extend(received.try_iter());
+    seen.extend(received.iter());
     assert!(status.success(), "{status:?}: {seen:?}");
 }
 

@@ -168,7 +168,7 @@ fn run(dir: &Path) {
     assert_eq!(rc, 12, "{out}");
     sigterm(&child);
     let status = ended(&mut child, &seen);
-    seen.extend(received.try_iter());
+    seen.extend(received.iter());
     assert!(status.success(), "{status:?}: {seen:?}");
     assert_eq!(state(&vol), (true, false), "{seen:?}");
     assert!(lock(&f, Lock::Exclusive).is_ok());

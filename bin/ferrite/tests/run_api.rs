@@ -303,7 +303,7 @@ fn the_se_api_serves_the_cpc_of_the_run_and_its_power_off_ends_the_run() {
     );
     assert_eq!(status, 202, "{body}");
     let status = common::ended(&mut child, &seen);
-    seen.extend(said.try_iter());
+    seen.extend(said.iter());
     assert!(status.success(), "{status}: {seen:?}");
     assert!(
         seen.iter()
@@ -337,7 +337,7 @@ fn a_run_whose_se_cannot_listen_ends() {
         "FE0803E the SE cannot listen on 127.0.0.1:",
     );
     let status = common::ended(&mut child, &seen);
-    seen.extend(said.try_iter());
+    seen.extend(said.iter());
     assert_eq!(status.code(), Some(1), "{seen:?}");
     // It ended before the load: nothing printed, the volume closed.
     assert!(
@@ -491,6 +491,6 @@ fn the_consoles_and_the_tn3270_sessions_of_the_run_through_its_se() {
     );
     assert_eq!(status, 202, "{body}");
     let status = common::ended(&mut child, &seen);
-    seen.extend(said.try_iter());
+    seen.extend(said.iter());
     assert!(status.success(), "{status}: {seen:?}");
 }

@@ -49,7 +49,7 @@ fn sigterm_ends_the_run_as_quit_does() {
     assert_eq!(state(&vol), (true, true), "{seen:?}");
     sigterm(&child);
     let status = ended(&mut child, &seen);
-    seen.extend(received.try_iter());
+    seen.extend(received.iter());
     assert!(status.success(), "{status:?}: {seen:?}");
     assert!(seen.iter().any(|l| l.contains("FE0220I")), "{seen:?}");
     // The record in the file, the image closed.
@@ -183,7 +183,7 @@ fn a_run_synchronizes_its_images() {
         };
         sigterm(&child);
         let status = ended(&mut child, &seen);
-        seen.extend(received.try_iter());
+        seen.extend(received.iter());
         assert!(written, "{fsync} {format}: {seen:?}");
         assert!(status.success(), "{fsync} {format}: {status:?}: {seen:?}");
         assert!(record(), "{fsync} {format}");
@@ -348,7 +348,7 @@ fn sighup_and_sigquit_end_as_sigterm() {
         assert_eq!(state(&vol), (true, true), "{name}: {seen:?}");
         signal(&child, name);
         let status = ended(&mut child, &seen);
-        seen.extend(received.try_iter());
+        seen.extend(received.iter());
         assert!(status.success(), "{name}: {status:?}: {seen:?}");
         assert!(
             seen.iter()
@@ -409,7 +409,7 @@ fn sigint_up(name: &str, pause: Option<&str>) {
     let mut stdin = child.stdin.take().unwrap();
     writeln!(stdin, "quit").unwrap();
     let status = ended(&mut child, &seen);
-    seen.extend(received.try_iter());
+    seen.extend(received.iter());
     assert!(status.success(), "{status:?}: {seen:?}");
     assert!(!seen.iter().any(|l| l.contains("FE0221W")), "{seen:?}");
     assert_eq!(state(&vol), (true, false), "{seen:?}");
@@ -436,7 +436,7 @@ fn sigint_ends_a_run_whose_commands_do_not_answer() {
         "{seen:?}"
     );
     let status = ended(&mut child, &seen);
-    seen.extend(received.try_iter());
+    seen.extend(received.iter());
     assert!(status.success(), "{status:?}: {seen:?}");
     assert!(!seen.iter().any(|l| l.contains("FE0222W")), "{seen:?}");
     assert_eq!(
@@ -461,7 +461,7 @@ fn quit_force_ends_at_once() {
     let mut stdin = child.stdin.take().unwrap();
     writeln!(stdin, "quit force").unwrap();
     let status = ended(&mut child, &seen);
-    seen.extend(received.try_iter());
+    seen.extend(received.iter());
     assert!(status.success(), "{status:?}: {seen:?}");
     assert_eq!(state(&vol), (true, false), "{seen:?}");
 }
@@ -476,7 +476,7 @@ fn sigint_ends_a_run_not_loaded() {
     line_with(&received, &mut seen, "FE0204I");
     signal(&child, "INT");
     let status = ended(&mut child, &seen);
-    seen.extend(received.try_iter());
+    seen.extend(received.iter());
     assert!(status.success(), "{status:?}: {seen:?}");
     assert!(
         seen.iter()

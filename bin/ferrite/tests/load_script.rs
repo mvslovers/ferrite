@@ -230,7 +230,7 @@ impl Run {
     fn quit(mut self) -> Vec<String> {
         self.command("quit force");
         let status = ended(&mut self.child, &self.seen);
-        self.seen.extend(self.received.try_iter());
+        self.seen.extend(self.received.iter());
         assert!(status.success(), "{status:?}: {:#?}", self.seen);
         self.seen
     }
@@ -319,7 +319,7 @@ fn a_new_load_a_reset_and_the_end_of_the_run_end_a_load_script() {
     );
     run.command("quit");
     let status = ended(&mut run.child, &run.seen);
-    run.seen.extend(run.received.try_iter());
+    run.seen.extend(run.received.iter());
     assert!(status.success(), "{status:?}: {:#?}", run.seen);
     run.expect_from(
         from,

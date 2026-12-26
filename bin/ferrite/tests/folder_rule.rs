@@ -70,7 +70,7 @@ fn a_run_writes_in_its_directory_alone() {
     printed(&dir, &received, &mut seen);
     writeln!(child.stdin.as_mut().unwrap(), "quit").unwrap();
     let status = ended(&mut child, &seen);
-    seen.extend(received.try_iter());
+    seen.extend(received.iter());
     assert!(status.success(), "{status:?}: {seen:?}");
 
     assert_eq!(names(&outer), ["cpc", "media", "user"]);

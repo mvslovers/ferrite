@@ -63,7 +63,7 @@ fn command(child: &mut Child, text: &str) {
 fn quit(mut child: Run, received: &Receiver<String>, mut seen: Vec<String>) {
     command(&mut child, "quit");
     let status = ended(&mut child, &seen);
-    seen.extend(received.try_iter());
+    seen.extend(received.iter());
     assert!(status.success(), "{status:?}: {seen:?}");
 }
 
