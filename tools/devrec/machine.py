@@ -266,11 +266,10 @@ class Ferrite(Machine):
         FerriteError for an error message (E) first, or if they have not
         all come within `timeout` seconds, whatever else Ferrite says.
         What has come by then counts, also if it is only read later.
-        The next lines have no identifier and match `like`; one with an
-        address that does not, as for storage that is not there, is an
-        error too. A message
-        between them, as of a client that connects, is Ferrite's own and
-        is left out with its own further lines."""
+        The next lines have no identifier and match `like`; one that says
+        that the storage is not there is an error too. A message between
+        them, as of a client that connects, is Ferrite's own and is left
+        out with its own further lines."""
         end = time.monotonic() + timeout
         got, come = [], None
         while len(got) < lines:
@@ -303,7 +302,7 @@ class Ferrite(Machine):
                 line = line.strip()
                 if re.match(like, line):
                     got.append(line)
-                elif re.match(r'[0-9A-F]{6} ', line):
+                elif re.match(r'[0-9A-F]{6}  beyond storage$', line):
                     raise FerriteError('%s: %s' % (ident, line))
         return got
 

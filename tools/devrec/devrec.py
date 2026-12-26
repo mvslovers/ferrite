@@ -177,22 +177,40 @@ def compare(device, reference, observed):
     return bad == 0
 
 
+def ended(process):
+    """Whether a check has ended. Its exit code is left for end() to fetch:
+    until then no other process gets its number, which is its group's too.
+    Windows has no groups, so there it does not matter."""
+    if process.returncode is not None or not hasattr(os, 'killpg'):
+        return process.poll() is not None
+    if hasattr(os, 'waitid'):
+        return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+    # macOS before Python 3.13.
+    state = subprocess.run(['ps', '-o', 'stat=', '-p', str(process.pid)],
+                           capture_output=True, text=True).stdout
+    return state.strip().startswith('Z')
+
+
 def end(process):
     """Ends a check that runs still, and the machine it has started, also
     one that a check left behind. The check is asked first (leave_well), so
     that it can say where its directory is; what is left of it after GRACE
-    seconds is killed."""
-    if process.poll() is None:
+    seconds is killed. On Windows what a check has left behind runs on."""
+    if not ended(process):
         process.terminate()
-        try:
-            process.wait(GRACE)
-        except subprocess.TimeoutExpired:
-            process.kill()
+        for _ in range(int(GRACE * 50)):
+            if ended(process):
+                break
+            time.sleep(0.02)
+    if process.returncode is not None:
+        return
     if hasattr(os, 'killpg'):
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
             pass  # Nothing is left of it.
+    else:
+        process.kill()
     process.wait()
 
 
@@ -234,7 +252,7 @@ def check_all(binary):
         while running:
             for device, (out, process) in list(running.items()):
                 late = False
-                if process.poll() is None:
+                if not ended(process):
                     late = time.monotonic() - begun > LIMIT
                     if not late:
                         continue

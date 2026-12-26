@@ -172,7 +172,7 @@ class Messages(unittest.TestCase):
                                    (machine.ALTERED, '0007FF  1 bytes altered',
                                     '000800 (real 000000, absolute 000800)  F bytes altered')):
             m = Child('FE0306I ' + first, 'FE0219I a client', '        and more of it',
-                      '        ' + other)
+                      '        FACADE and more', '        ' + other)
             self.assertEqual(m.wait_for('FE0306I', 1, 2, like), [first, other])
 
     def test_a_reply_with_storage_that_is_not_there(self):
@@ -296,7 +296,7 @@ class Tool(unittest.TestCase):
         with mock.patch.object(devrec, 'DEVICES', ('ctci',)), \
                 mock.patch.object(devrec, 'time', Clock(process)), \
                 mock.patch.object(devrec.subprocess, 'Popen', lambda *a, **k: process), \
-                mock.patch.object(devrec.os, 'killpg', create=True), \
+                mock.patch.object(devrec.os, 'waitid', lambda *_: None, create=True), \
                 contextlib.redirect_stdout(out):
             self.assertTrue(devrec.check_all('ferrite'), out.getvalue())
 
@@ -417,6 +417,24 @@ class Tool(unittest.TestCase):
                     self.assertTrue(free(port), 'the machine runs on')
 
     @unittest.skipUnless(hasattr(os, 'killpg'), 'process groups')
+    def test_only_a_group_of_its_own_is_killed(self):
+        """While the exit code of a check is not fetched, its number is not
+        another's; after that nothing is killed."""
+        for ends in (True, False):
+            with self.subTest(ends=ends):
+                p = subprocess.Popen([sys.executable, '-c',
+                                      'pass' if ends else 'import time; time.sleep(300)'],
+                                     start_new_session=True)
+                if ends:
+                    wait_until(lambda: devrec.ended(p))
+                with mock.patch.object(devrec.os, 'killpg') as kill:
+                    kill.side_effect = lambda *_: self.assertIsNone(p.returncode)
+                    devrec.end(p)
+                    devrec.end(p)
+                kill.assert_called_once_with(p.pid, signal.SIGKILL)
+                self.assertEqual(p.returncode, 0 if ends else -signal.SIGTERM)
+
+    @unittest.skipUnless(hasattr(os, 'killpg'), 'process groups')
     def test_a_closed_terminal_leaves_no_check(self):
         """The tool is ended and cannot print, and its checks do not end
         when they are asked to."""
@@ -437,6 +455,7 @@ class Tool(unittest.TestCase):
             clock = mock.Mock(monotonic=lambda: 0)
 
             def sleep(_):
+                clock.sleep = time.sleep
                 wait_until(lambda: all(map(written, notes)))
                 raise SystemExit
             clock.sleep = sleep
