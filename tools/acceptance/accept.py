@@ -734,8 +734,8 @@ class Display:
             if line.startswith('data: '):
                 data.append(line[6:].rstrip())
 
-    def text(self, seconds=10):
-        return '\n'.join(self.do('Ascii()', seconds, must=True))
+    def text(self, seconds=10, must=False):
+        return '\n'.join(self.do('Ascii()', seconds, must))
 
     def wait(self, pattern, seconds):
         """The screen, once it has the pattern."""
@@ -1109,7 +1109,7 @@ def by_argument(run, cpc):
     order of the first records decides whether it ever answers."""
     lu = SYSTEMS[cpc.system].get('lu')
     d = Display(run, number(cpc.dir, 'cpc.toml', 'tn3270'), lu, argument=True)
-    d.text(30)                      # it answers once the first screen is there
+    d.text(30, must=True)           # it answers once the first screen is there
     first_screen(d, cpc.system)
     d.do('Disconnect()')
     d.kill()
