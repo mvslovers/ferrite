@@ -19,7 +19,8 @@
 //!   sent back. CR LF, CR NUL and a lone LF end a line (the NVT's, RFC
 //!   854): END. A line typed while no read waits presses REQUEST and is
 //!   the input of the next read (D49); a second line while the first
-//!   waits is refused with the bell. Telnet's INTERRUPT PROCESS and BREAK
+//!   waits is refused with the bell. A line keeps [`MAX_LINE`] bytes, at
+//!   the first one beyond them the bell rings, and the rest is not taken. Telnet's INTERRUPT PROCESS and BREAK
 //!   are CANCEL.
 //! - What the device prints goes to the client with CR LF for each
 //!   carrier return; the alarm is the bell. The device's own status (the
@@ -40,6 +41,10 @@ use ferrite_arch_s370::Io;
 use ferrite_devices::console::Ibm3215;
 
 use crate::telnet::{self, BREAK, DO, DONT, Event, IP, Parser, WILL, WONT};
+
+/// The longest line, in bytes as the client sends them: the largest count of
+/// a CCW, and some 500 lines of the platen, far more than an operator types.
+pub const MAX_LINE: usize = u16::MAX as usize;
 
 /// The bell.
 const BELL: u8 = 0x07;
@@ -216,7 +221,10 @@ pub fn assign(consoles: &[Arc<LineConsole>], name: Option<&str>) -> Option<Held>
 /// What the keyboard has seen of the current line.
 #[derive(Default)]
 struct Keyboard {
+    /// At most [`MAX_LINE`] bytes.
     line: Vec<u8>,
+    /// The bell has rung for this line, which is full.
+    full: bool,
     /// The last byte was a carriage return: a line feed or a null after
     /// it belongs to the same end of line.
     after_cr: bool,
@@ -228,6 +236,8 @@ enum Key {
     End(Vec<u8>),
     /// CANCEL.
     Cancel,
+    /// The first byte that a full line does not take: the bell.
+    Full,
 }
 
 impl Keyboard {
@@ -236,13 +246,15 @@ impl Keyboard {
             let after_cr = std::mem::replace(&mut self.after_cr, false);
             match b {
                 b'\n' | 0 if after_cr => {}
-                b'\r' => {
-                    self.after_cr = true;
+                b'\r' | b'\n' => {
+                    self.after_cr = b == b'\r';
+                    self.full = false;
                     keys.push(Key::End(std::mem::take(&mut self.line)));
                 }
-                b'\n' => keys.push(Key::End(std::mem::take(&mut self.line))),
                 0 => {}
-                _ => self.line.push(b),
+                _ if self.line.len() < MAX_LINE => self.line.push(b),
+                _ if !std::mem::replace(&mut self.full, true) => keys.push(Key::Full),
+                _ => {}
             }
         }
     }
@@ -260,19 +272,28 @@ pub fn session(
     peer: Option<String>,
 ) {
     let (sender, records) = channel::<Vec<u8>>();
-    let writer = stream.try_clone().map(|mut out| {
+    // The device's output and the answers to the client, each whole.
+    let out = stream.try_clone().map(|s| Arc::new(Mutex::new(s)));
+    let writer = out.as_ref().ok().map(Arc::clone).map(|out| {
         thread::spawn(move || {
             for bytes in records {
-                if out.write_all(&bytes).and_then(|()| out.flush()).is_err() {
+                if out.lock().unwrap().write_all(&bytes).is_err() {
                     break;
                 }
             }
         })
     });
+    // An answer is written here and not queued: of a client that sends and
+    // does not read, no more is read then.
+    let answer = |bytes: &[u8]| {
+        if let Ok(out) = &out {
+            let _ = out.lock().unwrap().write_all(bytes);
+        }
+    };
     let _ = sender.send(telnet::escape(
         format!("{}\r\n", console.greeting).as_bytes(),
     ));
-    *console.client.lock().unwrap() = Some(sender.clone());
+    *console.client.lock().unwrap() = Some(sender);
     *console.peer.lock().unwrap() = peer;
     // Connected: the device is ready and presents device end.
     console.unit.lock().unwrap().set_ready(true);
@@ -298,12 +319,8 @@ pub fn session(
         match event {
             Event::Data(bytes) => keyboard.data(&bytes, &mut keys),
             Event::Command(IP | BREAK) => keys.push(Key::Cancel),
-            Event::Option(WILL, opt) => {
-                let _ = sender.send(telnet::option(DONT, opt).to_vec());
-            }
-            Event::Option(DO, opt) => {
-                let _ = sender.send(telnet::option(WONT, opt).to_vec());
-            }
+            Event::Option(WILL, opt) => answer(&telnet::option(DONT, opt)),
+            Event::Option(DO, opt) => answer(&telnet::option(WONT, opt)),
             _ => {}
         }
         for key in keys {
@@ -314,23 +331,22 @@ pub fn session(
                         &String::from_utf8_lossy(&line),
                     )),
                     Key::Cancel => unit.cancel(),
+                    Key::Full => Err("the line is full"),
                 }
             };
             match typed {
                 Ok(_) => console.io.signal(),
-                // Sixteen lines typed before have not been read yet (D117).
-                Err(_) => {
-                    let _ = sender.send(vec![BELL]);
-                }
+                // Sixteen lines typed before have not been read yet (D117),
+                // or the line is full.
+                Err(_) => answer(&[BELL]),
             }
         }
     }
     // Gone: the console is free, before the writer is waited for, which
     // ends with the last sender.
     drop(console);
-    drop(sender);
     let _ = stream.shutdown(Shutdown::Both);
-    if let Ok(w) = writer {
+    if let Some(w) = writer {
         let _ = w.join();
     }
 }
@@ -464,12 +480,57 @@ mod tests {
         assert!(assign(&consoles, None).is_some());
     }
 
+    /// A line longer than the longest keeps its beginning, the bell rings
+    /// once, and its end is END as another's; one without an end takes no
+    /// more storage.
+    #[test]
+    fn a_long_line_keeps_its_beginning() {
+        let mut keyboard = Keyboard::default();
+        let mut keys = Vec::new();
+        for _ in 0..100 {
+            keyboard.data(&[b'x'; 4096], &mut keys);
+        }
+        assert_eq!(keyboard.line.len(), MAX_LINE);
+        keyboard.data(b"y\r\nnext\n", &mut keys);
+        let line = [b'x'; MAX_LINE];
+        assert!(matches!(
+            &keys[..],
+            [Key::Full, Key::End(a), Key::End(b)] if *a == line && b == b"next"
+        ));
+        // A line of just that length is whole, and the next can be full too.
+        for more in [0, 1] {
+            keys.clear();
+            keyboard.data(&line, &mut keys);
+            keyboard.data(&b"zz\n"[2 * (1 - more)..], &mut keys);
+            assert_eq!(keys.len(), 1 + more);
+        }
+    }
+
     fn wait(what: &str, mut ok: impl FnMut() -> bool) {
         let end = Instant::now() + Duration::from_secs(10);
         while !ok() {
             assert!(Instant::now() < end, "{what}");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// Of a client that asks and does not read the answers, no more is read
+    /// than the host's connection holds; when it goes, its console is free.
+    #[test]
+    fn a_client_that_does_not_read_is_not_read() {
+        let (addr, a, _, _) = server();
+        let (mut c, _) = line_client(addr, "XTERM");
+        c.set_write_timeout(Some(Duration::from_secs(2))).unwrap();
+        let ask = telnet::option(WILL, 99).repeat(20_000);
+        let mut sent = 0;
+        while let Ok(n) = c.write(&ask) {
+            sent += n;
+            assert!(sent < 100_000_000, "all that comes is answered");
+        }
+        drop(c);
+        wait("the end of the session", || {
+            a.lock().unwrap().execute(0x01, &mut Buffer(Vec::new())) == unit::UNIT_CHECK
+        });
     }
 
     #[test]

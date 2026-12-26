@@ -12,7 +12,7 @@
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 
-use ferrite_devices::ds3270::aid;
+use ferrite_devices::ds3270::{MAX_POSITIONS, aid};
 
 use crate::telnet::{self, DO, DONT, Event, Parser, WILL, WONT, option};
 
@@ -96,6 +96,14 @@ pub struct Connection<S> {
     /// The record began before [`Connection::heard`].
     begun: bool,
 }
+
+/// The longest record taken from a client, as it comes (in TN3270E with its
+/// header). RFC 1576 and RFC 2355 name no limit. It is 16 bytes for each
+/// position of the largest display, where a client sends 11 at most: in
+/// character mode an SA order of 3 bytes for each of the three attribute
+/// types that changes (GA23-0061-2 pp. 1-34, 1-41), Graphic Escape and the
+/// character.
+pub const MAX_RECORD: usize = 16 * MAX_POSITIONS as usize;
 
 /// How many records [`Connection::listen`] keeps, and bytes of each.
 const HEARD: (usize, usize) = (4, 8);
@@ -357,12 +365,21 @@ impl<S: Read + Write> Connection<S> {
 
     /// The next inbound 3270 record, or a Telnet IP or BREAK (x3270 and
     /// c3270 send IP by their action Interrupt); `None` when the client has
-    /// closed the connection.
+    /// closed the connection. A record longer than [`MAX_RECORD`] is an
+    /// error, which ends the session: no display needs one, and a client that
+    /// never ends its record would take all of the host's storage.
     pub fn read_inbound(&mut self) -> io::Result<Option<Inbound>> {
         loop {
             match self.next()? {
                 None => return Ok(None),
-                Some(Event::Data(d)) => self.record.extend(d),
+                Some(Event::Data(d)) => {
+                    if self.record.len() + d.len() > MAX_RECORD {
+                        return Err(invalid(&format!(
+                            "a record of more than {MAX_RECORD} bytes"
+                        )));
+                    }
+                    self.record.extend(d);
+                }
                 Some(Event::EndOfRecord) => {
                     let record = std::mem::take(&mut self.record);
                     if let Some(heard) = &mut self.heard
@@ -516,6 +533,27 @@ mod tests {
             }
             assert_eq!(c.read_record().unwrap(), Some(key.to_vec()), "{begun:X?}");
             assert_eq!(c.read_record().unwrap(), None);
+        }
+    }
+
+    /// The longest record is taken, whole and in pieces; a longer one, with
+    /// an end or without, is an error once it is too long.
+    #[test]
+    fn a_record_has_a_longest_length() {
+        for extended in [false, true] {
+            let header: &[u8] = if extended { &[0; HEADER] } else { &[] };
+            let data = vec![0x40; MAX_RECORD - header.len()];
+            let mut c = script([header, &data, &[IAC, telnet::EOR]].concat());
+            c.extended = extended;
+            assert_eq!(c.read_record().unwrap().map(|r| r.len()), Some(data.len()));
+            assert_eq!(c.read_record().unwrap(), None);
+            for end in [&[IAC, telnet::EOR][..], &[0x40; 100_000]] {
+                let mut c = script([header, &data, &[0x40], end].concat());
+                c.extended = extended;
+                let e = c.read_record().unwrap_err();
+                assert_eq!(e.kind(), io::ErrorKind::InvalidData);
+                assert!(c.record.len() <= MAX_RECORD);
+            }
         }
     }
 

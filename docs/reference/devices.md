@@ -96,8 +96,10 @@ is the operator's input, what the device prints goes to standard output
   and echoes its line; CR LF, CR NUL and LF end it (END), Telnet INTERRUPT
   PROCESS and BREAK are CANCEL, a line while no read waits is REQUEST and the
   next read's input, further ones meanwhile wait behind it as at the
-  integrated console, and one beyond 16 is refused with the bell. The device's
-  output goes to the client with CR LF; the alarm is the bell; `prompt = true`
+  integrated console, and one beyond 16 is refused with the bell. A line has
+  65,535 bytes at most, as the client sends them; beyond them the bell rings
+  once, and the rest until its end is not taken. The device's output goes to
+  the client with CR LF; the alarm is the bell; `prompt = true`
   sends FE0501I when a read begins to wait. A client without a terminal type
   is told so and closed.
 
@@ -139,6 +141,8 @@ stream in `crates/tn3270/src/ds3270.rs`.
   Implicit Partition, else of its Usable Area. That size needs at least 24
   rows and 80 columns and at most 16384 positions; without one the display
   takes the IOCP's. A new client is a new power-on, its size from then on.
+- A client that sends a record of more than 262,144 bytes, which no display
+  needs, loses its connection (Ferrite's own limit; no RFC names one).
 - **A system reset**, a load's too, returns a display in the alternate size
   to 24 by 80 (p. 1-20). Its buffer is empty then, and Ferrite sends the
   client an Erase/Write without data, so that it shows the same (a model
@@ -2706,7 +2710,8 @@ differences:
   the `aliases`. On correspondence `<` and `>` type the cent and degree
   keys, which TCAM's CR41 takes as < and >; they print as ¢ and °.
 - Model choices: up to one line typed while the keyboard is locked is kept
-  and sent when it unlocks, beyond it the bell rings; the block check
+  and sent when it unlocks (4096 keys and RETURN at most), beyond it the
+  bell rings; the block check
   after circled B is not compared (no 2741 sends one); the carrier is not
   returned at the margin. Not modelled: Type I Terminal Interrupt (no test
   bed is configured with it, as TK5 runs with `2741-break` as imported;
