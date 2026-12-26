@@ -45,7 +45,7 @@ use ferrite_devices::tape::Tape;
 use ferrite_host::bsc;
 use ferrite_host::ibm2741;
 use ferrite_host::linecon::{self, LineConsole};
-use ferrite_host::listen::{self, LOCALHOST, is_localhost, is_part_of_localhost};
+use ferrite_host::listen;
 use ferrite_host::nat::{self, Nat};
 use ferrite_host::server::{Client, QUERY_TIME, Registry, Reply, Unattributed, Why};
 use ferrite_host::teletype::{self, Station, Terminal};
@@ -3853,14 +3853,7 @@ fn lines(
             });
         });
     }
-    let mut groups: BTreeMap<(String, u16), TelnetLines> = BTreeMap::new();
-    let on_localhost: BTreeSet<u16> = backends
-        .values()
-        .filter_map(|b| match b {
-            Backend::TelnetLine { port, bind, .. } if is_localhost(bind) => Some(*port),
-            _ => None,
-        })
-        .collect();
+    let mut telnet = Vec::new();
     for (&n, b) in backends {
         let Backend::TelnetLine {
             port,
@@ -3960,17 +3953,20 @@ fn lines(
                 ));
             }
         };
-        let together = on_localhost.contains(port) && is_part_of_localhost(bind);
-        let bind = if together { LOCALHOST } else { bind };
+        telnet.push((bind.clone(), *port, (n, Arc::clone(line), station)));
+    }
+    listen::group_telnet_lines(telnet.iter_mut().map(|(bind, port, _)| (bind, *port)));
+    let mut groups: BTreeMap<(String, u16), TelnetLines> = BTreeMap::new();
+    for (bind, port, line) in telnet {
         groups
-            .entry((bind.to_string(), *port))
+            .entry((bind.clone(), port))
             .or_insert_with(|| TelnetLines {
-                bind: bind.to_string(),
-                port: *port,
+                bind,
+                port,
                 lines: Vec::new(),
             })
             .lines
-            .push((n, Arc::clone(line), station));
+            .push(line);
     }
     Ok((lines, groups.into_values().collect(), bsc_lines))
 }

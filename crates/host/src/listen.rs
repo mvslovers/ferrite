@@ -7,6 +7,7 @@
 //! never opens a port to another host. 127.0.0.1 is needed, ::1 is not: a
 //! host without it is served at 127.0.0.1 alone.
 
+use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
 
 /// The name of both loopback addresses, in any case of its letters.
@@ -43,6 +44,25 @@ pub fn is_part_of_localhost(bind: &str) -> bool {
         || bind.parse().is_ok_and(|a: IpAddr| {
             [Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()].contains(&a)
         })
+}
+
+/// Puts the telnet lines of one port together, each given by its `bind` and
+/// its port: where one of the port is on [`LOCALHOST`], those on 127.0.0.1
+/// and ::1 are on it too, as these are parts of it (D257). The `bind` of
+/// each line of such a group becomes [`LOCALHOST`]; the others stay as they
+/// are. The CPC listens so, and the import tells of ports so.
+pub fn group_telnet_lines<'a>(lines: impl IntoIterator<Item = (&'a mut String, u16)>) {
+    let lines: Vec<_> = lines.into_iter().collect();
+    let on_localhost: BTreeSet<u16> = lines
+        .iter()
+        .filter(|(bind, _)| is_localhost(bind))
+        .map(|(_, port)| *port)
+        .collect();
+    for (bind, port) in lines {
+        if on_localhost.contains(&port) && is_part_of_localhost(bind) {
+            *bind = LOCALHOST.into();
+        }
+    }
 }
 
 /// `bind` and `port` for the operator, an IPv6 address in brackets.
@@ -237,6 +257,28 @@ mod tests {
         }
         for bind in ["127.0.0.2", "0.0.0.0", "::", "192.0.2.1", "myhost"] {
             assert!(!is_part_of_localhost(bind), "{bind}");
+        }
+    }
+
+    /// A line on `localhost` takes those of its port on 127.0.0.1 and ::1
+    /// with it, wherever it stands among them, and no others.
+    #[test]
+    fn telnet_lines_of_one_port() {
+        let mut lines = [
+            ("127.0.0.1", 4000, "localhost"),
+            ("0:0:0:0:0:0:0:1", 4000, "localhost"),
+            ("::ffff:127.0.0.1", 4000, "::ffff:127.0.0.1"),
+            ("0.0.0.0", 4000, "0.0.0.0"),
+            ("LocalHost", 4000, "localhost"),
+            ("::1", 4000, "localhost"),
+            // No line of this port is on `localhost`.
+            ("127.0.0.1", 4001, "127.0.0.1"),
+            ("::1", 4001, "::1"),
+        ]
+        .map(|(bind, port, group)| (bind.to_string(), port, group));
+        group_telnet_lines(lines.iter_mut().map(|(bind, port, _)| (bind, *port)));
+        for (bind, port, group) in &lines {
+            assert_eq!(bind, group, "{port}");
         }
     }
 

@@ -2952,9 +2952,8 @@ impl Mapper<'_> {
         }
     }
 
-    /// The ports the CPC listens on: (address, port, what). Telnet lines
-    /// on 127.0.0.1 or ::1 are given on `localhost` where one of their port
-    /// is on it: the CPC makes them one group there (`TelnetLines`).
+    /// The ports the CPC listens on: (address, port, what). The telnet lines
+    /// are grouped as the CPC does it ([`listen::group_telnet_lines`]).
     fn listeners(cpc: &Cpc) -> Vec<(String, u16, String)> {
         let (p, b) = &cpc.tn3270;
         let mut out = vec![(
@@ -2990,16 +2989,11 @@ impl Mapper<'_> {
             };
             out.push((bind, port as u16, what));
         }
-        let on_localhost: BTreeSet<u16> = out
-            .iter()
-            .filter(|(b, _, w)| w == TELNET_LINES && is_localhost(b))
-            .map(|(_, p, _)| *p)
-            .collect();
-        for (bind, port, what) in &mut out {
-            if what == TELNET_LINES && on_localhost.contains(port) && is_part_of_localhost(bind) {
-                *bind = LOCALHOST.into();
-            }
-        }
+        listen::group_telnet_lines(
+            out.iter_mut()
+                .filter(|(_, _, what)| what == TELNET_LINES)
+                .map(|(bind, port, _)| (bind, *port)),
+        );
         out
     }
 
@@ -4123,6 +4117,79 @@ mod tests {
             .filter(|(_, p, _)| *p == port)
             .collect();
         assert_eq!(on_port, [group.clone(), group]);
+    }
+
+    /// The import takes the telnet lines to listen where the CPC has them
+    /// listen after a power-on reset of what was imported. No port is
+    /// opened, so that a host without ::1 compares them too.
+    #[test]
+    fn telnet_lines_listen_where_the_cpc_has_them() {
+        // The IOCP asks for a card reader.
+        let mut configuration = "000C 3505\n".to_string();
+        let mut number = 0x680;
+        for (port, binds) in [
+            (4000, &["127.0.0.1", "::1", "0:0:0:0:0:0:0:1", ""][..]),
+            (4001, &["LOCALHOST", "::1", "::ffff:127.0.0.1", "127.0.0.2"]),
+            (4002, &["127.0.0.1", "::1", "127.0.0.1"]),
+            (4003, &["0.0.0.0", "localhost", "127.0.0.1"]),
+        ] {
+            for bind in binds {
+                let host = if bind.is_empty() { "" } else { "lhost=" };
+                configuration +=
+                    &format!("{number:04X} 2703 lport={port} {host}{bind} term=tty dial=in\n");
+                number += 1;
+            }
+        }
+        let d = scratch("telnet-cpc", &[("hercules.cnf", &configuration)]);
+        let c = map(&d, None);
+        let import: Vec<(String, u16)> = Mapper::listeners(&c)
+            .into_iter()
+            .filter(|(_, _, what)| what == TELNET_LINES)
+            .map(|(bind, port, _)| (bind, port))
+            .collect();
+
+        let units = crate::import::iocp::control_units(&c).unwrap();
+        let cpc = d.join("cpc");
+        for (name, text) in crate::import::files(&c, &units, &d.join("hercules.cnf")) {
+            let path = cpc.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let cpc = ferrite_se::config::CpcDirectory::open(&cpc).unwrap();
+        let on = crate::power_on_reset(&cpc, "default", std::sync::mpsc::channel().0).unwrap();
+        // By device number, as the import has them.
+        let lines: BTreeMap<u16, (String, u16)> = on
+            .telnet_lines
+            .iter()
+            .flat_map(|g| {
+                g.lines
+                    .iter()
+                    .map(|(n, _, _)| (*n, (g.bind.clone(), g.port)))
+            })
+            .collect();
+        assert_eq!(import, lines.into_values().collect::<Vec<_>>());
+
+        // Both have the groups, and not both none.
+        let one = |bind: &str, port| (bind.to_string(), port);
+        assert_eq!(
+            import,
+            [
+                one("localhost", 4000),
+                one("localhost", 4000),
+                one("localhost", 4000),
+                one("localhost", 4000),
+                one("localhost", 4001),
+                one("localhost", 4001),
+                one("::ffff:127.0.0.1", 4001),
+                one("127.0.0.2", 4001),
+                one("127.0.0.1", 4002),
+                one("::1", 4002),
+                one("127.0.0.1", 4002),
+                one("0.0.0.0", 4003),
+                one("localhost", 4003),
+                one("localhost", 4003),
+            ]
+        );
     }
 
     /// Where a port is not free on this host, FE0607W names who wants it
