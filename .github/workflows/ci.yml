@@ -203,6 +203,11 @@ jobs:
           else
             echo "Nothing of this change is in the recordings."
           fi
+      # First, as it takes seconds: a comparison that lets a difference
+      # through passes in silence.
+      - name: The tests of the tool itself
+        if: steps.cases.outputs.run
+        run: python3 -m unittest discover -s tools/devrec
       - name: Rust
         if: steps.cases.outputs.run
         run: |
