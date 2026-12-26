@@ -2809,6 +2809,13 @@ other end is Hercules', from a black-box recording of Hercules' TCPNJE.
   what came since, as long as the connection it came on is there and the
   program does not start over with SOH ENQ. A record of which the program
   read a part, its Read being too short, is not given again.
+- A record of the partner that the program answers with NAK is lost: on a
+  real line the partner would send it again, but NJE over TCP does not.
+  FE0218W tells of each such record once, with its length as the partner
+  sent it, from DLE STX on and without its ending. The program reads one
+  byte more, the ETB. So a record of 1012 bytes is too long for a Read of
+  1012 bytes, as NJE38 has it, and the partner's buffer size has to be
+  smaller.
 - Before the signon is complete (until the signon record J has crossed:
   the program has sent it, or read the partner's) the program's SOH ENQ,
   DLE ACK 0 and transmissions cross at once. On a connection the partner

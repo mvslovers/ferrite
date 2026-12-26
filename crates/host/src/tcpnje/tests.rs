@@ -680,34 +680,139 @@ fn a_record_the_guest_gave_up_is_the_next_answer_again() {
         assert_eq!(s.turn(Turn::Ack0, 5_000), [line(&r(k))]);
         s.placed(u64::from(k) * 100..u64::from(k) * 100 + 10);
     }
-    s.voided(&[200..210, 300..310]);
+    s.became(&[200..210, 300..310], 310);
     for k in 2..=4 {
         assert_eq!(s.turn(Turn::Ack0, 5_001), [line(&r(k))]);
         s.placed(u64::from(k) * 1000..u64::from(k) * 1000 + 10);
     }
     // Of 2 a part was read; 3 was given after the place told; it is still
     // on the line, and is given up later.
-    s.voided(&[2005..2010]);
-    s.voided(&[3000..3010]);
+    s.became(&[2005..2010], 2010);
+    s.became(&[3000..3010], 3010);
     assert_eq!(s.turn(Turn::Ack0, 5_002), [line(&r(3))]);
     s.placed(5000..5010);
-    // The line did not take it.
+    // The line did not take it: it is the next answer.
     assert_eq!(s.turn(Turn::Ack0, 5_003), [line(&r(5))]);
-    s.placed(0..0);
-    s.voided(&[0..1]);
+    s.placed(5010..5010);
+    assert_eq!(s.turn(Turn::Ack0, 5_004), [line(&r(5))]);
+    s.placed(5010..5020);
     // The empty transmission is the station's own.
-    assert_eq!(s.turn(Turn::Ack0, 5_004), []);
-    assert_eq!(s.due(5_004 + IDLE), [line(&EMPTY)]);
+    assert_eq!(s.turn(Turn::Ack0, 5_005), []);
+    assert_eq!(s.due(5_005 + IDLE), [line(&EMPTY)]);
     s.placed(6000..6010);
-    s.voided(&[6000..6010]);
+    s.became(&[6000..6010], 6010);
     assert_eq!(s.turn(Turn::Ack0, 9_000), []);
     // A connection lost: its records are gone with it.
     assert_eq!(s.record(r(6)), [line(&r(6))]);
     s.placed(7000..7010);
     assert_eq!(s.lost(), []);
-    s.voided(&[7000..7010]);
+    s.became(&[7000..7010], 7010);
     assert_eq!(s.turn(Turn::Ack0, 9_001), [line(&NO)]);
     assert_eq!(s.turn(Turn::Ack0, 9_002), [line(&SIGNOFF)]);
+}
+
+/// However many records are on the line, each that becomes void is given
+/// again.
+#[test]
+#[allow(clippy::single_range_in_vec_init)] // a list of one place
+fn all_records_given_up_come_again() {
+    let mut s = signed_on();
+    let r = |k: u8| nje(0x80 | k, 0x9A, 0x80, &[k]);
+    for k in 1..=9u8 {
+        s.record(r(k));
+        assert_eq!(s.turn(Turn::Ack0, 5_000), [line(&r(k))]);
+        s.placed(u64::from(k) * 10..u64::from(k) * 10 + 10);
+    }
+    s.became(&[10..100], 100);
+    for k in 1..=9u8 {
+        assert_eq!(s.turn(Turn::Ack0, 5_001), [line(&r(k))]);
+        s.placed(u64::from(k) * 100..u64::from(k) * 100 + 10);
+    }
+}
+
+/// A record that has become void goes before a later one that the line has
+/// not taken yet.
+#[test]
+#[allow(clippy::single_range_in_vec_init)] // a list of one place
+fn a_record_given_again_comes_before_a_later_one() {
+    let mut s = signed_on();
+    let r = |k: u8| nje(0x80 | k, 0x9A, 0x80, &[k]);
+    for k in 1..=3 {
+        s.record(r(k));
+    }
+    assert_eq!(s.turn(Turn::Ack0, 5_000), [line(&r(1))]);
+    s.placed(10..20);
+    assert_eq!(s.turn(Turn::Ack0, 5_001), [line(&r(2))]);
+    assert_eq!(
+        s.overtaken(&[10..20], on_the_line(&r(2))),
+        on_the_line(&r(1))
+    );
+    s.placed(20..30);
+    for k in 2..=3 {
+        assert_eq!(s.turn(Turn::Ack0, 5_002), [line(&r(k))]);
+        s.placed(u64::from(k) * 100..u64::from(k) * 100 + 10);
+    }
+    // An answer of the station's own is given; the record comes at the
+    // next turn.
+    assert_eq!(s.turn(Turn::Ack0, 5_003), []);
+    assert_eq!(s.due(5_003 + IDLE), [line(&EMPTY)]);
+    let empty = on_the_line(&EMPTY);
+    assert_eq!(s.overtaken(&[300..310], empty.clone()), empty);
+    s.placed(400..408);
+    assert_eq!(s.turn(Turn::Ack0, 9_000), [line(&r(3))]);
+}
+
+/// The guest's NAK to a transmission of the partner is told once, with
+/// its length; not one to an answer of the station's own, to a control
+/// sequence, or to a record it has not read.
+#[test]
+#[allow(clippy::single_range_in_vec_init)] // a list of one place
+fn a_record_the_guest_refuses_is_told_once() {
+    let mut s = signed_on();
+    let r = |k: u8| nje(0x80 | k, 0x9A, 0x80, &vec![k; usize::from(k)]);
+    s.record(r(1));
+    s.record(r(2));
+    assert_eq!(s.turn(Turn::Ack0, 5_000), [line(&r(1))]);
+    s.placed(10..30);
+    // Read in part, its Read too short.
+    s.became(&[28..30], 30);
+    assert_eq!(
+        s.turn(Turn::Nak, 5_001),
+        [Action::Refused(r(1).len()), line(&r(2))]
+    );
+    s.placed(30..50);
+    // The next one refused too; then nothing comes, and the NAK repeats.
+    s.became(&[], 50);
+    assert_eq!(s.turn(Turn::Nak, 5_002), [Action::Refused(r(2).len())]);
+    s.became(&[], 50);
+    assert_eq!(s.turn(Turn::Nak, 5_003), []);
+    assert_eq!(s.due(5_003 + IDLE), [line(&EMPTY)]);
+    s.placed(50..58);
+    s.became(&[], 58);
+    assert_eq!(s.turn(Turn::Nak, 9_000), []);
+    // One taken: a NAK later is none to it.
+    assert_eq!(s.record(r(3)), [line(&r(3))]);
+    s.placed(60..80);
+    s.became(&[], 80);
+    assert_eq!(s.turn(Turn::Ack0, 9_001), []);
+    s.became(&[], 80);
+    assert_eq!(s.turn(Turn::Nak, 9_002), []);
+    // One given up, and one given after the NAK was written.
+    assert_eq!(s.record(r(4)), [line(&r(4))]);
+    s.placed(80..90);
+    s.became(&[80..90], 90);
+    assert_eq!(s.turn(Turn::Nak, 9_003), [line(&r(4))]);
+    s.placed(90..99);
+    s.became(&[], 90);
+    assert_eq!(s.turn(Turn::Nak, 9_004), []);
+    // A control sequence.
+    let mut s = Station::new();
+    s.opened(false, 0);
+    s.record(SYN_NAK.to_vec());
+    assert_eq!(s.turn(Turn::SohEnq, 5), [line(&NO)]);
+    s.placed(0..2);
+    s.became(&[], 2);
+    assert_eq!(s.turn(Turn::Nak, 6), []);
 }
 
 /// A new connection the partner opens does not cancel what the loss
@@ -1192,6 +1297,121 @@ fn a_record_not_read_before_a_write_is_given_again() {
         read(&mut d),
         (END, vec![DLE, STX, 0x90, 0x8F, 0xCF, 0, ETB])
     );
+}
+
+/// A partner signed on with the guest, on a link this side opened.
+fn partner_signed_on(
+    other: &TcpListener,
+    l: &Line,
+    d: &mut Ibm2703,
+    notes: &std::sync::mpsc::Receiver<Note>,
+) -> Partner {
+    until(|| l.connected());
+    assert_eq!(command(d, 0x27, &[], 1).0, END);
+    assert_eq!(write(d, &[SOH, ENQ]), END);
+    let (s, _) = other.accept().unwrap();
+    let mut p = Partner { s };
+    let open = p.control();
+    p.send(&open.answer(Kind::Ack, 0).encode());
+    assert_eq!(p.records(), [SOH_ENQ.to_vec()]);
+    p.send(&block(&[DLE_ACK0.to_vec()]));
+    assert_eq!(read(d), (END, vec![DLE, ACK0]));
+    let i = i_record();
+    assert_eq!(write(d, &i), END);
+    assert_eq!(write(d, &[DLE, ETB]), END);
+    assert_eq!(p.records(), [i]);
+    p.send(&block(&[j_record()]));
+    assert_eq!(read(d).0, END);
+    assert_eq!(notes.recv().unwrap(), Note::Listening);
+    assert_eq!(notes.recv().unwrap(), Note::Connected);
+    p
+}
+
+/// A record one byte too long for the program's Read, as NJE38 had them:
+/// its NAK is told, with the record's length, and the records after it go
+/// on.
+#[test]
+fn a_refused_record_is_told() {
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (l, mut d, _, notes) = far_station(other.local_addr().unwrap());
+    let mut p = partner_signed_on(&other, &l, &mut d, &notes);
+    // With its ETB the first fills the Read of 1012 bytes.
+    let fits = nje(0x81, 0x9A, 0x80, &[0xC1; 1004]);
+    let long = nje(0x82, 0x9A, 0x80, &[0xC2; 1005]);
+    let next = nje(0x83, 0x9A, 0x80, &[0xC3]);
+    p.send(&block(&[fits.clone(), long.clone(), next.clone()]));
+    assert_eq!(write(&mut d, &[DLE, ACK0]), END);
+    assert_eq!(read(&mut d), (END, [&fits[..], &[ETB]].concat()));
+    assert_eq!(write(&mut d, &[DLE, ACK0]), END);
+    assert_eq!(read(&mut d), (END | unit::UNIT_CHECK, long.clone()));
+    assert_eq!(write(&mut d, &[NAK]), END);
+    assert_eq!(read(&mut d), (END, [&next[..], &[ETB]].concat()));
+    let note = notes.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(note, Note::RecordRefused(1012));
+    assert!(note.warning());
+    // Told once, and nothing else is.
+    assert_eq!(write(&mut d, &[DLE, ACK0]), END);
+    assert_eq!(read(&mut d).0, END);
+    assert_eq!(notes.try_recv().ok(), None);
+}
+
+/// A record longer than what a line keeps of single characters reaches
+/// the program whole.
+#[test]
+fn a_long_record_is_not_cut() {
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (l, mut d, _, notes) = far_station(other.local_addr().unwrap());
+    let mut p = partner_signed_on(&other, &l, &mut d, &notes);
+    let long = nje(0x81, 0x9A, 0x80, &[DLE; 4000]);
+    p.send(&block(std::slice::from_ref(&long)));
+    assert_eq!(write(&mut d, &[DLE, ACK0]), END);
+    assert_eq!(
+        command(&mut d, 0x02, &[], 8192),
+        (END, [&long[..], &[ETB]].concat())
+    );
+}
+
+/// Two turns of the program are on their way to the station when a third
+/// Write voids the answer to the first: the partner's records come in
+/// their order all the same. The station here is the test's own, so that
+/// it is as late as it takes.
+#[test]
+fn a_late_station_keeps_the_order_of_the_records() {
+    let signal: Signal = Arc::new(|| {});
+    let l = Line::new(false, Pace::Host, signal);
+    let mut d = Ibm2703::new(Arc::clone(&l), TerminalControl::Bsc { autocall: false });
+    let (tx, _rx) = mpsc::channel();
+    let endpoint = Endpoint {
+        bind: "127.0.0.1".parse().unwrap(),
+        lport: 1,
+        partner: "127.0.0.1:1".parse().unwrap(),
+        lnode: n("HERE"),
+        rnode: n("THERE"),
+    };
+    let mut far = Far::new(endpoint, Arc::clone(&l), tx, |_| {}, SILENT);
+    far.message(Message::Call(Arc::new(l.call().unwrap())));
+    far.station = signed_on();
+    let r = |k: u8| nje(0x80 | k, 0x9A, 0x80, &[k]);
+    for k in 1..=3 {
+        far.station.record(r(k));
+    }
+    assert_eq!(command(&mut d, 0x27, &[], 1).0, END);
+    let ack = || Message::Line(DLE_ACK0.to_vec());
+    // The first turn is answered with record 1, which the third Write
+    // voids before the station comes to the second.
+    far.message(ack());
+    assert_eq!(write(&mut d, &DLE_ACK0), END);
+    let actions = far.station.turn(Turn::Ack0, 1);
+    far.act(actions);
+    let read_one = |d: &mut Ibm2703, k: u8| {
+        assert_eq!(read(d), (END, [&r(k)[..], &[ETB]].concat()));
+    };
+    read_one(&mut d, 1);
+    for k in 2..=3 {
+        assert_eq!(write(&mut d, &DLE_ACK0), END);
+        far.message(ack());
+        read_one(&mut d, k);
+    }
 }
 
 /// The guest stops after its signoff and does not read the answer to it;

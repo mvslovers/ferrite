@@ -275,9 +275,15 @@ struct State {
     input: VecDeque<u8>,
     /// The characters received so far, over all calls.
     received: u64,
-    /// Those of them that a BSC line gave up without a Read
-    /// ([`Self::void`]), for the host side.
+    /// The host side gives whole transmissions ([`Call::give`]) and asks
+    /// what became of them.
+    gives: bool,
+    /// Of the characters received, those that a BSC line gave up without
+    /// a Read ([`Self::void`]), for a host side that asks.
     voided: Vec<Range<u64>>,
+    /// The characters received when a BSC line's last Write began: each of
+    /// them was read by then, or is void.
+    turned: u64,
     /// IBM Terminal Control Type I: the mode, and the line's case, one for
     /// both directions ([2703] p. 18, MCW-1 "Shift"), set by the shift
     /// characters received in the text-in mode and sent in the text-out
@@ -347,11 +353,11 @@ impl State {
     /// side is told which (a BSC line: a Write begins, or a Read is
     /// halted).
     fn void(&mut self) {
-        if !self.input.is_empty() {
+        if self.gives && !self.input.is_empty() {
             let from = self.received - self.input.len() as u64;
             self.voided.push(from..self.received);
-            self.input.clear();
         }
+        self.input.clear();
     }
 
     /// The call ends from this side: Disable, a reset.
@@ -530,12 +536,20 @@ pub struct Sent {
     /// does: so many of the characters were sent before the (last) reset.
     /// The program that sent them is gone.
     pub reset: Option<usize>,
-    /// What the host side gave ([`Call::receive`]) and no Read of a BSC
-    /// line took before the program wrote these characters, or halted a
-    /// Read: the program did not get it, and will not.
-    pub voided: Vec<Range<u64>>,
     /// The call is over: this side hung up, or the terminal did.
     pub ended: bool,
+}
+
+/// What became of the transmissions that the host side gave a BSC line
+/// ([`Call::give`]).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Given {
+    /// These places no Read took before the program wrote, or halted a
+    /// Read: the program did not get them, and will not. Told once.
+    pub voided: Vec<Range<u64>>,
+    /// Where the program's last Write began: of what has a place before
+    /// it, the program has read all that is not void.
+    pub turned: u64,
 }
 
 /// A call on a line, for its host side: the terminal's characters and
@@ -552,18 +566,55 @@ impl Call {
         s.call == Some(self.id)
     }
 
-    /// Characters arrive from the terminal, as the channel has them. They
-    /// have this place among all that came on the line, by which
-    /// [`Sent::voided`] names them.
-    pub fn receive(&self, characters: &[u8]) -> Range<u64> {
+    /// Characters arrive from the terminal, as the channel has them; what
+    /// is beyond [`TYPE_AHEAD`] is lost.
+    pub fn receive(&self, characters: &[u8]) {
+        let s = self.line.state();
+        let room = TYPE_AHEAD.saturating_sub(s.input.len());
+        self.arrive(s, &characters[..characters.len().min(room)]);
+    }
+
+    /// A transmission arrives whole or not at all: its place among all
+    /// that came on the line, by which [`Given`] names it. The place is
+    /// empty if the line did not take it: the call is over, or it has no
+    /// room beside what waits for a Read ([`TYPE_AHEAD`]); with nothing
+    /// there a transmission of any length has room.
+    ///
+    /// # Errors
+    ///
+    /// The line did not take it, as earlier ones have become void since
+    /// the last [`Self::given`]: these. The host side may want to give
+    /// them first.
+    pub fn give(&self, transmission: &[u8]) -> Result<Range<u64>, Vec<Range<u64>>> {
         let mut s = self.line.state();
+        s.gives = true;
+        if !s.voided.is_empty() {
+            return Err(std::mem::take(&mut s.voided));
+        }
+        if !s.input.is_empty() && s.input.len() + transmission.len() > TYPE_AHEAD {
+            return Ok(s.received..s.received);
+        }
+        Ok(self.arrive(s, transmission))
+    }
+
+    /// What became of what was given ([`Self::give`]).
+    pub fn given(&self) -> Given {
+        let mut s = self.line.state();
+        Given {
+            voided: std::mem::take(&mut s.voided),
+            turned: s.turned,
+        }
+    }
+
+    /// The characters are on the line, if the call is not over: their
+    /// place.
+    fn arrive(&self, mut s: MutexGuard<'_, State>, characters: &[u8]) -> Range<u64> {
         let from = s.received;
         if !self.current(&s) || characters.is_empty() {
             return from..from;
         }
-        let room = TYPE_AHEAD.saturating_sub(s.input.len());
-        s.input.extend(characters.iter().take(room));
-        s.received += characters.len().min(room) as u64;
+        s.input.extend(characters);
+        s.received += characters.len() as u64;
         let place = from..s.received;
         if matches!(s.waits, Some((0x02, _))) {
             s.start = Some(Start::Read);
@@ -646,7 +697,6 @@ impl Call {
             characters: std::mem::take(&mut s.output),
             breaks: std::mem::take(&mut s.breaks),
             reset: s.reset.take(),
-            voided: std::mem::take(&mut s.voided),
             ended: !current,
         };
         if s.counts {
@@ -2033,7 +2083,6 @@ mod tests {
                 characters: Vec::new(),
                 breaks: 1,
                 reset: None,
-                voided: Vec::new(),
                 ended: false
             }
         );
@@ -2054,7 +2103,6 @@ mod tests {
                 characters: b"BYE".to_vec(),
                 breaks: 0,
                 reset: None,
-                voided: Vec::new(),
                 ended: true
             }
         );

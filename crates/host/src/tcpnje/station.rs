@@ -25,7 +25,9 @@
 //!
 //! A record of the partner that the guest gave up without a Read, as it
 //! wrote first or halted its Read, is the answer to its next turn again
-//! ([`Station::voided`]): a partner on a real line would repeat it.
+//! ([`Station::became`]): a partner on a real line would repeat it. One
+//! that the guest read and answered with NAK is lost, as NJE over TCP does
+//! not repeat a record, and the operator is told ([`Action::Refused`]).
 //!
 //! This side connects at the guest's SOH ENQ. After a connect that failed
 //! the next one waits ([`REDIAL`], doubled after each failure up to
@@ -284,6 +286,11 @@ pub fn is_null(record: &[u8]) -> bool {
     matches!(record, [DLE, STX, _, _, _, 0x00])
 }
 
+/// Whether `record` is a transmission of text, not a control sequence.
+fn is_block(record: &[u8]) -> bool {
+    matches!(record, [DLE, STX, ..] | [SOH | STX, ..]) && record != SOH_ENQ
+}
+
 /// The block that crosses first after a null block was not sent: a BCB of
 /// type X'80' (a count checked by the partner) becomes X'A0', the reset
 /// of the partner's count, with the count of the block after this one
@@ -309,6 +316,11 @@ pub enum Action {
     Connect,
     /// Close the connection.
     Close,
+    /// The guest answered a transmission of the partner of this length
+    /// with NAK: "the previous block was received in error and the
+    /// receiver is ready to accept a retransmission of the erroneous
+    /// block" (GA27-3004-2 p. 13). It does not come again, so it is lost.
+    Refused(usize),
 }
 
 /// Where the link's signon is.
@@ -355,9 +367,13 @@ pub struct Station {
     /// A record of them given as the last answer, whose place on the line
     /// is not yet told ([`Self::placed`]).
     given: Option<Vec<u8>>,
-    /// The records given last, with their places on the line: the program
-    /// may not have read them ([`Self::voided`]).
-    placed: VecDeque<(Range<u64>, Vec<u8>)>,
+    /// The answers given, with their places on the line, of which it is
+    /// not yet known whether the guest has read them ([`Self::became`]);
+    /// none for one of the station's own.
+    placed: VecDeque<(Range<u64>, Option<Vec<u8>>)>,
+    /// The record of the partner that the guest read last, if it was the
+    /// last answer it read and no turn has come since.
+    read: Option<Vec<u8>>,
     /// The guest's turn that waits for its answer.
     waiting: Option<Waiting>,
     /// The guest's SOH ENQ waits for this side's connection.
@@ -405,6 +421,7 @@ impl Station {
             incoming: VecDeque::new(),
             given: None,
             placed: VecDeque::new(),
+            read: None,
             waiting: None,
             soh_enq: false,
             after_loss: 0,
@@ -473,6 +490,15 @@ impl Station {
         // Hercules sends the SOH ENQ ([REC] 3), and RSCS, with a SOH ENQ
         // where it expects the signon record, deactivates its link.
         let unread = !self.incoming.is_empty();
+        // A NAK is the guest's answer to what it read last. One to a
+        // control sequence refuses no transmission, and a NAK that repeats
+        // another none again.
+        if let Some(record) = self.read.take()
+            && turn == Turn::Nak
+            && is_block(&record)
+        {
+            out.push(Action::Refused(record.len()));
+        }
         match turn {
             Turn::SohEnq => {
                 self.off = false;
@@ -633,38 +659,63 @@ impl Station {
     }
 
     /// The last answer has this place on the guest's line; an empty one
-    /// if the line did not take it.
+    /// if the line did not take it: a record of the partner is then the
+    /// answer to the guest's next turn.
     pub fn placed(&mut self, place: Range<u64>) {
-        if let Some(record) = self.given.take()
-            && !place.is_empty()
-        {
+        let record = self.given.take();
+        if !place.is_empty() {
             self.placed.push_back((place, record));
-            // Each Write of the guest gives up what it has not read, and
-            // each turn has one answer: older ones are read or void.
-            if self.placed.len() > 4 {
-                self.placed.pop_front();
-            }
+        } else if let Some(record) = record {
+            self.incoming.push_front(record);
         }
     }
 
-    /// The guest gave up what came at these places of its line without a
-    /// Read (it wrote first, or halted its Read): a record of the partner
-    /// there is the next answer again, as NJE over TCP does not repeat
-    /// it. One the guest has read a part of is not: it had it.
-    pub fn voided(&mut self, places: &[Range<u64>]) {
-        let Some(end) = places.iter().map(|v| v.end).max() else {
-            return;
+    /// The line did not take the last answer, as earlier ones have become
+    /// void, at these places: the characters to give instead. A record of
+    /// the partner among those comes first; an answer of the station's own
+    /// is given as it is, and the record at the next turn.
+    pub fn overtaken(&mut self, voided: &[Range<u64>], answer: Vec<u8>) -> Vec<u8> {
+        let Some(record) = self.given.take() else {
+            self.void(voided);
+            return answer;
         };
-        // What came after the last void place is still to be read.
-        let after = self.placed.partition_point(|(place, _)| place.end <= end);
-        let later = self.placed.split_off(after);
-        while let Some((place, record)) = self.placed.pop_back() {
-            let void = |v: &Range<u64>| v.start <= place.start && place.end <= v.end;
-            if places.iter().any(void) {
-                self.incoming.push_front(record);
-            }
+        self.incoming.push_front(record);
+        self.void(voided);
+        self.given = self.incoming.pop_front();
+        self.given.as_deref().map_or(answer, on_the_line)
+    }
+
+    /// What became of the answers given, before the guest's next turn. It
+    /// gave up those at the places `voided` without a Read (it wrote
+    /// first, or halted its Read): a record of the partner there is the
+    /// next answer again, as NJE over TCP does not repeat it. One the guest
+    /// has read a part of is not: it had it. Of the others the guest has
+    /// read each with a place before `turned`, where its last Write began.
+    pub fn became(&mut self, voided: &[Range<u64>], turned: u64) {
+        self.void(voided);
+        let read = self
+            .placed
+            .partition_point(|(place, _)| place.start < turned);
+        if let Some((_, record)) = self.placed.drain(..read).next_back() {
+            self.read = record;
         }
-        self.placed = later;
+    }
+
+    /// The records at these places are to be given again, in their order.
+    fn void(&mut self, voided: &[Range<u64>]) {
+        let mut again = Vec::new();
+        self.placed.retain_mut(|(place, record)| {
+            let void = voided
+                .iter()
+                .any(|v| v.start <= place.start && place.end <= v.end);
+            if void {
+                again.extend(record.take());
+            }
+            !void
+        });
+        for record in again.into_iter().rev() {
+            self.incoming.push_front(record);
+        }
     }
 
     /// The connection is lost (the partner closed it, or it broke).
@@ -724,6 +775,7 @@ impl Station {
         self.incoming.clear();
         self.given = None;
         self.placed.clear();
+        self.read = None;
         self.after_loss = 0;
         self.idle = false;
         self.heard = false;

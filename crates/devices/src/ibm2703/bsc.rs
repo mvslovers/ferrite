@@ -38,7 +38,7 @@
 //!   What the far station sent before a Write and no Read took is void when the
 //!   Write begins (model choice): the 2703 holds no characters outside a Read,
 //!   and the answer to a Write is what comes after it. The host side is told
-//!   what is void ([`super::Sent::voided`]). Between Reads without a Write the
+//!   what is void ([`super::Given`]). Between Reads without a Write the
 //!   characters are kept, as an answer comes here before its Read begins.
 //! - Read ([2703] pp. 48-50, 58-60): see `scan`; it ends with channel
 //!   end and device end at ETX, ETB, ENQ, NAK and ACK 0, ACK 1, WACK, RVI,
@@ -63,7 +63,8 @@
 //!
 //! Model choices beyond the manuals (the BSC model choices): the
 //! characters that come while no Read runs are kept for the next one, up
-//! to [`TYPE_AHEAD`](super::TYPE_AHEAD), so a Write never ends with unit
+//! to [`TYPE_AHEAD`](super::TYPE_AHEAD), or one transmission given whole
+//! ([`super::Call::give`]), so a Write never ends with unit
 //! exception for a line that receives (g); in a text block EOT and NAK are
 //! data and ENQ ends it (b); in transparent text DLE ETX, DLE ETB, DLE ITB
 //! and DLE ENQ are stored as the character alone, as [2703] Fig. 15 shows,
@@ -658,6 +659,7 @@ fn send(line: &Line, s: &mut State, resumed: bool, data: &mut dyn DataTransfer) 
             s.bsc.block = r.block;
             s.bsc.discard = r.discard || r.block != Block::Control;
         }
+        s.turned = s.received;
         let time = match line.pace {
             Pace::Line => CHARACTER.saturating_mul(data.count().unwrap_or(0) as u64),
             Pace::Host => super::FLOOR,
@@ -825,7 +827,7 @@ pub(super) fn reset(s: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{CC, DATA, Run, SLI, UC, UE};
-    use super::super::{Call, Ibm2703, Signal, TerminalControl};
+    use super::super::{Call, Given, Ibm2703, Signal, TerminalControl};
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1673,16 +1675,17 @@ mod tests {
     fn a_write_voids_what_was_not_read() {
         let (mut d, c, mut r) = enabled();
         // An answer nobody read, then the program writes anew.
-        c.receive(&[DLE, STX, 0x90, DLE, ETB]);
+        assert_eq!(c.give(&[DLE, STX, 0x90, DLE, ETB]), Ok(0..5));
+        assert_eq!(c.given(), Given::default());
         assert_eq!(r.start(&mut d, 0, &[(0x01, 0, 2)], &[SOH, ENQ]), None);
         assert!(d.line().state().input.is_empty());
         assert_eq!(r.poll(&mut d, 2 * CHARACTER), Some((END, 0)));
         // The host side is told, by the place of what it gave, once.
-        let sent = c.take();
-        assert_eq!(sent.characters, [SOH, ENQ]);
-        assert_eq!(sent.voided, [0..5]);
-        assert_eq!(c.take().voided, []);
-        assert_eq!(c.receive(&[DLE, NAK]), 5..7);
+        assert_eq!(c.take().characters, [SOH, ENQ]);
+        let given = |voided| Given { voided, turned: 5 };
+        assert_eq!(c.given(), given(vec![0..5]));
+        assert_eq!(c.given(), given(vec![]));
+        assert_eq!(c.give(&[DLE, NAK]), Ok(5..7));
         assert_eq!(read(&mut d, &mut r), (Some((END, 0)), vec![DLE, NAK]));
         // The first part of a block that was coming: its rest is
         // dropped too, and what follows it is read.
@@ -1713,10 +1716,53 @@ mod tests {
     fn a_halted_read_voids_what_came() {
         let (mut d, c, mut r) = enabled();
         assert_eq!(r.start(&mut d, 0, &[(0x02, SLI, 256)], &[0; 256]), None);
-        assert_eq!(c.receive(&[DLE, ACK0]), 0..2);
+        assert_eq!(c.give(&[DLE, ACK0]), Ok(0..2));
         ferrite_ccw::Device::halt(&mut d);
         assert!(d.line().state().input.is_empty());
-        assert_eq!(c.take().voided, [0..2]);
+        // No Write has begun.
+        assert_eq!(
+            c.given(),
+            Given {
+                voided: vec![0..2],
+                turned: 0
+            }
+        );
+    }
+
+    /// A transmission is on the line whole or not at all, and not after
+    /// one that became void without the host side knowing. A host side
+    /// that gives none is told of none.
+    #[test]
+    #[allow(clippy::single_range_in_vec_init)] // a list of one place
+    fn a_transmission_is_given_whole() {
+        let (mut d, c, mut r) = enabled();
+        let text = |n: usize| [&[STX][..], &vec![0xC1; n - 2], &[ETX]].concat();
+        c.receive(&[ENQ]);
+        assert_eq!(r.start(&mut d, 0, &[(0x01, 0, 1)], &[ENQ]), None);
+        assert_eq!(r.poll(&mut d, CHARACTER), Some((END, 0)));
+        assert_eq!(c.given().voided, []);
+        // Longer than what is kept of single characters.
+        let long = text(super::super::TYPE_AHEAD + 100);
+        let n = long.len() as u64;
+        assert_eq!(c.give(&long), Ok(1..1 + n));
+        // No room beside it.
+        assert_eq!(c.give(&[ENQ]), Ok(1 + n..1 + n));
+        assert_eq!(d.line().state().input.len(), long.len());
+        assert_eq!(
+            r.start(&mut d, 0, &[(0x02, SLI, 8192)], &[]),
+            Some((END, 0))
+        );
+        assert_eq!(r.bytes(DATA, long.len()), long);
+        // Two that fill the line, and none beside them.
+        let half = text(super::super::TYPE_AHEAD / 2);
+        let k = half.len() as u64;
+        assert_eq!(c.give(&half), Ok(1 + n..1 + n + k));
+        assert_eq!(c.give(&half), Ok(1 + n + k..1 + n + 2 * k));
+        assert_eq!(c.give(&[ENQ]), Ok(1 + n + 2 * k..1 + n + 2 * k));
+        // A Write voids both: that is told before another is taken.
+        assert_eq!(r.start(&mut d, 0, &[(0x01, 0, 1)], &[ENQ]), None);
+        assert_eq!(c.give(&[ENQ]), Err(vec![1 + n..1 + n + 2 * k]));
+        assert_eq!(c.give(&[ENQ]), Ok(1 + n + 2 * k..2 + n + 2 * k));
     }
 
     #[test]

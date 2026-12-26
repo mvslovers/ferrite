@@ -114,6 +114,18 @@ What is new in each version of Ferrite, the latest first. Versions follow
   (FE0505E) is no longer reported as working again (FE0506I) while it does
   not.
 
+- A record of the partner that the system refuses with NAK on a line with
+  `backend = "tcpnje"` is no longer lost without a word: FE0218W names the
+  link and the record's length. NJE over TCP does not repeat a record, so a
+  file arrives with holes, as when the partner's records are longer than
+  the system's Read
+  ([#2](https://github.com/mvslovers/ferrite/issues/2)).
+- On such a line a record of the partner that is longer than 4,096
+  characters on the line reaches the system whole. It was cut, and the
+  system's Read then ended with a timeout. Where a system writes several
+  times without reading, no record is lost any more, and they stay in
+  their order.
+
 ## [1.0.0] - 2026-12-24
 
 The first release. The [README](README.md) says what Ferrite is and what

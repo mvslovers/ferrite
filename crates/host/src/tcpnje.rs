@@ -137,6 +137,9 @@ pub enum Note {
     Nak(u8),
     /// The connection was lost (why).
     Lost(String),
+    /// The program answered a record of the partner, of this length, with
+    /// NAK: it is lost ([`Action::Refused`]).
+    RecordRefused(usize),
     /// `lport` cannot be listened on (why); tried again every [`RETRY`].
     NoListen(String),
 }
@@ -167,6 +170,10 @@ impl Note {
                 format!("TCPNJE link {link}: {partner} refused the OPEN (NAK, reason {reason})")
             }
             Self::Lost(why) => format!("TCPNJE link {link} to {partner} lost: {why}"),
+            Self::RecordRefused(length) => format!(
+                "TCPNJE link {link}: the system refused a record of {length} bytes from \
+                 {partner} (NAK); it is lost"
+            ),
             Self::NoListen(why) => format!(
                 "TCPNJE cannot listen on {local} ({why}); trying again every {} s",
                 RETRY.as_secs()
@@ -228,9 +235,6 @@ pub fn keepalive(stream: &TcpStream) -> io::Result<()> {
 enum Message {
     /// The guest's line characters.
     Line(Vec<u8>),
-    /// What was given at these places of the line and the guest did not
-    /// read, before the characters that follow.
-    Voided(Vec<Range<u64>>),
     /// The line has a call (from the start: a leased line's never ends).
     Call(Arc<Call>),
     /// The call ended.
@@ -321,9 +325,6 @@ fn calls(line: Arc<Line>, tx: Sender<Message>) {
             }
             loop {
                 let sent = call.wait(Duration::from_millis(500));
-                if !sent.voided.is_empty() && tx.send(Message::Voided(sent.voided)).is_err() {
-                    return;
-                }
                 let mut before = sent.characters;
                 let after = sent.reset.map(|n| before.split_off(n));
                 if !before.is_empty() && tx.send(Message::Line(before)).is_err() {
@@ -493,8 +494,11 @@ impl<N: Fn(Note)> Far<N> {
                 self.reset();
             }
             Message::Reset => self.reset(),
-            Message::Voided(places) => self.station.voided(&places),
             Message::Line(characters) => {
+                if let Some(call) = &self.call {
+                    let given = call.given();
+                    self.station.became(&given.voided, given.turned);
+                }
                 for turn in self.parser.feed(&characters) {
                     let actions = self.station.turn(turn, now);
                     self.act(actions);
@@ -678,15 +682,30 @@ impl<N: Fn(Note)> Far<N> {
         self.connection = Some((n, stream));
     }
 
+    /// Puts the station's answer on the guest's line: its place there. An
+    /// earlier record that has become void meanwhile goes first, so that
+    /// the guest reads the partner's records in their order.
+    fn give(&mut self, mut characters: Vec<u8>) -> Range<u64> {
+        let Some(call) = &self.call else {
+            return 0..0;
+        };
+        loop {
+            match call.give(&characters) {
+                Ok(place) => return place,
+                Err(voided) => characters = self.station.overtaken(&voided, characters),
+            }
+        }
+    }
+
     fn act(&mut self, actions: Vec<Action>) {
         let mut queue: std::collections::VecDeque<Action> = actions.into();
         while let Some(a) = queue.pop_front() {
             match a {
                 Action::Line(characters) => {
-                    let call = self.call.as_ref();
-                    let place = call.map_or(0..0, |c| c.receive(&characters));
+                    let place = self.give(characters);
                     self.station.placed(place);
                 }
+                Action::Refused(length) => (self.note)(Note::RecordRefused(length)),
                 Action::Send(records) => {
                     let Some((_, stream)) = &mut self.connection else {
                         continue;
