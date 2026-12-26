@@ -24,7 +24,7 @@ pub struct Listeners {
     pub all: Vec<TcpListener>,
     /// Where they listen, for the operator: `127.0.0.1:3270 and
     /// [::1]:3270`, with the port the system chose for port 0; another
-    /// address than `localhost` as it was given.
+    /// address than `localhost` as it was given ([`address`]).
     pub at: String,
     /// The host has ::1, but does not give the port there: the address and
     /// why. A client that connects to `localhost` may reach another
@@ -37,17 +37,34 @@ pub fn is_localhost(bind: &str) -> bool {
     bind.eq_ignore_ascii_case(LOCALHOST)
 }
 
+/// Whether `bind` is [`LOCALHOST`] or one of its two addresses.
+pub fn is_part_of_localhost(bind: &str) -> bool {
+    is_localhost(bind)
+        || bind.parse().is_ok_and(|a: IpAddr| {
+            [Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()].contains(&a)
+        })
+}
+
+/// `bind` and `port` for the operator, an IPv6 address in brackets.
+pub fn address(bind: &str, port: u16) -> String {
+    if bind.contains(':') && !bind.starts_with('[') {
+        format!("[{bind}]:{port}")
+    } else {
+        format!("{bind}:{port}")
+    }
+}
+
 /// Listens on the port `port` of `bind`; the address and why, if it cannot.
 pub fn listen(bind: &str, port: u16) -> Result<Listeners, String> {
     if is_localhost(bind) {
         return both(Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into(), port);
     }
-    let refused = |e| format!("{bind}:{port}: {e}");
+    let refused = |e| format!("{}: {e}", address(bind, port));
     let listener = TcpListener::bind((bind, port)).map_err(refused)?;
     let port = listener.local_addr().map_err(refused)?.port();
     Ok(Listeners {
         all: vec![listener],
-        at: format!("{bind}:{port}"),
+        at: address(bind, port),
         refused: None,
     })
 }
@@ -94,14 +111,20 @@ mod tests {
 
     const FIRST: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
-    /// ::1 where the host has it, else 127.0.0.2, which Linux and Windows
-    /// have without a setting: a second address for [`both`].
-    fn second() -> IpAddr {
-        let six = IpAddr::from(Ipv6Addr::LOCALHOST);
-        match TcpListener::bind((six, 0)) {
-            Ok(_) => six,
-            Err(_) => Ipv4Addr::new(127, 0, 0, 2).into(),
-        }
+    /// A second address for [`both`] in the test `test`: ::1 where the host
+    /// has it, else 127.0.0.2, which Linux and Windows have without a
+    /// setting. macOS does not: a host with neither leaves the test out,
+    /// and says so.
+    fn second(test: &str) -> Option<IpAddr> {
+        let other = IpAddr::from(Ipv4Addr::new(127, 0, 0, 2));
+        let has = |a: &IpAddr| TcpListener::bind((*a, 0)).is_ok();
+        [Ipv6Addr::LOCALHOST.into(), other]
+            .into_iter()
+            .find(has)
+            .or_else(|| {
+                assert!(!ipv6_loopback(test));
+                None
+            })
     }
 
     /// Each of `l` takes a connection at its own address.
@@ -115,19 +138,19 @@ mod tests {
 
     #[test]
     fn two_addresses_have_one_port() {
-        let l = both(FIRST, second(), 0).unwrap();
+        let Some(second) = second("two_addresses_have_one_port") else {
+            return;
+        };
+        let l = both(FIRST, second, 0).unwrap();
         let port = l.all[0].local_addr().unwrap().port();
-        let (first, beside) = (
-            SocketAddr::new(FIRST, port),
-            SocketAddr::new(second(), port),
-        );
+        let (first, beside) = (SocketAddr::new(FIRST, port), SocketAddr::new(second, port));
         let at: Vec<SocketAddr> = l.all.iter().map(|l| l.local_addr().unwrap()).collect();
         assert_eq!(at, [first, beside]);
         assert_eq!(l.at, format!("{first} and {beside}"));
         assert_eq!(l.refused, None);
         reached(&l);
         // The first address is needed.
-        let e = both(FIRST, second(), port).unwrap_err();
+        let e = both(FIRST, second, port).unwrap_err();
         assert!(e.starts_with(&format!("{first}: ")), "{e}");
     }
 
@@ -135,12 +158,15 @@ mod tests {
     /// the first one serves. Port 0 takes another port.
     #[test]
     fn a_port_in_use_on_the_second_address() {
-        let taken = TcpListener::bind((second(), 0)).unwrap();
+        let Some(second) = second("a_port_in_use_on_the_second_address") else {
+            return;
+        };
+        let taken = TcpListener::bind((second, 0)).unwrap();
         let port = taken.local_addr().unwrap().port();
-        let l = both(FIRST, second(), port).unwrap();
+        let l = both(FIRST, second, port).unwrap();
         assert_eq!((l.all.len(), l.at), (1, format!("127.0.0.1:{port}")));
         let why = l.refused.unwrap();
-        let beside = SocketAddr::new(second(), port);
+        let beside = SocketAddr::new(second, port);
         assert!(why.starts_with(&format!("{beside}: ")), "{why}");
     }
 
@@ -174,10 +200,43 @@ mod tests {
         }
     }
 
+    /// An IPv6 address is told in brackets, whether the host has it or not.
+    #[test]
+    fn an_address_for_the_operator() {
+        for (bind, at) in [
+            ("127.0.0.1", "127.0.0.1:3505"),
+            ("localhost", "localhost:3505"),
+            ("::1", "[::1]:3505"),
+            ("::", "[::]:3505"),
+        ] {
+            assert_eq!(address(bind, 3505), at);
+        }
+        // 2001:db8::1 is no host's.
+        let e = listen("2001:db8::1", 3505).unwrap_err();
+        assert!(e.starts_with("[2001:db8::1]:3505: "), "{e}");
+    }
+
+    #[test]
+    fn what_is_part_of_localhost() {
+        for bind in [
+            "localhost",
+            "LocalHost",
+            "127.0.0.1",
+            "::1",
+            "0:0:0:0:0:0:0:1",
+        ] {
+            assert!(is_part_of_localhost(bind), "{bind}");
+        }
+        for bind in ["127.0.0.2", "0.0.0.0", "::", "192.0.2.1", "myhost"] {
+            assert!(!is_part_of_localhost(bind), "{bind}");
+        }
+    }
+
     /// Another address is taken as it is given, and alone.
     #[test]
     fn an_address_is_taken_as_given() {
-        for bind in ["127.0.0.1", "0.0.0.0"] {
+        let six = ipv6_loopback("an_address_is_taken_as_given").then_some("::1");
+        for bind in ["127.0.0.1", "0.0.0.0"].into_iter().chain(six) {
             let l = listen(bind, 0).unwrap();
             let at = l.all[0].local_addr().unwrap();
             assert_eq!((l.all.len(), at.ip().to_string()), (1, bind.to_string()));

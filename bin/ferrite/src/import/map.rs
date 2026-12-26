@@ -16,7 +16,7 @@ use ferrite_devices::dasd::{
     MODELS_3340, MODELS_3375, MODELS_3380, MODELS_3390, model_of,
 };
 use ferrite_devices::fba::{self, Model as FbaModel};
-use ferrite_host::listen::{LOCALHOST, is_localhost};
+use ferrite_host::listen::{self, LOCALHOST, is_localhost, is_part_of_localhost};
 use ferrite_media::fba::FbaImage;
 
 use super::hercules::{self, Origin, Statement, device_numbers, device_symbols};
@@ -338,17 +338,23 @@ fn bind_address(host: &str) -> String {
 }
 
 /// Whether listeners on one port of `a` and `b` are in each other's way.
+/// `0.0.0.0` is every IPv4 address, `::` every address: most hosts give it
+/// IPv4 as well.
 fn overlap(a: &str, b: &str) -> bool {
-    let within =
-        |a: &str, b: &str| a == "0.0.0.0" || (is_localhost(a) && matches!(b, "127.0.0.1" | "::1"));
+    use std::net::IpAddr;
+    let within = |a: &str, b: &str| match a.parse::<IpAddr>() {
+        Ok(every) if every.is_unspecified() => {
+            every.is_ipv6() || !b.parse::<IpAddr>().is_ok_and(|b| b.is_ipv6())
+        }
+        _ => is_localhost(a) && is_part_of_localhost(b),
+    };
     a.eq_ignore_ascii_case(b) || within(a, b) || within(b, a)
 }
 
 /// Whether the telnet lines on one port of `a` and `b` are one group
-/// (`TelnetLines`).
+/// (`TelnetLines`), where they [`overlap`].
 fn one_group(a: &str, b: &str) -> bool {
-    let loopback = |a: &str| is_localhost(a) || a == "127.0.0.1";
-    a == b || (loopback(a) && loopback(b))
+    a == b || (is_part_of_localhost(a) && is_part_of_localhost(b))
 }
 
 /// Whether `v` is an IPv4 address.
@@ -3024,8 +3030,9 @@ impl Mapper<'_> {
                 self.general(
                     Kind::PortTaken,
                     format!(
-                        "port {bind}:{port} of {what}: not free on this host ({e}); \
-                         --port-offset <n> or --free-ports moves the ports"
+                        "port {} of {what}: not free on this host ({e}); \
+                         --port-offset <n> or --free-ports moves the ports",
+                        listen::address(&bind, port)
                     ),
                 );
             }
@@ -3599,11 +3606,16 @@ mod tests {
         for (a, b, both, group) in [
             ("localhost", "LOCALHOST", true, true),
             ("localhost", "127.0.0.1", true, true),
-            ("localhost", "::1", true, false),
+            ("localhost", "::1", true, true),
             ("localhost", "0.0.0.0", true, false),
+            ("localhost", "::", true, false),
             ("localhost", "192.0.2.1", false, false),
             ("127.0.0.1", "0.0.0.0", true, false),
-            ("127.0.0.1", "::1", false, false),
+            ("127.0.0.1", "::", true, false),
+            ("::1", "0.0.0.0", false, false),
+            ("::1", "::", true, false),
+            ("0.0.0.0", "::", true, false),
+            ("::", "::", true, true),
             ("192.0.2.1", "192.0.2.1", true, true),
         ] {
             assert_eq!((overlap(a, b), overlap(b, a)), (both, both), "{a} {b}");

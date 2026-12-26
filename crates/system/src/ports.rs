@@ -243,7 +243,9 @@ pub fn in_use(bind: &str, port: u16, udp: bool) -> bool {
 /// Why this host would not give the port `port` on `bind`, TCP or UDP as
 /// `udp`, to a listener of its own, by a bind tried now: `None` where it
 /// is free. For `localhost` both its addresses are tried, but a host
-/// without ::1 is not in the way. Not on Linux another address is tried too
+/// without ::1 is not in the way. A port held on ::1 alone is not free,
+/// though a CPC would run on 127.0.0.1: a client of `localhost` could
+/// reach the program that holds it. Not on Linux another address is tried too
 /// (`beside`).
 pub fn refused(bind: &str, port: u16, udp: bool) -> Option<Error> {
     let host = if bind.is_empty() { LOOPBACK } else { bind };

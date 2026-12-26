@@ -45,7 +45,7 @@ use ferrite_devices::tape::Tape;
 use ferrite_host::bsc;
 use ferrite_host::ibm2741;
 use ferrite_host::linecon::{self, LineConsole};
-use ferrite_host::listen::{LOCALHOST, is_localhost};
+use ferrite_host::listen::{self, LOCALHOST, is_localhost, is_part_of_localhost};
 use ferrite_host::nat::{self, Nat};
 use ferrite_host::server::{Client, QUERY_TIME, Registry, Reply, Unattributed, Why};
 use ferrite_host::teletype::{self, Station, Terminal};
@@ -689,8 +689,8 @@ pub struct SocketReader {
 
 /// The 2703 lines of one port and address (`telnet-line` in `emio.toml`,
 /// D69): a connection is a call on the first that answers. Lines of one
-/// port on `localhost` and on 127.0.0.1 are together, on `localhost`: the
-/// one is part of the other (D257).
+/// port on `localhost` and on 127.0.0.1 or ::1 are together, on
+/// `localhost`: these are parts of it (D257).
 pub struct TelnetLines {
     /// The address to bind to.
     pub bind: String,
@@ -2886,7 +2886,7 @@ fn device_server(
             Served::new(Arc::clone(unit), s.address, s.image, Arc::clone(signal)),
         );
     }
-    let at = format!("{}:{}", server.bind, server.port);
+    let at = listen::address(&server.bind, server.port);
     let listener =
         TcpListener::bind(&at).map_err(|e| format!("cpc.toml: [device-server] {at}: {e}"))?;
     // The port the system chose for port 0.
@@ -3073,8 +3073,10 @@ fn ctca_sides(
                 }
             }
             (None, Some(port), None) => {
-                let listener = std::net::TcpListener::bind((bind.as_str(), *port))
-                    .map_err(|e| format!("{at}: listen on {bind}:{port}: {e}"))?;
+                let listener =
+                    std::net::TcpListener::bind((bind.as_str(), *port)).map_err(|e| {
+                        format!("{at}: listen on {}: {e}", listen::address(bind, *port))
+                    })?;
                 let (side, receiver) = Ctca::side(signal.clone());
                 let link = ferrite_host::ctca::link(
                     ferrite_host::ctca::Endpoint::Listen(listener),
@@ -3847,7 +3849,7 @@ fn lines(
                 ));
             }
         };
-        let together = on_localhost.contains(port) && (is_localhost(bind) || bind == "127.0.0.1");
+        let together = on_localhost.contains(port) && is_part_of_localhost(bind);
         let bind = if together { LOCALHOST } else { bind };
         groups
             .entry((bind.to_string(), *port))

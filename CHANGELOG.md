@@ -73,6 +73,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - Erase All Unprotected and Erase Unprotected to Address take a time that
   grows with the size of the display, not with its square. A program that
   sent thousands of them to a large display held it for minutes.
+- Messages that name an address and a port, as FE0202I, write an IPv6
+  address in brackets: `[::1]:3505`.
+- `ferrite import hercules` tells (FE0607W) of two listeners on one port
+  where one of them is on `::`, and no longer of one on `0.0.0.0` beside
+  one on an IPv6 address.
 
 ## [1.0.0] - 2026-12-24
 

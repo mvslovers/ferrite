@@ -271,7 +271,9 @@ CPC is written all the same.
   moved past 65535 refuses the CPC, and nothing is written.
 - `--free-ports` takes the smallest offset at which none of the ports is
   a port of a CPC under `$FERRITE_HOME/cpcs/` or in use on this host now
-  (FE0839I). That is what is known when the CPC is written, no promise
+  (FE0839I). For `localhost` a port that another program has on `::1` alone
+  is in use too, and the ports move, though the CPC would run without `::1`:
+  a client of `localhost` could reach the other program. That is what is known when the CPC is written, no promise
   for a later start: a CPC elsewhere is seen only while it runs, and
   another program can take a port meanwhile.
 

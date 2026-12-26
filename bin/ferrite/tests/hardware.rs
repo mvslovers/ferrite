@@ -1922,6 +1922,7 @@ fn telnet_line_backends() {
             + &telnet("085", 4001, "parity = \"space\"\n")
             // With the lines of the default, which is localhost.
             + &telnet("086", 4001, "bind = \"127.0.0.1\"\n")
+            + &telnet("087", 4001, "bind = \"::1\"\n")
             + &telnet(
                 "088",
                 4003,
@@ -1947,7 +1948,7 @@ fn telnet_line_backends() {
             (
                 "localhost".to_string(),
                 4001,
-                vec![0x080, 0x082, 0x084, 0x085, 0x086]
+                vec![0x080, 0x082, 0x084, 0x085, 0x086, 0x087]
             ),
             ("localhost".to_string(), 4003, vec![0x088]),
         ]
@@ -1980,6 +1981,7 @@ fn telnet_line_backends() {
             (Eol::Xoff, Parity::Even),
             (Eol::CrXoff, Parity::Odd),
             (Eol::Xoff, Parity::Space),
+            (Eol::Xoff, Parity::Mark),
             (Eol::Xoff, Parity::Mark),
         ]
     );
