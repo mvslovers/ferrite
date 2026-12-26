@@ -339,16 +339,17 @@ fn bind_address(host: &str) -> String {
 
 /// Whether listeners on one port of `a` and `b` are in each other's way.
 /// `0.0.0.0` is every IPv4 address, `::` every address: most hosts give it
-/// IPv4 as well.
+/// IPv4 as well. An IPv4 address written as an IPv6 one, `::ffff:127.0.0.1`,
+/// is that IPv4 address (RFC 4291, 2.5.5.2).
 fn overlap(a: &str, b: &str) -> bool {
-    let ip = |a: &str| a.parse::<std::net::IpAddr>().ok();
+    let ip = |a: &str| Some(a.parse::<std::net::IpAddr>().ok()?.to_canonical());
     let within = |a: &str, b: &str| match ip(a) {
         Some(every) if every.is_unspecified() => {
             every.is_ipv6() || !ip(b).is_some_and(|b| b.is_ipv6())
         }
         // An IPv6 address has several spellings.
         Some(one) => ip(b) == Some(one),
-        None => is_localhost(a) && is_part_of_localhost(b),
+        None => is_localhost(a) && ip(b).is_some_and(|b| is_part_of_localhost(&b.to_string())),
     };
     a.eq_ignore_ascii_case(b) || within(a, b) || within(b, a)
 }
@@ -2742,8 +2743,7 @@ impl Mapper<'_> {
                  opens them (unless append)",
             );
         }
-        let defaults: Vec<String> = self
-            .listeners()
+        let defaults: Vec<String> = Self::listeners(&self.cpc)
             .into_iter()
             .filter(|(b, _, _)| b == "127.0.0.1" || is_localhost(b))
             .map(|(_, _, w)| w)
@@ -2955,17 +2955,17 @@ impl Mapper<'_> {
     /// The ports the CPC listens on: (address, port, what). Telnet lines
     /// on 127.0.0.1 or ::1 are given on `localhost` where one of their port
     /// is on it: the CPC makes them one group there (`TelnetLines`).
-    fn listeners(&self) -> Vec<(String, u16, String)> {
-        let (p, b) = &self.cpc.tn3270;
+    fn listeners(cpc: &Cpc) -> Vec<(String, u16, String)> {
+        let (p, b) = &cpc.tn3270;
         let mut out = vec![(
             b.clone().unwrap_or_else(|| LOCALHOST.into()),
             p.unwrap_or(3270),
             "the TN3270 server".to_string(),
         )];
-        if let Some(port) = self.cpc.device_server {
+        if let Some(port) = cpc.device_server {
             out.push(("127.0.0.1".into(), port, "the device server".to_string()));
         }
-        for d in self.cpc.devices.values() {
+        for d in cpc.devices.values() {
             let Some(t) = &d.backend else { continue };
             let get = |k: &str| t.iter().find(|(x, _)| *x == k).map(|(_, v)| v.clone());
             let Some(Value::Str(backend)) = get("backend") else {
@@ -3005,7 +3005,7 @@ impl Mapper<'_> {
 
     /// Two listeners of the import on one port.
     fn ports_of_the_import(&mut self) -> Vec<(String, u16)> {
-        let listeners = self.listeners();
+        let listeners = Self::listeners(&self.cpc);
         let mut seen: Vec<(String, u16, String)> = Vec::new();
         let mut distinct = Vec::new();
         for (bind, port, what) in listeners {
@@ -3029,14 +3029,14 @@ impl Mapper<'_> {
     fn ports(&mut self) {
         for (bind, port) in self.ports_of_the_import() {
             if let Some(e) = ferrite_system::ports::refused(&bind, port, false) {
-                let mut what: Vec<String> = self
-                    .listeners()
-                    .into_iter()
-                    .filter(|(b, p, _)| *b == bind && *p == port)
-                    .map(|(_, _, w)| w)
-                    .collect();
-                // Many lines of one group are told of once.
-                what.dedup();
+                // Many lines of one group are told of once, also with
+                // another device between them.
+                let mut what: Vec<String> = Vec::new();
+                for (b, p, w) in Self::listeners(&self.cpc) {
+                    if b == bind && p == port && !what.contains(&w) {
+                        what.push(w);
+                    }
+                }
                 let what = what.join(", ");
                 self.general(
                     Kind::PortTaken,
@@ -3630,6 +3630,15 @@ mod tests {
             ("0.0.0.0", "::", true),
             ("::", "::", true),
             ("192.0.2.1", "192.0.2.1", true),
+            ("127.0.0.1", "::ffff:127.0.0.1", true),
+            ("::ffff:127.0.0.1", "::ffff:7f00:1", true),
+            ("localhost", "::ffff:127.0.0.1", true),
+            ("0.0.0.0", "::ffff:127.0.0.1", true),
+            ("127.0.0.1", "::ffff:0.0.0.0", true),
+            ("::", "::ffff:127.0.0.1", true),
+            ("::1", "::ffff:127.0.0.1", false),
+            ("::1", "::ffff:0.0.0.0", false),
+            ("192.0.2.1", "::ffff:127.0.0.1", false),
         ] {
             assert_eq!((overlap(a, b), overlap(b, a)), (both, both), "{a} {b}");
         }
@@ -4104,6 +4113,50 @@ mod tests {
         let taken = notes(&c, Kind::PortTaken);
         assert!(
             !taken.iter().any(|n| n.contains(&port.to_string())),
+            "{taken:?}"
+        );
+        // On a host with ::1 the import would say nothing of a try of ::1
+        // alone either: so this looks at the addresses themselves.
+        let group = (LOCALHOST.to_string(), port, TELNET_LINES.to_string());
+        let on_port: Vec<_> = Mapper::listeners(&c)
+            .into_iter()
+            .filter(|(_, p, _)| *p == port)
+            .collect();
+        assert_eq!(on_port, [group.clone(), group]);
+    }
+
+    /// Where a port is not free on this host, FE0607W names who wants it
+    /// each once, in the order of their first device: here the telnet lines
+    /// have a card reader between them.
+    #[test]
+    fn a_taken_port_names_each_listener_once() {
+        let other = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = other.local_addr().unwrap().port();
+        let d = scratch(
+            "taken-once",
+            &[(
+                "hercules.cnf",
+                &format!(
+                    "0680 2703 lport={port} term=tty dial=in\n\
+                     0681 3505 {port} sockdev\n\
+                     0682 2703 lport={port} term=tty dial=in\n"
+                ),
+            )],
+        );
+        let options = Options {
+            base: Some(d.to_path_buf()),
+            name: "TEST".into(),
+            try_ports: true,
+            ..Options::default()
+        };
+        let c = import(&d.join("hercules.cnf"), &options, &|_| None);
+        let taken = notes(&c, Kind::PortTaken);
+        let told = format!(
+            "port localhost:{port} of the telnet lines, device 681 (socket-reader): not free on"
+        );
+        assert_eq!(
+            taken.iter().filter(|n| n.contains(&told)).count(),
+            1,
             "{taken:?}"
         );
     }

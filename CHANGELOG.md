@@ -82,6 +82,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - `ferrite import hercules` tells (FE0607W) of two listeners on one port
   where one of them is on `::`, or both on one IPv6 address written in two
   ways, and no longer of one on `0.0.0.0` beside one on an IPv6 address.
+  It also tells of two on one IPv4 address, one of them written as the IPv6
+  address `::ffff:127.0.0.1`: the CPC does not start with both. Where a port
+  is not free on the host, it names each listener once, all the telnet lines
+  of a group as one, and on a host without `::1` it no longer names telnet
+  lines on `::1` that are in a group with one on `localhost`.
 - INSERT CHARACTERS UNDER MASK with a mask of zero, which leaves its
   register as it is, is no general-register-alteration event of
   program-event recording (PER). It was reported as one.
