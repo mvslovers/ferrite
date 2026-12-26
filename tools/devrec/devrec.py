@@ -191,13 +191,22 @@ def ended(process):
     return state.strip().startswith('Z')
 
 
+def ask(process):
+    """Asks a check to end. Popen's own terminate() would fetch the exit
+    code of one that has just ended by itself: see ended()."""
+    if not hasattr(os, 'killpg'):
+        process.terminate()
+    elif process.returncode is None:
+        os.kill(process.pid, signal.SIGTERM)
+
+
 def end(process):
     """Ends a check that runs still, and the machine it has started, also
     one that a check left behind. The check is asked first (leave_well), so
     that it can say where its directory is; what is left of it after GRACE
     seconds is killed. On Windows what a check has left behind runs on."""
     if not ended(process):
-        process.terminate()
+        ask(process)
         for _ in range(int(GRACE * 50)):
             if ended(process):
                 break
@@ -269,7 +278,7 @@ def check_all(binary):
         # have ended before the first print, which fails if the terminal is
         # closed.
         for _, process in running.values():
-            process.terminate()
+            ask(process)
         for _, process in running.values():
             end(process)
         for device, (out, _) in running.items():

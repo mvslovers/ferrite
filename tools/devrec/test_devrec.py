@@ -435,6 +435,34 @@ class Tool(unittest.TestCase):
                 self.assertEqual(p.returncode, 0 if ends else -signal.SIGTERM)
 
     @unittest.skipUnless(hasattr(os, 'killpg'), 'process groups')
+    def test_a_check_that_ends_before_it_is_asked(self):
+        """Its machine is ended all the same: when the tool is ended, which
+        asks all checks first, and when end() has just seen it run."""
+        code = ('import subprocess, sys\n'
+                'subprocess.Popen([sys.executable, "-c", "import socket, time;"\n'
+                '                  "s = socket.create_server((\'127.0.0.1\', 0));"\n'
+                '                  "print(s.getsockname()[1], flush=True);"\n'
+                '                  "time.sleep(300)"])\n')
+        for seen in ((), (False,)):
+            with self.subTest(seen=seen), tempfile.TemporaryDirectory() as d:
+                note = os.path.join(d, 'child')
+                with open(note, 'w') as f:
+                    p = subprocess.Popen([sys.executable, '-c', code], stdout=f,
+                                         start_new_session=True)
+                ended, seen = devrec.ended, list(seen)
+                wait_until(lambda: written(note) and ended(p))
+                if not seen:
+                    devrec.ask(p)
+                with mock.patch.object(devrec, 'ended',
+                                       lambda q: seen.pop() if seen else ended(q)):
+                    devrec.end(p)
+                with open(note) as f:
+                    port = int(f.read())
+                wait_until(lambda: free(port))
+                self.assertTrue(free(port), 'the machine runs on')
+                self.assertEqual(p.returncode, 0)
+
+    @unittest.skipUnless(hasattr(os, 'killpg'), 'process groups')
     def test_a_closed_terminal_leaves_no_check(self):
         """The tool is ended and cannot print, and its checks do not end
         when they are asked to."""
