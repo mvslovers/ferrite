@@ -261,7 +261,8 @@ pub mod number {
     /// file unpacked (W).
     pub const PACKING_FAILED: u16 = 507;
     /// The file of a device's image could not be synchronized with the
-    /// host's disk at its interval (E).
+    /// host's disk at its interval, or a compressed one before its first
+    /// write (E).
     pub const UNSYNCED: u16 = 508;
     /// Bytes the program wrote to a device's connection that were not
     /// sent to the partner when the run ended (W).

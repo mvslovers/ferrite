@@ -1087,6 +1087,13 @@ label told; an image larger than a 3370 is a warning. `--repair` writes the
 free space and the header of a CFBA image that was not closed; its groups
 are packed as they are written, so none is left unpacked.
 
+`--repair` synchronizes the file with the host's disk before it writes
+anything, and again before and after the header, which then says that the
+image was closed. If the host cannot synchronize the file, the command ends
+with an error, writes nothing and leaves the image marked "opened". If a
+later synchronization or a write fails, the repair has begun: check the
+image again.
+
 ## `ferrite import hercules <configuration> [<directory>]`
 
 Writes a CPC directory from a Hercules configuration: `cpc.toml`,

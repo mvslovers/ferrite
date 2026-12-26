@@ -1573,7 +1573,7 @@ pub fn fsync_of(setting: ferrite_se::config::Fsync) -> Fsync {
 
 /// What an image tells the operator through `reports` when it could not
 /// be synchronized before its first write (FE0508E, [`unsynced`]).
-pub fn tell_unsynced(device: u16, reports: &Sender<Input>) -> ferrite_media::ckd::TellUnsynced {
+fn tell_unsynced(device: u16, reports: &Sender<Input>) -> ferrite_media::ckd::TellUnsynced {
     let to = reports.clone();
     Arc::new(move |e| {
         let failure = e.to_owned();
@@ -1581,11 +1581,37 @@ pub fn tell_unsynced(device: u16, reports: &Sender<Input>) -> ferrite_media::ckd
     })
 }
 
+/// Has the image of a CKD drive synchronized by `sync` as `fsync` says, a
+/// compressed one before its first write and any when it is closed in
+/// each case (D81, D82), and the operator told where that first one fails.
+pub fn synchronize_ckd<F: std::io::Read + std::io::Write + std::io::Seek>(
+    image: &mut CkdImage<F>,
+    fsync: Fsync,
+    sync: SyncFile,
+    device: u16,
+    reports: &Sender<Input>,
+) {
+    image.set_fsync(fsync, sync);
+    image.tell_unsynced(tell_unsynced(device, reports));
+}
+
+/// As [`synchronize_ckd`] for an FBA drive, which has no `fsync`: its image
+/// is as with `"never"`.
+pub fn synchronize_fba<F: std::io::Read + std::io::Write + std::io::Seek>(
+    image: &mut FbaImage<F>,
+    sync: SyncFile,
+    device: u16,
+    reports: &Sender<Input>,
+) {
+    image.set_sync(sync);
+    image.tell_unsynced(tell_unsynced(device, reports));
+}
+
 /// The operator's message when the file of a device's image could not
 /// be synchronized with the host's disk at its interval, or a compressed
 /// one before its first write (FE0508E; `fsync` of the device in
-/// `emio.toml`): the image file has what
-/// was written, the host's disk may not, and the host's system may have
+/// `emio.toml`): the image file has what was written, the host's disk may
+/// not, and the host's system may have
 /// dropped it. An interval tries it again; without one nothing does, and
 /// the run does not close the image.
 pub fn unsynced(device: u16, failure: &str) -> Message {
@@ -4875,11 +4901,8 @@ pub fn power_on_reset_with(
                         if *written != path {
                             shadowed.replace(Some(Shadowed::new(d.number, &plan)));
                         }
-                        // What synchronizes the file written with the
-                        // host's disk: as `fsync` says, and in any case when
-                        // the image is closed (D81).
-                        image.set_fsync(fsync_of(*fsync), sync);
-                        image.tell_unsynced(tell_unsynced(d.number, &notices));
+                        let fsync = fsync_of(*fsync);
+                        synchronize_ckd(&mut image, fsync, sync, d.number, &notices);
                         Some((image, path, false, (medium, sidecar), tracks))
                     } else {
                         Some((image, path, true, (medium, sidecar), tracks))
@@ -5156,7 +5179,7 @@ pub fn power_on_reset_with(
                             break 'fba None;
                         };
                         // What synchronizes the file written with the
-                        // host's disk when the image is closed (D81).
+                        // host's disk (D81).
                         let sync = match (&written, files.written()) {
                             (Some(written), Some(file)) => Some(syncer(file, written)?),
                             _ => None,
@@ -5198,8 +5221,7 @@ pub fn power_on_reset_with(
                             )
                         })?;
                         if let Some(sync) = sync {
-                            image.set_sync(sync);
-                            image.tell_unsynced(tell_unsynced(d.number, &notices));
+                            synchronize_fba(&mut image, sync, d.number, &notices);
                         }
                         let primary = primary_control_unit(d, &iocds);
                         let switch = match primary {

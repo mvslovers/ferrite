@@ -443,7 +443,8 @@ impl<F: Read + Write + Seek> FbaImage<F> {
     }
 
     /// Sets what synchronizes the file written with the host's disk, at
-    /// [`Self::flush`] and [`Self::close`].
+    /// [`Self::flush`] and [`Self::close`], and a CFBA image's before the
+    /// first write that follows its opening or a close.
     pub fn set_sync(&mut self, sync: Sync) {
         self.sync = Some(sync);
     }

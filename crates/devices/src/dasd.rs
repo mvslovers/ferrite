@@ -4706,8 +4706,9 @@ impl<F: Read + Write + Seek + Send + 'static> Device for Dasd<F> {
     /// drive leaves the commit to the writer of its storage control, if
     /// one serves it, and the program's ending is owed until the writer
     /// has written and synchronized. The drive is busy meanwhile; its
-    /// storage control is not. Any other commit is short, and is done
-    /// by [`Self::commit`].
+    /// storage control is not. Any other commit is done by
+    /// [`Self::commit`]; it is short, but for the first of a compressed
+    /// image since it was opened or closed, which synchronizes once.
     fn commit_later(&mut self) -> bool {
         self.commit_later_from(LOCAL)
     }

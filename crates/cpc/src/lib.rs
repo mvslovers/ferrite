@@ -255,7 +255,9 @@ pub enum Input {
         failure: String,
     },
     /// The file of a device's image could not be synchronized with the
-    /// host's disk at its interval; it is tried again.
+    /// host's disk at its interval, which tries it again, or, a compressed
+    /// one without an interval, before its first write: nothing tries that
+    /// again, and the image is not closed any more.
     Unsynced {
         /// The I/O address.
         device: u16,
@@ -407,7 +409,7 @@ pub enum Request {
         failure: String,
     },
     /// The file of a device's image could not be synchronized with the
-    /// host's disk at its interval.
+    /// host's disk ([`Input::Unsynced`]).
     Unsynced {
         /// The I/O address.
         device: u16,

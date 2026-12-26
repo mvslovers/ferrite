@@ -74,14 +74,62 @@ fn the_setting_of_fsync() {
         m.starts_with("FE0508E 190: ") && m.contains("no space"),
         "{m}"
     );
-    // An image that could not be synchronized before its first write
-    // tells it the same way.
+}
+
+/// The image of a drive that cannot be synchronized before its first write
+/// is written, and the operator is told at once, naming the drive: of a CKD
+/// image, and of a CFBA one.
+#[test]
+fn an_image_that_cannot_be_synchronized_is_told() {
+    use ferrite_media::ckd::{Compression, Format, Fsync, Header, SyncFile};
+    use ferrite_media::fba::{self, FbaImage};
+    use std::io::Cursor;
     let (reports, told) = std::sync::mpsc::channel();
-    ferrite::tell_unsynced(0x190, &reports)("no space");
-    let Ok(ferrite_cpc::Input::Unsynced { device, failure }) = told.try_recv() else {
-        panic!("not told");
+    let sync: SyncFile = std::sync::Arc::new(|| Err(std::io::Error::other("no sync")));
+    let told = || {
+        let Ok(ferrite_cpc::Input::Unsynced { device, failure }) = told.try_recv() else {
+            panic!("not told");
+        };
+        assert!(told.try_recv().is_err(), "once");
+        ferrite::unsynced(device, &failure).to_string()
     };
-    assert_eq!(ferrite::unsynced(device, &failure).to_string(), m);
+
+    let header = Header {
+        heads: 30,
+        track_size: 19456,
+        device_type: 0x50,
+        serial: *b"000000000001",
+    };
+    let (new, zlib) = (Cursor::new(Vec::new()), Compression::Zlib);
+    let mut ckd = CkdImage::create_compressed(new, header, 1, Format::Compressed, zlib).unwrap();
+    ferrite::synchronize_ckd(&mut ckd, Fsync::Never, sync.clone(), 0x190, &reports);
+    let track = Track::empty(0, 1).to_bytes(19456).unwrap();
+    ckd.write_track(0, 1, &track).unwrap();
+    let mut other = Track::parse(&track).unwrap();
+    other.records[0].data[0] ^= 1;
+    ckd.write_track(0, 1, &other.to_bytes(19456).unwrap())
+        .unwrap();
+    ckd.write_through().unwrap();
+    let m = told();
+    assert!(
+        m.starts_with("FE0508E 190: ") && m.contains("no sync"),
+        "{m}"
+    );
+
+    let header = fba::Header {
+        blocks: 1000,
+        device_type: 0x70,
+        serial: *b"000000000001",
+    };
+    let new = Cursor::new(Vec::new());
+    let mut cfba = FbaImage::create_compressed(new, header, zlib).unwrap();
+    ferrite::synchronize_fba(&mut cfba, sync, 0x2A0, &reports);
+    cfba.write(7, &[0xF1; 512]).unwrap();
+    let m = told();
+    assert!(
+        m.starts_with("FE0508E 2A0: ") && m.contains("no sync"),
+        "{m}"
+    );
 }
 
 /// The image of a volume with `fsync` is synchronized with the host's

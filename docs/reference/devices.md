@@ -451,7 +451,7 @@ says when that is done ([configuration](configuration.md)):
 
 | `fsync` | The file is synchronized | After a failure of the host | Cost |
 |---|---|---|---|
-| `"never"` (the default) | when the image is closed at the end of the run; a compressed one also once before its first write | the image can lack any of the run's writes, and a compressed image that the run wrote can be inconsistent, but then its header does not say that it was closed (but for the exception below): check it (`ferrite dasd check`) | one synchronization a run for a compressed image that is written |
+| `"never"` (the default) | when the image is closed at the end of the run; a compressed one also once before its first write | the image can lack any of the run's writes, and a compressed image that the run wrote can be inconsistent, but then its header does not say that it was closed (but for the exception below): check it (`ferrite dasd check`) | one synchronization a run for a compressed image that is written: the first program that writes waits for it, and so does its CPU |
 | a number of seconds | by the storage control's writer, at most so long after a write; earlier when much space of a compressed image waits to be free | no track is harmed but those written since the last synchronization. Such a track of an uncompressed image is as before or as written. One of a compressed image can also be unreadable (its table entry is on the disk without its data: the drive answers equipment check, and `ferrite dasd check` names the track), or read as an earlier version of itself; never as another track | one synchronization an interval |
 | `"always"` | at the end of every channel program that wrote, before its ending is presented; a compressed image's track data first and its table entries after, each synchronized | every track is as a program that ended left it; a track of a program that had not ended is as before or as written | one synchronization for each program that wrote, two for a compressed image. The storage control's writer makes it: the program's ending waits for it, the CPU that started the program does not (below) |
 
@@ -481,9 +481,15 @@ the synchronization of the option fails, and the operator is told at once,
 once for each image (FE0508E). From then on a failure of the host can leave
 an image that says it was closed and is damaged: check it. The run does not
 close such an image (FE0505E at its end), nor does `--repair`, which ends
-with an error and changes nothing where it cannot synchronize the file.
-Ferrite opens the image in that state as well. With a number of seconds or
-`"always"` the write fails instead: equipment check, and FE0505E.
+with an error and changes nothing where the host cannot synchronize the
+file; if that fails only later in the repair, check the image again.
+Ferrite opens the image in that state as well. In a run without a
+CKD volume that is compressed or has an `fsync` other than `"never"`, FE0505E
+for a CFBA image comes before the end as well, when a CPU waits after a
+program used the disk: the file is synchronized then too, and that fails.
+The file has what was written all the same, and the disk's commands work on.
+With a number of seconds or `"always"` the write fails instead: equipment
+check, and FE0505E.
 
 With a number of seconds or `"always"`, a compressed image is moreover kept
 so that this holds: the space a table entry gives up is used again only
