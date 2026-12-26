@@ -155,10 +155,30 @@ class Messages(unittest.TestCase):
         with self.assertRaisesRegex(machine.FerriteError, '1 of 2 lines'):
             Child('FE0306I 000000  00').wait_for('FE0306I', 0.1, 2)
 
+    def test_a_reply_that_has_come_is_read_after_the_time(self):
+        """As on a busy host, where the tool itself is late."""
+        m = Child('FE0219I a client', 'FE0306I 000000  00', '        000010  11')
+        self.assertEqual(m.wait_for('FE0306I', 0, 2), ['000000  00', '000010  11'])
+
+    def test_the_further_lines_of_another_message(self):
+        words = ' '.join(['00000000'] * 4)
+        for like, first, other in ((machine.STORAGE, '000000  ' + words, '000010  ' + words),
+                                   (machine.ALTERED, '0007FF  1 bytes altered',
+                                    '000800 (real 000000, absolute 000800)  F bytes altered')):
+            m = Child('FE0306I ' + first, 'FE0219I a client', '        and more of it',
+                      '        ' + other)
+            self.assertEqual(m.wait_for('FE0306I', 1, 2, like), [first, other])
+
     def test_other_messages_do_not_put_the_end_off(self):
         class Chatter:
             """A queue with an unrelated message each 5 ms, for 3 s."""
             until = time.monotonic() + 3
+
+            def qsize(self):
+                return 1
+
+            def get_nowait(self):
+                return self.get(0)
 
             def get(self, timeout):
                 if time.monotonic() > self.until:
@@ -215,6 +235,31 @@ class Ended:
         return self.returncode
 
 
+class Held:
+    """The time for check_all: it stands still until `ready` says yes, and
+    then LIMIT is over. So a slow host changes nothing; a test that waits
+    in vain ends after two minutes."""
+
+    def __init__(self, ready):
+        self.now, self.ready, self.end = 0, ready, time.monotonic() + 120
+
+    def monotonic(self):
+        if not self.now and (self.ready() or time.monotonic() > self.end):
+            self.now = devrec.LIMIT + 1
+        return self.now
+
+    sleep = staticmethod(time.sleep)
+
+
+def written(path):
+    """Whether the file has a whole line."""
+    try:
+        with open(path) as f:
+            return f.read().endswith('\n')
+    except FileNotFoundError:
+        return False
+
+
 class Tool(unittest.TestCase):
     def test_a_check_that_has_ended_is_not_late(self):
         process, out = Ended(), io.StringIO()
@@ -238,16 +283,21 @@ class Tool(unittest.TestCase):
                         '    machine = ("import socket, time;"\n'
                         '               "s = socket.create_server((\'127.0.0.1\', 0));"\n'
                         '               "print(s.getsockname()[1], flush=True);"\n'
-                        '               "time.sleep(60)")\n'
+                        '               "time.sleep(300)")\n'
                         '    subprocess.Popen([sys.executable, "-c", machine],\n'
                         '                     stdout=open(%r, "w"))\n'
-                        '    time.sleep(60)\n' % note)
-            out, begun = io.StringIO(), time.monotonic()
+                        '    time.sleep(300)\n' % note)
+            out = io.StringIO()
+
+            def ready():
+                """The port is known, and the others are done."""
+                return written(note) and all('the check of %s\n' % device in out.getvalue()
+                                             for device in devrec.DEVICES if device != 'ctce')
             with mock.patch.object(devrec, '__file__', tool), \
-                    mock.patch.object(devrec, 'LIMIT', 3, create=True), \
+                    mock.patch.object(devrec, 'time', Held(ready)), \
                     contextlib.redirect_stdout(out):
                 self.assertFalse(devrec.check_all('ferrite'))
-            self.assertLess(time.monotonic() - begun, 30)
+            self.assertTrue(ready(), out.getvalue())
             with open(note) as f:
                 port = int(f.read())
             # The port of the check's machine is free: it has ended too.
@@ -263,6 +313,41 @@ class Tool(unittest.TestCase):
         for device in devrec.DEVICES:
             self.assertIn('the check of %s' % device, said)
             self.assertIn('%s  %s\n' % ('FAIL' if device == 'ctce' else 'PASS', device), said)
+
+    @unittest.skipUnless(hasattr(os, 'killpg'), 'a signal that a check can take')
+    def test_a_check_that_is_ended_says_where_its_directory_is(self):
+        """The tool itself, with a device whose cases never end."""
+        with tempfile.TemporaryDirectory() as d:
+            begun, closed = os.path.join(d, 'begun'), os.path.join(d, 'closed')
+            tool, out = os.path.join(d, 'tool.py'), io.StringIO()
+            with open(tool, 'w') as f:
+                f.write('import sys\n'
+                        'sys.path.append(%r)\n'
+                        'import devrec\n'
+                        'sys.path.insert(0, %r)\n'
+                        'sys.exit(devrec.main(sys.argv))\n' % (devrec.HERE, d))
+            with open(os.path.join(d, 'ctce.py'), 'w') as f:
+                f.write('import time\n'
+                        'def run(backend, binary, work):\n'
+                        '    try:\n'
+                        '        print(work, file=open(%r, "w"), flush=True)\n'
+                        '        time.sleep(300)\n'
+                        '    finally:\n'
+                        '        open(%r, "w").close()\n' % (begun, closed))
+            with mock.patch.object(devrec, '__file__', tool), \
+                    mock.patch.object(devrec, 'DEVICES', ('ctce',)), \
+                    mock.patch.object(devrec, 'time', Held(lambda: written(begun))), \
+                    mock.patch.dict(os.environ, TMPDIR=d), \
+                    contextlib.redirect_stdout(out):
+                self.assertFalse(devrec.check_all('ferrite'))
+            said = out.getvalue()
+            self.assertTrue(written(begun), said)
+            with open(begun) as f:
+                work = f.read().strip()
+            self.assertIn('its directory is kept: %s\n' % work, said)
+            self.assertIn('ctce: not done within', said)
+            self.assertTrue(os.path.isdir(work))
+            self.assertTrue(os.path.exists(closed), 'the machine was not closed')
 
     def test_a_program_by_its_name_on_the_path(self):
         self.assertEqual(devrec.program(os.path.basename(sys.executable)),

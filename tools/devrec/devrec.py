@@ -39,6 +39,9 @@ ABSENT = '(nothing)'
 # together: less than CI gives the step, so that one that hangs does not cost
 # the results of the others.
 LIMIT = 600
+# And the seconds it then has to say where its directory is and to end its
+# machine, which closes within 10.
+GRACE = 20
 
 
 def observe(device, backend, binary, good=lambda data: True):
@@ -174,13 +177,30 @@ def compare(device, reference, observed):
 
 
 def end(process):
-    """Ends a check that runs still, and the machine it has started."""
+    """Ends a check that runs still, and the machine it has started. The
+    check is asked first (stopped), so that it can say where its directory
+    is; what is left of it after GRACE seconds is killed."""
     if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(GRACE)
+        except subprocess.TimeoutExpired:
+            pass
         if hasattr(os, 'killpg'):
-            os.killpg(process.pid, signal.SIGKILL)
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass  # Nothing is left of it.
         else:
             process.kill()
         process.wait()
+
+
+def stopped(number, _):
+    """SIGTERM for a check: it leaves as from any failure, by observe(). A
+    second one does not disturb that."""
+    signal.signal(number, signal.SIG_IGN)
+    raise SystemExit('the check was ended')
 
 
 def check_all(binary):
@@ -259,6 +279,7 @@ def main(argv):
             ref = json.load(f)
         print('reference: Hercules %s on %s, %s' % (ref['provenance']['version'],
               ref['provenance']['host'], ref['provenance']['date']))
+        signal.signal(signal.SIGTERM, stopped)
         fits = []
 
         def good(got):

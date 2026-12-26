@@ -15,6 +15,10 @@ import core
 
 T0 = time.monotonic()
 
+# The lines of Ferrite's replies to `display storage` and `alter storage`.
+STORAGE = r'([0-9A-F]{6})  ((?:[0-9A-F]{8} ?){4})'
+ALTERED = r'[0-9A-F]{6} .*bytes altered$'
+
 
 def now():
     return round(time.monotonic() - T0, 3)
@@ -257,21 +261,31 @@ class Ferrite(Machine):
             self.messages.put(line)
         self.messages.put(None)
 
-    def wait_for(self, ident, timeout=10, lines=1):
+    def wait_for(self, ident, timeout=10, lines=1, like=''):
         """The message `ident` (FEnnnnX) and its next `lines - 1` lines;
         FerriteError for an error message (E) first, or if they have not
         all come within `timeout` seconds, whatever else Ferrite says.
-        The next lines have no identifier. A message between them, as of
-        a client that connects, is Ferrite's own and is left out."""
+        What has come by then counts, also if it is only read later.
+        The next lines have no identifier and match `like`. A message
+        between them, as of a client that connects, is Ferrite's own and
+        is left out with its own further lines."""
         end = time.monotonic() + timeout
-        got = []
+        got, come = [], None
         while len(got) < lines:
             left = end - time.monotonic()
+            if left <= 0 and come is None:
+                come = self.messages.qsize()
             try:
-                if left <= 0:
+                if come is None:
+                    line = self.messages.get(timeout=left)
+                elif come > 0:
+                    come -= 1
+                    line = self.messages.get_nowait()
+                else:
                     raise queue.Empty
-                line = self.messages.get(timeout=left)
             except queue.Empty:
+                if come is None:
+                    continue
                 raise FerriteError('no %s within %s s' % (ident, timeout) if not got else
                                    '%s has %d of %d lines after %s s'
                                    % (ident, len(got), lines, timeout)) from None
@@ -283,14 +297,14 @@ class Ferrite(Machine):
                 got.append(line[len(ident) + 1:])
             elif re.match(r'FE\d{4}E ', line):
                 raise FerriteError(line)
-            elif got and not re.match(r'FE\d{4}[A-Z] ', line):
+            elif got and not re.match(r'FE\d{4}[A-Z] ', line) and re.match(like, line.strip()):
                 got.append(line.strip())
         return got
 
-    def command(self, text, ident, lines=1, timeout=10):
+    def command(self, text, ident, lines=1, timeout=10, like=''):
         self.p.stdin.write(text + '\n')
         self.p.stdin.flush()
-        return self.wait_for(ident, timeout, lines)
+        return self.wait_for(ident, timeout, lines, like)
 
     def stop(self):
         """Stops the CPU in the core's wait. The stop function is performed
@@ -319,7 +333,7 @@ class Ferrite(Machine):
             first, last = addr + i, addr + i + len(piece) - 1
             pieces = last // 2048 - first // 2048 + 1
             self.command('alter storage abs %X %s' % (first, piece.hex().upper()), 'FE0315I',
-                         lines=pieces)
+                         lines=pieces, like=ALTERED)
 
     def alters(self, pieces):
         for addr, data in pieces:
@@ -341,10 +355,10 @@ class Ferrite(Machine):
             k = min(0x1000, end - at)
             first, last = at & ~15, (at + k + 15) & ~15
             got = self.command('display storage abs %X %X' % (at, k), 'FE0306I',
-                               lines=(last - first) // 16)
+                               lines=(last - first) // 16, like=STORAGE)
             area = bytearray()
             for line in got:
-                m = re.match(r'([0-9A-F]{6})  ((?:[0-9A-F]{8} ?){4})', line)
+                m = re.match(STORAGE, line)
                 if not m:
                     raise FerriteError('storage line %r' % line)
                 area += bytes.fromhex(m.group(2).replace(' ', ''))

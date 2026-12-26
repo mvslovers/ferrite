@@ -57,7 +57,8 @@ python3 tools/devrec/devrec.py record ctci HERCULES
 
 A run has a directory of its own in the temporary directory
 (`devrec-DEVICE-ferrite-*`). It is kept, with what was observed, when the
-check fails.
+check fails, and without that when the check is ended before it is done. The
+check says where it is.
 
 ## What a difference means
 
@@ -79,7 +80,10 @@ An entry explains one behaviour, not whatever a case may give:
   how many datagrams a socket keeps, each with the least and the most it may
   be. Any number between them passes, Hercules' too.
 
-An entry whose difference is gone fails the check too, and is taken out.
+An entry whose difference is gone fails the check too, and is taken out. An
+entry with `varies` is never reported as gone, as its leaf may have Hercules'
+value in one run and another in the next: whether it is still needed has to
+be looked at by hand.
 
 What the manuals ask for is tested in Ferrite's unit tests, for example
 `crates/devices/src/ctci/tests.rs`.
