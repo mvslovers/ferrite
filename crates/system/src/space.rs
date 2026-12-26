@@ -41,7 +41,12 @@ const REFUSED: &str = "MiB are free there; nothing is written";
 /// before anything is written. What needs nothing is not refused, nor is
 /// anything on a file system that does not tell its space.
 pub fn enough(dir: &Path, needs: u64, what: &str) -> Result<(), String> {
-    match free(dir) {
+    enough_of(free(dir), dir, needs, what)
+}
+
+/// [`enough`] where `free` bytes are free, or it is not told.
+fn enough_of(free: Option<u64>, dir: &Path, needs: u64, what: &str) -> Result<(), String> {
+    match free {
         Some(free) if needs > 0 && free < needs.saturating_add(RESERVE) => Err(format!(
             "{}: {what} needs {} MiB, and {} MiB more stay free for the CPCs' shadow files, but \
              {} {REFUSED}",
@@ -247,13 +252,16 @@ mod tests {
     }
 
     /// What would leave less than the reserve is refused, though it fits.
+    /// In numbers, not with what is free here: that changes while the
+    /// tests run, also by [`plenty`].
     #[test]
     fn the_reserve_stays_free() {
-        let here = std::env::temp_dir();
-        let free = free(&here).unwrap();
-        let most = free.saturating_sub(RESERVE / 2);
-        let e = enough(&here, most.max(1), "it").unwrap_err();
+        let dir = Path::new("it");
+        let free = Some(4 * RESERVE);
+        assert_eq!(enough_of(free, dir, 3 * RESERVE, "it"), Ok(()));
+        let e = enough_of(free, dir, 3 * RESERVE + 1, "it").unwrap_err();
         assert!(tells_of_full(&e), "{e}");
+        assert_eq!(enough_of(None, dir, u64::MAX, "it"), Ok(()));
     }
 
     #[test]
