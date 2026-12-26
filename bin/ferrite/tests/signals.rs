@@ -74,6 +74,14 @@ fn the_setting_of_fsync() {
         m.starts_with("FE0508E 190: ") && m.contains("no space"),
         "{m}"
     );
+    // An image that could not be synchronized before its first write
+    // tells it the same way.
+    let (reports, told) = std::sync::mpsc::channel();
+    ferrite::tell_unsynced(0x190, &reports)("no space");
+    let Ok(ferrite_cpc::Input::Unsynced { device, failure }) = told.try_recv() else {
+        panic!("not told");
+    };
+    assert_eq!(ferrite::unsynced(device, &failure).to_string(), m);
 }
 
 /// The image of a volume with `fsync` is synchronized with the host's

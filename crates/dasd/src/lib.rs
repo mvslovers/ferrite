@@ -40,8 +40,10 @@
 //! parses its arguments into the requests and prints the lines.
 
 use std::fs::{File, OpenOptions};
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use ferrite_devices::dasd::chart;
 use ferrite_devices::dasd::medium::{self, Flags, Kind};
@@ -51,7 +53,7 @@ use ferrite_devices::dasd::{
     IBM_3390_3, IBM_3390_9, MODELS_3340, MODELS_3344, MODELS_3380, MODELS_3390, model_of,
 };
 use ferrite_devices::fba::Model;
-use ferrite_media::ckd::{CkdImage, Compression, Format, Header, Record, Track};
+use ferrite_media::ckd::{CkdImage, Compression, Format, Fsync, Header, Record, SyncFile, Track};
 use ferrite_media::ebcdic;
 use ferrite_media::fba::{self, BLOCK, FbaImage, GROUP_BLOCKS};
 use ferrite_media::lock::{self, Lock, LockError};
@@ -1576,6 +1578,47 @@ impl Checked {
     }
 }
 
+/// Closes a CFBA image that a run did not close, as the end of a run does:
+/// its header says that it is closed only once `sync` has put all else on
+/// the host's disk. Where that cannot be done nothing is written, and the
+/// image stays marked "opened".
+fn close_fba<F: Read + Write + Seek>(
+    image: &mut FbaImage<F>,
+    sync: SyncFile,
+) -> Result<(), String> {
+    can_synchronize(&sync)?;
+    image.set_sync(sync);
+    image.close().map_err(not_ended)
+}
+
+/// As [`close_fba`] for a CKD image. What the run had written through is
+/// packed as well; how many tracks they are.
+fn close_ckd<F: Read + Write + Seek>(
+    image: &mut CkdImage<F>,
+    sync: SyncFile,
+) -> Result<usize, String> {
+    can_synchronize(&sync)?;
+    image.set_fsync(Fsync::Never, sync);
+    let unpacked = image.pack_unpacked().map_err(not_ended)?;
+    image.repair().map_err(not_ended)?;
+    Ok(unpacked)
+}
+
+/// Before a repair writes anything.
+fn can_synchronize(sync: &SyncFile) -> Result<(), String> {
+    sync().map_err(|e| {
+        format!(
+            "not repaired, and still marked opened: \
+             the file cannot be synchronized with the host's disk: {e}"
+        )
+    })
+}
+
+/// A repair that failed on its way: the header may be written or not.
+fn not_ended(e: std::io::Error) -> String {
+    format!("the repair failed: {e}; check the image again")
+}
+
 /// `ferrite dasd check <file> [--shadow <template>] [--repair]`.
 fn check_args(args: &[String]) -> Result<ExitCode, String> {
     let mut path = None;
@@ -1701,21 +1744,29 @@ pub fn check(req: &CheckRequest, out: Report) -> Result<Checked, String> {
         ));
         return Ok(Checked::of(&Findings::default()));
     }
+    // A repair synchronizes the file with the host's disk, by a second
+    // handle of it.
+    let sync: Option<SyncFile> = if repair {
+        let handle = file.try_clone().map_err(|e| format!("{name}: {e}"))?;
+        Some(Arc::new(move || handle.sync_data()))
+    } else {
+        None
+    };
     if is_fba(&file).map_err(|e| format!("{name}: {e}"))? {
         let mut image = FbaImage::open(file, 0, None).map_err(|e| format!("{name}: {e}"))?;
         let mut f = check_fba(&mut image);
         let outside = fba_outside(image.blocks());
         check_sidecar(path, None, Kind::Fba, outside, &mut f);
         tell(path, None, &f, out);
-        if !repair {
+        let Some(sync) = sync else {
             return Ok(Checked::of(&f));
-        }
+        };
         if !f.errors.is_empty() {
             out(format!("{name}: not repaired: the check found errors"));
         } else if !image.not_closed() {
             out(format!("{name}: nothing to repair"));
         } else {
-            image.close().map_err(|e| format!("{name}: {e}"))?;
+            close_fba(&mut image, sync).map_err(|e| format!("{name}: {e}"))?;
             out(format!(
                 "{name}: repaired: the free space and the header are written"
             ));
@@ -1733,18 +1784,15 @@ pub fn check(req: &CheckRequest, out: Report) -> Result<Checked, String> {
     let header = image.header().clone();
     check_tracks(path, None, &header, image.cylinders(), &mut f);
     tell(path, None, &f, out);
-    if !repair {
+    let Some(sync) = sync else {
         return Ok(Checked::of(&f));
-    }
+    };
     if !f.errors.is_empty() {
         out(format!("{name}: not repaired: the check found errors"));
     } else if !image.not_closed() {
         out(format!("{name}: nothing to repair"));
     } else {
-        // What the run that did not close it had written through is
-        // packed as well.
-        let unpacked = image.pack_unpacked().map_err(|e| format!("{name}: {e}"))?;
-        image.repair().map_err(|e| format!("{name}: {e}"))?;
+        let unpacked = close_ckd(&mut image, sync).map_err(|e| format!("{name}: {e}"))?;
         out(format!(
             "{name}: repaired: the free space and the header are written"
         ));
@@ -1768,5 +1816,89 @@ pub fn command(args: &[String]) -> Result<ExitCode, String> {
         Some("copy") => copy_args(&args[1..]),
         Some("check") => check_args(&args[1..]),
         _ => Err(USAGE.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{self, Cursor};
+    use std::sync::Mutex;
+
+    use super::*;
+
+    /// Synchronizes a file in storage, but for the call `fails`, from 0;
+    /// and how often it was called.
+    fn syncer(fails: Option<usize>) -> (SyncFile, Arc<Mutex<usize>>) {
+        let count = Arc::new(Mutex::new(0));
+        let c = Arc::clone(&count);
+        let sync = move || {
+            let mut n = c.lock().unwrap();
+            *n += 1;
+            if fails == Some(*n - 1) {
+                return Err(io::Error::other("no sync"));
+            }
+            Ok(())
+        };
+        (Arc::new(sync), count)
+    }
+
+    /// A repair says that an image is closed only once the host's disk has
+    /// all else: before the free space chain, before the header, and after
+    /// it. Where the first synchronization fails nothing is written, and
+    /// the message says that the image is still marked "opened"; where a
+    /// later one does it does not say so, as the header may be written.
+    #[test]
+    fn a_repair_synchronizes() {
+        let header = Header {
+            heads: 30,
+            track_size: 56832,
+            device_type: 0x90,
+            serial: *b"000000000001",
+        };
+        let fba_header = fba::Header {
+            blocks: 1000,
+            device_type: 0x70,
+            serial: *b"000000000001",
+        };
+        let (format, zlib) = (Format::Compressed, Compression::Zlib);
+        let new = Cursor::new(Vec::new());
+        let ckd = CkdImage::create_compressed(new, header, 1, format, zlib).unwrap();
+        let mut ckd = ckd.into_inner().unwrap().into_inner();
+        ckd[515] |= 0x80;
+        let mut file = Cursor::new(Vec::new());
+        let mut cfba = FbaImage::create_compressed(&mut file, fba_header, zlib).unwrap();
+        cfba.close().unwrap();
+        drop(cfba);
+        let mut cfba = file.into_inner();
+        cfba[515] |= 0x80;
+        for ckd_image in [true, false] {
+            let before = if ckd_image { &ckd } else { &cfba };
+            let repair = |fails| {
+                let mut file = Cursor::new(before.clone());
+                let (sync, count) = syncer(fails);
+                let done = if ckd_image {
+                    let mut image = CkdImage::open(&mut file).unwrap();
+                    close_ckd(&mut image, sync).map(|_| ())
+                } else {
+                    let mut image = FbaImage::open(&mut file, 0, None).unwrap();
+                    close_fba(&mut image, sync)
+                };
+                let count = *count.lock().unwrap();
+                (done, file.into_inner(), count)
+            };
+            let (done, file, count) = repair(None);
+            assert_eq!(done, Ok(()));
+            assert!(file[515] & 0x80 == 0, "closed");
+            assert!(count >= 4, "{count}");
+            let (done, file, tried) = repair(Some(0));
+            let e = done.unwrap_err();
+            assert!(e.contains("still marked opened") && e.contains("no sync"));
+            assert!(file == *before, "nothing is written");
+            assert_eq!(tried, 1);
+            for n in 1..count {
+                let e = repair(Some(n)).0.unwrap_err();
+                assert!(e.contains("no sync") && !e.contains("opened"), "{n}: {e}");
+            }
+        }
     }
 }

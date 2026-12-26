@@ -98,6 +98,18 @@ What is new in each version of Ferrite, the latest first. Versions follow
   written again. What is still not written when the run ends is lost, and
   FE0505E says so. ([Output that cannot be
   written](docs/reference/devices.md#output-that-cannot-be-written))
+- After a failure of the host (a power cut, a crash of its system) a
+  compressed disk image (CCKD, CCKD64 or CFBA) could say in its header that
+  it was closed and be damaged: with `fsync = "never"`, the default, and
+  always for CFBA. The mark "opened" is now on the host's disk before the
+  first write to the image, which costs one synchronization for each image
+  written in a run. Where the host cannot synchronize the file, the image is
+  written as before, without this protection, and FE0508E says so at the
+  first write. `ferrite dasd check --repair` synchronizes the file as well;
+  where that fails, it now ends with an error and leaves the image marked
+  "opened". As before, check an image that was in use when the host failed
+  with `ferrite dasd check`
+  ([#1](https://github.com/mvslovers/ferrite/issues/1)).
 
 ## [1.0.0] - 2026-12-24
 

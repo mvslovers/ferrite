@@ -48,6 +48,8 @@ struct Medium {
     read_only: bool,
     /// A read from here fails.
     unreadable: Option<usize>,
+    /// A write from here fails, and writes nothing.
+    unwritable: Option<usize>,
 }
 
 fn put(to: &mut Vec<u8>, at: usize, b: &[u8]) {
@@ -68,6 +70,7 @@ impl Medium {
             fails: 0,
             read_only: false,
             unreadable: None,
+            unwritable: None,
         }
     }
 
@@ -129,6 +132,9 @@ impl Write for Shared {
     /// an entry or the compressed device header, which are in one sector.
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
         let mut m = self.0.lock().unwrap();
+        if m.unwritable == Some(m.at) {
+            return Err(io::Error::other("a write that fails"));
+        }
         if !m.failing() {
             m.write(b);
             return Ok(b.len());
@@ -876,11 +882,12 @@ fn a_cfba_header_says_closed_only_with_all_on_the_disk() {
         let left = Arc::new(Mutex::new(Vec::new()));
         // With each disk, how many synchronizations had ended before; and
         // what was written at the first one.
-        let (m, disks, ended) = (medium.clone(), Arc::clone(&left), Mutex::new(0));
+        let ended = Arc::new(Mutex::new(0));
+        let (m, disks, count) = (medium.clone(), Arc::clone(&left), Arc::clone(&ended));
         let at_first = Arc::new(Mutex::new(Vec::new()));
         let written = Arc::clone(&at_first);
         image.set_sync(Arc::new(move || {
-            let mut ended = ended.lock().unwrap();
+            let mut ended = count.lock().unwrap();
             if *ended == 0 {
                 *written.lock().unwrap() = m.0.lock().unwrap().data.clone();
             }
@@ -903,11 +910,13 @@ fn a_cfba_header_says_closed_only_with_all_on_the_disk() {
                 medium.sync().unwrap();
             }
         }
-        left.lock().unwrap().clear();
-        assert!(
-            at_first.lock().unwrap().is_empty(),
-            "the close's is the first"
+        assert_eq!(
+            *ended.lock().unwrap(),
+            1,
+            "\"opened\", before the first write"
         );
+        *ended.lock().unwrap() = 0;
+        left.lock().unwrap().clear();
         image.close().unwrap();
         // The free space chain is not written before that: entries on the
         // disk may still point to where it goes.
@@ -1066,4 +1075,325 @@ fn an_entry_whose_track_cannot_be_read() {
     let mut i = CkdImage::open(Cursor::new(disk)).unwrap();
     assert!(i.read_track(0, 2).unwrap() == second);
     assert!(i.read_track(0, 3).unwrap() == third);
+}
+
+/// The host fails at any time after an earlier close, while tracks or
+/// groups are written, packed and closed again: an image whose header says
+/// that it was closed is whole, and as one of the two closes left it. The
+/// images are synchronized with [`Fsync::Never`], a CFBA image as always.
+#[test]
+fn a_header_says_closed_only_of_a_whole_image() {
+    use Compression::{None as Stored, Zlib};
+    let kinds = [
+        Some((Format::Compressed, Stored)),
+        Some((Format::Compressed, Zlib)),
+        Some((Format::Compressed64, Stored)),
+        Some((Format::Compressed64, Zlib)),
+        None, // CFBA
+    ];
+    let (first, runs) = seeds(8);
+    for kind in kinds {
+        let (mut open, mut before, mut after) = (0, 0, 0);
+        let mut damaged = Vec::new();
+        for seed in first..first + runs {
+            for (disk, states) in host_failures(seed, kind) {
+                if disk[512 + 3] & 0x80 != 0 {
+                    open += 1;
+                    continue;
+                }
+                match whole(kind, &disk) {
+                    Ok(now) if now == states[0] => before += 1,
+                    Ok(now) if now == states[1] => after += 1,
+                    Ok(_) => damaged.push(format!("seed {seed}: of neither close")),
+                    Err(e) => damaged.push(format!("seed {seed}: {e}")),
+                }
+            }
+        }
+        assert!(
+            damaged.is_empty(),
+            "{kind:?}: {} of {} images that say closed are damaged, the first: {}",
+            damaged.len(),
+            damaged.len() + before + after,
+            damaged[0]
+        );
+        assert!(
+            open > 0 && before > 0 && after > 0,
+            "{kind:?}: {open} open, {before} as before, {after} as after"
+        );
+    }
+}
+
+/// What the disk may have when the host fails, taken at every write
+/// through and before every synchronization that follows a close, each
+/// with the contents the image had at that close and at the next.
+#[allow(clippy::type_complexity)]
+fn host_failures(
+    seed: u64,
+    kind: Option<(Format, Compression)>,
+) -> Vec<(Vec<u8>, [Vec<Vec<u8>>; 2])> {
+    let mut random = Random::new(seed);
+    let medium = Shared::new(Medium::new(Vec::new(), Random::new(seed ^ 0x5555)));
+    let disks = Arc::new(Mutex::new(Vec::new()));
+    let fail = |m: &Shared, disks: &Mutex<Vec<Vec<u8>>>| {
+        for _ in 0..3 {
+            let disk = m.0.lock().unwrap().after_a_crash();
+            disks.lock().unwrap().push(disk);
+        }
+    };
+    let (m, d) = (medium.clone(), Arc::clone(&disks));
+    let sync = Arc::new(move || {
+        fail(&m, &d);
+        m.sync()
+    });
+    let mut states = Vec::new();
+    match kind {
+        Some((format, compression)) => {
+            let file = medium.clone();
+            let mut image =
+                CkdImage::create_compressed(file, HEADER, 40, format, compression).unwrap();
+            image.set_fsync(Fsync::Never, sync);
+            for _ in 0..2 {
+                disks.lock().unwrap().clear();
+                for _ in 0..10 {
+                    let (c, h) = TRACKS[random.below(TRACKS.len())];
+                    let t = content(&mut random, (c, h));
+                    image.write_track(c, h, &t).unwrap();
+                    image.write_through().unwrap();
+                    if random.one_in(3) {
+                        image.write_back(None).unwrap();
+                    }
+                    fail(&medium, &disks);
+                }
+                image.flush().unwrap();
+                fail(&medium, &disks);
+                states.push(whole(kind, &medium.data()).unwrap());
+            }
+        }
+        None => {
+            let mut image = fba_on(&[], None, Some(medium.clone()));
+            image.set_sync(sync);
+            for _ in 0..2 {
+                disks.lock().unwrap().clear();
+                for _ in 0..10 {
+                    let g = GROUPS[random.below(GROUPS.len())];
+                    let mut b = read_group(&mut image, g).unwrap();
+                    let (fill, step) = (random.below(256), random.below(3));
+                    for (i, b) in b.iter_mut().enumerate() {
+                        *b = (fill + i * step) as u8;
+                    }
+                    image.write(g * GROUP_BLOCKS, &b).unwrap();
+                    fail(&medium, &disks);
+                }
+                image.close().unwrap();
+                fail(&medium, &disks);
+                states.push(whole(kind, &medium.data()).unwrap());
+            }
+        }
+    }
+    let states: [Vec<Vec<u8>>; 2] = states.try_into().unwrap();
+    let disks = std::mem::take(&mut *disks.lock().unwrap());
+    disks.into_iter().map(|d| (d, states.clone())).collect()
+}
+
+/// The contents of the image `disk`, or what is wrong with it.
+fn whole(kind: Option<(Format, Compression)>, disk: &[u8]) -> Result<Vec<Vec<u8>>, String> {
+    let file = Cursor::new(disk.to_vec());
+    if kind.is_some() {
+        let mut i = CkdImage::open(file).map_err(|e| format!("does not open: {e}"))?;
+        let read = |&(c, h): &(u16, u16)| {
+            i.read_track(c, h)
+                .map_err(|e| format!("track {c} {h}: {e}"))
+        };
+        TRACKS.iter().map(read).collect()
+    } else {
+        let mut i = FbaImage::open(file, 0, None).map_err(|e| format!("does not open: {e}"))?;
+        let read = |&g: &u32| {
+            let mut b = vec![0; GROUP_BLOCKS.min(BLOCKS - g * GROUP_BLOCKS) as usize * BLOCK];
+            i.read(g * GROUP_BLOCKS, &mut b)
+                .map_err(|e| format!("group {g}: {e}"))?;
+            Ok(b)
+        };
+        GROUPS.iter().map(read).collect()
+    }
+}
+
+/// The host fails while an image is repaired that a run did not close, of
+/// whose writes, the option "opened" too, the disk may lack any: once the
+/// repair's first synchronization has ended, before which the repair
+/// changes nothing, the image is whole, and says that it was closed only
+/// with its free space chain.
+#[test]
+fn a_repair_says_closed_only_of_a_whole_image() {
+    let ckd = Some((Format::Compressed, Compression::Zlib));
+    let (first, runs) = seeds(20);
+    for kind in [ckd, None] {
+        let (mut open, mut closed) = (0, 0);
+        for seed in first..first + runs {
+            let mut random = Random::new(seed);
+            let medium = Shared::new(Medium::new(Vec::new(), Random::new(seed ^ 0x5555)));
+            // Closed and on the disk; then written, and left like that.
+            match kind {
+                Some((format, compression)) => {
+                    let file = medium.clone();
+                    let mut image =
+                        CkdImage::create_compressed(file, HEADER, 40, format, compression).unwrap();
+                    for end in [true, false] {
+                        for at in TRACKS {
+                            let t = content(&mut random, at);
+                            image.write_track(at.0, at.1, &t).unwrap();
+                            image.write_through().unwrap();
+                        }
+                        if end {
+                            image.flush().unwrap();
+                            medium.sync().unwrap();
+                        }
+                    }
+                    // Not dropped, which would close it.
+                    std::mem::forget(image);
+                }
+                None => {
+                    let mut image = fba_on(&[], None, Some(medium.clone()));
+                    for end in [true, false] {
+                        for g in GROUPS {
+                            let fill = [random.below(256) as u8; BLOCK];
+                            image.write(g * GROUP_BLOCKS, &fill).unwrap();
+                        }
+                        if end {
+                            image.close().unwrap();
+                            medium.sync().unwrap();
+                        }
+                    }
+                }
+            }
+            let left = medium.data();
+            assert!(left[512 + 3] & 0x80 != 0, "seed {seed}: left open");
+            let now = whole(kind, &left).unwrap();
+            let disks = Arc::new(Mutex::new(Vec::new()));
+            let (m, d) = (medium.clone(), Arc::clone(&disks));
+            let (ended, before) = (Mutex::new(false), left);
+            let sync = Arc::new(move || {
+                let mut ended = ended.lock().unwrap();
+                // The chain is written over space that entries on the disk
+                // may still point to: not before the first one.
+                assert!(*ended || m.data() == before, "the chain");
+                for _ in 0..if *ended { 4 } else { 0 } {
+                    let disk = m.0.lock().unwrap().after_a_crash();
+                    d.lock().unwrap().push(disk);
+                }
+                *ended = true;
+                m.sync()
+            });
+            if kind.is_some() {
+                let mut image = CkdImage::open(medium.clone()).unwrap();
+                image.set_fsync(Fsync::Never, sync);
+                image.repair().unwrap();
+            } else {
+                let mut image = fba_on(&[], Some(medium.clone()), None);
+                image.set_sync(sync);
+                image.close().unwrap();
+            }
+            let mut disks = std::mem::take(&mut *disks.lock().unwrap());
+            disks.push(medium.0.lock().unwrap().disk.clone());
+            let last = disks.len() - 1;
+            for (n, disk) in disks.into_iter().enumerate() {
+                let there = whole(kind, &disk).unwrap_or_else(|e| panic!("seed {seed}: {e}"));
+                assert!(there == now, "seed {seed}: not as the run left it");
+                let is_open = disk[512 + 3] & 0x80 != 0;
+                assert!(!(is_open && n == last), "seed {seed}: not closed");
+                *if is_open { &mut open } else { &mut closed } += 1;
+                if is_open {
+                    continue;
+                }
+                let (header, length) = (&disk[512..1024], disk.len() as u64);
+                let (file, what) = (Cursor::new(disk.clone()), format!("seed {seed}"));
+                if kind.is_some() {
+                    let i = CkdImage::open(file).unwrap();
+                    i.tables().agrees(header, length, &what);
+                } else {
+                    let i = FbaImage::open(file, 0, None).unwrap();
+                    i.tables().agrees(header, length, &what);
+                }
+            }
+        }
+        assert!(
+            open > 0 && closed > 0,
+            "{kind:?}: {open} open, {closed} closed"
+        );
+    }
+}
+
+/// Before a CFBA image's first write its option "opened", and nothing
+/// else, is written and synchronized, once until a close. If that fails,
+/// it is told at once and once, the image is written all the same, and no
+/// later close works: what was lost is not known.
+#[test]
+fn a_cfba_image_is_written_though_opened_is_not_synchronized() {
+    for fails in [false, true] {
+        let medium = Shared::new(Medium::new(Vec::new(), Random::new(1)));
+        let mut image = fba_on(&[], None, Some(medium.clone()));
+        image.close().unwrap();
+        // What the file had at each synchronization.
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (m, s) = (medium.clone(), Arc::clone(&seen));
+        image.set_sync(Arc::new(move || {
+            let mut seen = s.lock().unwrap();
+            seen.push(m.data());
+            if fails && seen.len() == 1 {
+                return Err(io::Error::other("no sync"));
+            }
+            m.sync()
+        }));
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let to = Arc::clone(&told);
+        image.tell_unsynced(Arc::new(move |e| to.lock().unwrap().push(e.to_owned())));
+        let mut opened = medium.data();
+        assert!(opened[512 + 3] & 0x80 == 0);
+        opened[512 + 3] |= 0x80;
+
+        image.write(7, &[0xF1; BLOCK]).unwrap();
+        let expected: &[&str] = if fails { &["no sync"] } else { &[] };
+        assert_eq!(*told.lock().unwrap(), expected, "at once");
+        image.write(300, &[0xF2; BLOCK]).unwrap();
+        assert!(
+            *seen.lock().unwrap() == [opened],
+            "once, and only the option"
+        );
+        assert_eq!(*told.lock().unwrap(), expected, "once");
+        for _ in 0..2 {
+            assert_eq!(image.close().is_err(), fails);
+        }
+        let file = medium.data();
+        assert_eq!(file[512 + 3] & 0x80 != 0, fails, "still opened");
+        let mut left = FbaImage::open(Cursor::new(file), 0, None).unwrap();
+        for (block, fill) in [(7, 0xF1), (300, 0xF2)] {
+            let mut b = [0; BLOCK];
+            left.read(block, &mut b).unwrap();
+            assert_eq!(b, [fill; BLOCK]);
+        }
+        // After a close that worked, the next write does it again.
+        if !fails {
+            let before = seen.lock().unwrap().len();
+            image.write(7, &[0xF3; BLOCK]).unwrap();
+            assert_eq!(seen.lock().unwrap().len(), before + 1);
+        }
+    }
+}
+
+/// A CFBA image whose option "opened" the file does not take is not
+/// written, and the next write tries it again.
+#[test]
+fn a_cfba_image_is_not_written_without_opened() {
+    let medium = Shared::new(Medium::new(Vec::new(), Random::new(1)));
+    let mut image = fba_on(&[], None, Some(medium.clone()));
+    image.close().unwrap();
+    let m = medium.clone();
+    image.set_sync(Arc::new(move || m.sync()));
+    let before = medium.data();
+    medium.0.lock().unwrap().unwritable = Some(512 + 3);
+    assert!(image.write(7, &[0xF1; BLOCK]).is_err());
+    assert!(medium.data() == before, "nothing is written");
+    medium.0.lock().unwrap().unwritable = None;
+    image.write(7, &[0xF1; BLOCK]).unwrap();
+    assert!(medium.0.lock().unwrap().disk[512 + 3] & 0x80 != 0);
+    image.close().unwrap();
 }
