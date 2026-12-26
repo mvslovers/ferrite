@@ -1519,7 +1519,12 @@ impl<F: Read + Write + Seek> CkdImage<F> {
             cylinders,
             compression,
         )?;
-        Ok(Self::with(file, header, cylinders, Some(c)))
+        let image = Self::with(file, header, cylinders, Some(c));
+        // What is in the file now waits for a synchronization as any write
+        // does, so that one that fails is remembered though nothing else is
+        // written: a second try can work without what the first one lost.
+        lock(&image.store).wrote();
+        Ok(image)
     }
 
     /// A compressed image's tables as they are now, for the tests of

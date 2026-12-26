@@ -147,6 +147,14 @@ What is new in each version of Ferrite, the latest first. Versions follow
   the files of one that was killed no longer takes the old port with the new
   token: it did not find the CPC then, and sent the token to whatever
   program had that port.
+- `ferrite dasd init` and `ferrite dasd copy` did not synchronize the new
+  image with the host's disk: a failure of the host (a power cut) soon after
+  the command could damage it, also where its header said that it was closed.
+  Now the image is on the disk when the command ends, and a compressed one is
+  marked "opened" until then. Where the host cannot synchronize the file, the
+  command writes the whole image and ends with an error. The same holds for
+  new and copied volumes of the Support Element
+  ([#46](https://github.com/mvslovers/ferrite/issues/46)).
 
 ## [1.0.0] - 2026-12-24
 

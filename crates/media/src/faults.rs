@@ -879,6 +879,8 @@ fn a_cfba_header_says_closed_only_with_all_on_the_disk() {
         let mut random = Random::new(seed);
         let medium = Shared::new(Medium::new(Vec::new(), Random::new(seed ^ 0x5555)));
         let mut image = fba_on(&[], None, Some(medium.clone()));
+        // As a run finds it: a new one is "opened" from the first.
+        image.close().unwrap();
         let left = Arc::new(Mutex::new(Vec::new()));
         // With each disk, how many synchronizations had ended before; and
         // what was written at the first one.
@@ -1120,6 +1122,97 @@ fn a_header_says_closed_only_of_a_whole_image() {
         assert!(
             runs < 8 || open > 0 && before > 0 && after > 0,
             "{kind:?}: {open} open, {before} as before, {after} as after"
+        );
+    }
+}
+
+/// The host fails at any time from the creation of a compressed image to
+/// the end of its first close: what the disk then has says that it was
+/// closed only if it is the whole image, never an empty or a damaged one.
+/// Once the close has ended, the disk has it closed.
+#[test]
+fn a_new_image_says_closed_only_when_it_is_whole() {
+    use Compression::{None as Stored, Zlib};
+    // The compressed device header: its version, and the option "opened".
+    let says_closed = |disk: &[u8]| {
+        disk.get(512..516)
+            .is_some_and(|h| h[..3] != [0; 3] && h[3] & 0x80 == 0)
+    };
+    let kinds = [
+        Some((Format::Compressed, Stored)),
+        Some((Format::Compressed, Zlib)),
+        Some((Format::Compressed64, Stored)),
+        Some((Format::Compressed64, Zlib)),
+        None, // CFBA
+    ];
+    let (first, runs) = seeds(20);
+    for kind in kinds {
+        let (mut open, mut closed) = (0, 0);
+        for seed in first..first + runs {
+            let mut random = Random::new(seed);
+            let medium = Shared::new(Medium::new(Vec::new(), Random::new(seed ^ 0x5555)));
+            let disks = Arc::new(Mutex::new(Vec::new()));
+            let fail = |m: &Shared, disks: &Mutex<Vec<Vec<u8>>>| {
+                for _ in 0..4 {
+                    let disk = m.0.lock().unwrap().after_a_crash();
+                    disks.lock().unwrap().push(disk);
+                }
+            };
+            let (m, d) = (medium.clone(), Arc::clone(&disks));
+            let sync = Arc::new(move || {
+                fail(&m, &d);
+                m.sync()
+            });
+            // None written, some or all, as a volume may be empty.
+            let written = random.below(TRACKS.len() + 1);
+            match kind {
+                Some((format, compression)) => {
+                    let file = medium.clone();
+                    let mut image =
+                        CkdImage::create_compressed(file, HEADER, 40, format, compression).unwrap();
+                    fail(&medium, &disks);
+                    image.set_fsync(Fsync::Never, sync);
+                    for &(c, h) in &TRACKS[..written] {
+                        let t = content(&mut random, (c, h));
+                        image.write_track(c, h, &t).unwrap();
+                        if random.one_in(2) {
+                            image.write_back(None).unwrap();
+                        }
+                        fail(&medium, &disks);
+                    }
+                    image.into_inner().unwrap();
+                }
+                None => {
+                    let mut image = fba_on(&[], None, Some(medium.clone()));
+                    fail(&medium, &disks);
+                    image.set_sync(sync);
+                    for &g in GROUPS.iter().take(written) {
+                        let n = GROUP_BLOCKS.min(BLOCKS - g * GROUP_BLOCKS) as usize;
+                        let fill = vec![random.below(256) as u8; n * BLOCK];
+                        image.write(g * GROUP_BLOCKS, &fill).unwrap();
+                        fail(&medium, &disks);
+                    }
+                    image.close().unwrap();
+                }
+            }
+            let now = whole(kind, &medium.data()).unwrap();
+            let last = medium.0.lock().unwrap().disk.clone();
+            assert!(last == medium.data(), "seed {seed}: all is on the disk");
+            assert!(says_closed(&last), "seed {seed}: closed");
+            for disk in std::mem::take(&mut *disks.lock().unwrap()) {
+                if !says_closed(&disk) {
+                    open += 1;
+                    continue;
+                }
+                closed += 1;
+                let there = whole(kind, &disk)
+                    .unwrap_or_else(|e| panic!("{kind:?}, seed {seed}, says closed: {e}"));
+                assert!(there == now, "{kind:?}, seed {seed}: closed, not whole");
+            }
+        }
+        assert!(
+            runs < 20 || open > 0 && closed > 0,
+            "{kind:?}: {open} open, {closed} closed"
         );
     }
 }

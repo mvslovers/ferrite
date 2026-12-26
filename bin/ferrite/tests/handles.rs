@@ -196,6 +196,8 @@ fn an_image_that_cannot_be_synchronized_is_told() {
     };
     let (new, zlib) = (Cursor::new(Vec::new()), Compression::Zlib);
     let mut ckd = CkdImage::create_compressed(new, header, 1, Format::Compressed, zlib).unwrap();
+    // Closed, as a run finds it: a new one is "opened" from the first.
+    ckd.flush().unwrap();
     ferrite::synchronize_ckd(&mut ckd, Fsync::Never, sync.clone(), 0x190, &reports);
     let track = Track::empty(0, 1).to_bytes(19456).unwrap();
     ckd.write_track(0, 1, &track).unwrap();
@@ -217,6 +219,7 @@ fn an_image_that_cannot_be_synchronized_is_told() {
     };
     let new = Cursor::new(Vec::new());
     let mut cfba = FbaImage::create_compressed(new, header, zlib).unwrap();
+    cfba.close().unwrap();
     ferrite::synchronize_fba(&mut cfba, sync, 0x2A0, &reports);
     cfba.write(7, &[0xF1; 512]).unwrap();
     let m = told();
@@ -248,7 +251,9 @@ fn an_fba_disk_that_cannot_be_synchronized_at_the_end_is_told() {
     let empty = || Cursor::new(Vec::new());
     let plain = Cursor::new(vec![0; 1000 * 512]);
     let plain = FbaImage::open(plain, 0, None).unwrap();
-    let cfba = FbaImage::create_compressed(empty(), header, Compression::Zlib).unwrap();
+    let mut cfba = FbaImage::create_compressed(empty(), header, Compression::Zlib).unwrap();
+    // Closed, as a run finds it.
+    cfba.close().unwrap();
     for (mut image, at_first_write) in [(plain, 0), (cfba, 1)] {
         let (reports, received) = std::sync::mpsc::channel();
         let sync = std::sync::Arc::new(|| Err(std::io::Error::other("no sync")));

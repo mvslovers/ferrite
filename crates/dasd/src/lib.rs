@@ -461,17 +461,37 @@ fn fba_output(
     }
 }
 
-/// A new image file with the tracks `tracks` gives, empty tracks for the
-/// others; compressed images keep empty tracks as null tracks.
+/// A new image file with the tracks `track` gives, on the host's disk
+/// when this ends.
 fn write_image(
     path: &Path,
     header: Header,
     cylinders: u16,
+    format: (Format, Compression),
+    track: impl FnMut(u16, u16) -> Result<Option<Vec<u8>>, String>,
+) -> Result<(), String> {
+    let (file, sync) = new_file(path)?;
+    let failed = |e: std::io::Error| format!("{}: {e}", path.display());
+    fill_ckd(file, sync, header, cylinders, format, track, failed)?;
+    sync_name(path)
+}
+
+/// Writes a new CKD image into `file`: the tracks `track` gives, empty
+/// tracks for the others; compressed images keep empty tracks as null
+/// tracks. The image is on the host's disk when this ends, by `sync`, and
+/// a compressed one says that it is closed only once all else is there. If
+/// it cannot be synchronized, that is an error, as the source of a copy may
+/// be deleted next; the file has the whole image all the same, a compressed
+/// one marked "opened".
+fn fill_ckd<F: Read + Write + Seek>(
+    file: F,
+    sync: SyncFile,
+    header: Header,
+    cylinders: u16,
     (format, compression): (Format, Compression),
     mut track: impl FnMut(u16, u16) -> Result<Option<Vec<u8>>, String>,
+    failed: impl Fn(std::io::Error) -> String,
 ) -> Result<(), String> {
-    let file = new_file(path)?;
-    let failed = |e: std::io::Error| format!("{}: {e}", path.display());
     let size = header.track_size as usize;
     let heads = header.heads as u16;
     match format {
@@ -488,7 +508,10 @@ fn write_image(
             if let Some(e) = error {
                 return Err(e);
             }
-            image.map_err(failed)?.into_inner().map_err(failed)?;
+            image.map_err(&failed)?.into_inner().map_err(&failed)?;
+            // Nothing is written after the creation, so that the image
+            // itself has nothing to synchronize.
+            sync().map_err(&failed)?;
         }
         _ => {
             let mut image = CkdImage::create_compressed(
@@ -498,32 +521,66 @@ fn write_image(
                 format,
                 compression,
             )
-            .map_err(failed)?;
+            .map_err(&failed)?;
+            image.set_fsync(Fsync::Never, sync);
             for c in 0..cylinders {
                 for h in 0..heads {
                     if let Some(t) = track(c, h)? {
-                        image.write_track(c, h, &t).map_err(failed)?;
+                        image.write_track(c, h, &t).map_err(&failed)?;
                     }
                 }
             }
-            image.into_inner().map_err(failed)?;
+            image.into_inner().map_err(&failed)?;
         }
     }
     Ok(())
 }
 
-/// A new file for an image, locked exclusively at once; an existing
-/// file is never taken.
-fn new_file(path: &Path) -> Result<File, String> {
+/// A new file for an image, locked exclusively at once, and what
+/// synchronizes it with the host's disk, by a second handle of it; an
+/// existing file is never taken.
+fn new_file(path: &Path) -> Result<(File, SyncFile), String> {
+    let failed = |e: std::io::Error| format!("{}: {e}", path.display());
     let file = OpenOptions::new()
         .read(true)
         .write(true)
         .create_new(true)
         .open(path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+        .map_err(failed)?;
     let exclusive = Lock::Exclusive;
     lock::lock(&file, exclusive).map_err(|e| lock::message(path, exclusive, &e))?;
-    Ok(file)
+    let handle = file.try_clone().map_err(failed)?;
+    let sync = move || {
+        #[cfg(test)]
+        tests::synced("file");
+        handle.sync_data().map_err(|e| {
+            std::io::Error::other(format!(
+                "the new image is written, but cannot be synchronized with the host's \
+                 disk: a failure of the host can damage it: {e}"
+            ))
+        })
+    };
+    Ok((file, Arc::new(sync)))
+}
+
+/// Synchronizes the name of a new image or directory, the entry in the
+/// directory above it, with the host's disk. Where a directory cannot be
+/// synchronized at all, as on some network file systems, or not be read,
+/// the image itself is on the disk, and its name is left to the file
+/// system.
+pub fn sync_name(path: &Path) -> Result<(), String> {
+    #[cfg(test)]
+    tests::synced("name");
+    use std::io::ErrorKind::{InvalidInput, PermissionDenied, Unsupported};
+    match medium::sync_directory(path) {
+        Err(e) if !matches!(e.kind(), InvalidInput | PermissionDenied | Unsupported) => {
+            Err(format!(
+                "{}: its directory cannot be synchronized with the host's disk: {e}",
+                path.display()
+            ))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The model of an FBA device type of `init`: the 3370's (D140), the
@@ -582,27 +639,40 @@ pub fn fba_label(volser: &str) -> Result<[u8; BLOCK], String> {
     Ok(block)
 }
 
-/// A new FBA image at `path` of the header's blocks: plain (no
-/// `compression`) or CFBA. `fill` gives the blocks of a group from the
-/// block it is given on, into zeros; a group it leaves zeros is not
-/// written, a null group of a CFBA image, zeros of a plain one.
+/// A new FBA image at `path` with the blocks `fill` gives, on the host's
+/// disk when this ends.
 fn write_fba(
     path: &Path,
     header: fba::Header,
     compression: Option<Compression>,
-    mut fill: impl FnMut(u32, &mut [u8]) -> Result<(), String>,
+    fill: impl FnMut(u32, &mut [u8]) -> Result<(), String>,
 ) -> Result<(), String> {
-    let file = new_file(path)?;
+    let (file, sync) = new_file(path)?;
     let failed = |e: std::io::Error| format!("{}: {e}", path.display());
-    let blocks = header.blocks;
-    let mut image = match compression {
+    let image = match compression {
         None => {
-            file.set_len(u64::from(blocks) * BLOCK as u64)
+            file.set_len(u64::from(header.blocks) * BLOCK as u64)
                 .map_err(failed)?;
             FbaImage::open(file, 0, None).map_err(|e| format!("{}: {e}", path.display()))?
         }
         Some(c) => FbaImage::create_compressed(file, header, c).map_err(failed)?,
     };
+    fill_fba(image, sync, fill, failed)?;
+    sync_name(path)
+}
+
+/// Writes a new FBA image, plain or CFBA. `fill` gives the blocks of a
+/// group from the block it is given on, into zeros; a group it leaves zeros
+/// is not written, a null group of a CFBA image, zeros of a plain one. The
+/// image is synchronized by `sync` as in [`fill_ckd`].
+fn fill_fba<F: Read + Write + Seek>(
+    mut image: FbaImage<F>,
+    sync: SyncFile,
+    mut fill: impl FnMut(u32, &mut [u8]) -> Result<(), String>,
+    failed: impl Fn(std::io::Error) -> String,
+) -> Result<(), String> {
+    image.set_sync(sync);
+    let blocks = image.blocks();
     let mut buf = Vec::new();
     for first in (0..blocks).step_by(GROUP_BLOCKS as usize) {
         let n = GROUP_BLOCKS.min(blocks - first) as usize;
@@ -610,10 +680,10 @@ fn write_fba(
         buf.resize(n * BLOCK, 0);
         fill(first, &mut buf)?;
         if buf.iter().any(|&b| b != 0) {
-            image.write(first, &buf).map_err(failed)?;
+            image.write(first, &buf).map_err(&failed)?;
         }
     }
-    image.close().map_err(failed)
+    image.close().map_err(&failed)
 }
 
 /// `init` of an FBA volume of `model` (D140, D142, D146): the model's
@@ -1900,5 +1970,217 @@ mod tests {
                 assert!(e.contains("no sync") && !e.contains("opened"), "{n}: {e}");
             }
         }
+    }
+
+    /// A file in storage, which its synchronizations look into.
+    #[derive(Clone, Default)]
+    struct Shared(Arc<Mutex<Cursor<Vec<u8>>>>);
+
+    impl Read for Shared {
+        fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().read(b)
+        }
+    }
+
+    impl Write for Shared {
+        fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().write(b)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Seek for Shared {
+        fn seek(&mut self, to: io::SeekFrom) -> io::Result<u64> {
+            self.0.lock().unwrap().seek(to)
+        }
+    }
+
+    /// The option "opened" of a compressed image.
+    fn opened(file: &[u8]) -> bool {
+        file[515] & 0x80 != 0
+    }
+
+    /// Writes a new image of each kind, with `written` or without anything
+    /// in it, the synchronization `fails`, from 0, failing, and no other: how it ended, the file
+    /// at its end, and the file at each synchronization.
+    #[allow(clippy::type_complexity)]
+    fn new_image(
+        ckd: Option<Format>,
+        cfba: bool,
+        written: bool,
+        fails: Option<usize>,
+    ) -> (Result<(), String>, Vec<u8>, Vec<Vec<u8>>) {
+        let file = Shared::default();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (f, s) = (file.clone(), Arc::clone(&seen));
+        let sync: SyncFile = Arc::new(move || {
+            let mut seen = s.lock().unwrap();
+            seen.push(f.0.lock().unwrap().get_ref().clone());
+            if fails == Some(seen.len() - 1) {
+                return Err(io::Error::other("no sync"));
+            }
+            Ok(())
+        });
+        let failed = |e: io::Error| e.to_string();
+        let done = if let Some(format) = ckd {
+            let header = Header {
+                heads: 30,
+                track_size: 56832,
+                device_type: 0x90,
+                serial: *b"000000000001",
+            };
+            let track = |c, h| {
+                let mut t = Track::empty(c, h);
+                t.records.push(record(c, h, 1, &[], vec![h as u8; 80]));
+                Ok(written.then(|| t.to_bytes(56832).unwrap()))
+            };
+            let format = (format, Compression::Zlib);
+            fill_ckd(file.clone(), sync, header, 2, format, track, failed)
+        } else {
+            let image = if cfba {
+                let header = fba::Header {
+                    blocks: 1000,
+                    device_type: 0x70,
+                    serial: *b"000000000001",
+                };
+                FbaImage::create_compressed(file.clone(), header, Compression::Zlib).unwrap()
+            } else {
+                file.0.lock().unwrap().get_mut().resize(1000 * BLOCK, 0);
+                FbaImage::open(file.clone(), 0, None).unwrap()
+            };
+            let fill = |first, buf: &mut [u8]| {
+                if written {
+                    buf.fill(first as u8 | 1);
+                }
+                Ok(())
+            };
+            fill_fba(image, sync, fill, failed)
+        };
+        let end = file.0.lock().unwrap().get_ref().clone();
+        let seen = std::mem::take(&mut *seen.lock().unwrap());
+        (done, end, seen)
+    }
+
+    /// A new image is synchronized once all of it is written, and a
+    /// compressed one, which is marked "opened" until then, before its
+    /// header says "closed" as well. Where the first one fails, it is an error,
+    /// the file has the whole image, and a compressed one stays marked
+    /// "opened", though a later one works: what was lost is not known. Any
+    /// other that fails is an error too.
+    #[test]
+    fn a_new_image_is_synchronized() {
+        let kinds = [
+            (Some(Format::Plain), false),
+            (Some(Format::Compressed), false),
+            (Some(Format::Compressed64), false),
+            (None, false),
+            (None, true),
+        ];
+        for ((ckd, cfba), written) in kinds.into_iter().flat_map(|k| [(k, false), (k, true)]) {
+            let what = format!("{ckd:?}, CFBA {cfba}, written {written}");
+            let compressed = cfba || ckd.is_some_and(|f| f != Format::Plain);
+            let (done, end, seen) = new_image(ckd, cfba, written, None);
+            assert_eq!(done, Ok(()), "{what}");
+            let (last, before) = seen.split_last().expect("a synchronization");
+            assert!(*last == end, "{what}: nothing is written after it");
+            if compressed {
+                assert!(!opened(&end), "{what}");
+                assert!(before.iter().all(|f| opened(f)), "{what}");
+                // All but the compressed device header was on the disk.
+                let there = before.last().expect("one before the header");
+                assert!(there[..512] == end[..512], "{what}");
+                assert!(there[1024..] == end[1024..], "{what}");
+            }
+            let (done, left, _) = new_image(ckd, cfba, written, Some(0));
+            assert!(done.unwrap_err().contains("no sync"), "{what}");
+            for n in 1..seen.len() {
+                let done = new_image(ckd, cfba, written, Some(n)).0;
+                assert!(done.unwrap_err().contains("no sync"), "{what}, {n}");
+            }
+            if compressed {
+                assert!(opened(&left), "{what}: not closed");
+                let mut file = Cursor::new(left);
+                let mut whole = Cursor::new(end);
+                if cfba {
+                    let mut a = FbaImage::open(&mut file, 0, None).unwrap();
+                    let mut b = FbaImage::open(&mut whole, 0, None).unwrap();
+                    let (mut x, mut y) = (vec![0; 1000 * BLOCK], vec![0; 1000 * BLOCK]);
+                    a.read(0, &mut x).unwrap();
+                    b.read(0, &mut y).unwrap();
+                    assert!(x == y, "{what}: whole");
+                } else {
+                    let mut a = CkdImage::open(&mut file).unwrap();
+                    let mut b = CkdImage::open(&mut whole).unwrap();
+                    for (c, h) in (0..2).flat_map(|c| (0..30).map(move |h| (c, h))) {
+                        let (x, y) = (a.read_track(c, h).unwrap(), b.read_track(c, h).unwrap());
+                        assert!(x == y, "{what}: track {c}/{h}");
+                    }
+                }
+            } else {
+                assert!(left == end, "{what}: whole");
+            }
+        }
+    }
+
+    thread_local! {
+        static SYNCED: std::cell::RefCell<Vec<&'static str>> = const {
+            std::cell::RefCell::new(Vec::new())
+        };
+    }
+
+    /// Notes what this thread synchronizes, a new image's file or its name.
+    pub(super) fn synced(what: &'static str) {
+        SYNCED.with_borrow_mut(|s| s.push(what));
+    }
+
+    /// `init` and `copy` synchronize the file they write, then its name, in
+    /// every format.
+    #[test]
+    fn init_and_copy_synchronize_their_files() {
+        let dir = std::env::temp_dir().join(format!("ferrite-synced-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (device, format) in [
+            ("3330", ImageFormat::Ckd),
+            ("3330", ImageFormat::Cckd),
+            ("3330", ImageFormat::Cckd64),
+            ("3370", ImageFormat::Fba),
+            ("3370", ImageFormat::Cfba),
+        ] {
+            let new = InitRequest {
+                path: dir.join(format!("new.{}", format.name())),
+                device: device.into(),
+                size: Some(2),
+                volser: None,
+                vtoc: None,
+                raw: false,
+                format: Some(format),
+                compress: None,
+            };
+            let copied = CopyRequest {
+                from: new.path.clone(),
+                to: dir.join(format!("copy.{}", format.name())),
+                shadow: None,
+                format: Some(format),
+                compress: None,
+            };
+            for copies in [false, true] {
+                SYNCED.take();
+                if copies {
+                    copy(&copied, &mut |_| {}).unwrap();
+                } else {
+                    init(&new, &mut |_| {}).unwrap();
+                }
+                let seen = SYNCED.take();
+                let what = format!("{}, a copy: {copies}: {seen:?}", format.name());
+                let (name, file) = seen.split_last().expect(&what);
+                assert!(*name == "name" && !file.is_empty(), "{what}");
+                assert!(file.iter().all(|s| *s == "file"), "{what}");
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
