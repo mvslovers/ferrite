@@ -110,9 +110,18 @@ What is new in each version of Ferrite, the latest first. Versions follow
   "opened". As before, check an image that was in use when the host failed
   with `ferrite dasd check`
   ([#1](https://github.com/mvslovers/ferrite/issues/1)).
-- An FBA disk whose file could not be synchronized with the host's disk
-  (FE0505E) is no longer reported as working again (FE0506I) while it does
-  not.
+- An FBA disk's file is synchronized with the host's disk when the run ends,
+  and a compressed one (CFBA) also before its first write, whatever other
+  disks the CPC has. Without a CKD disk that is compressed or has an `fsync`
+  other than `"never"` beside it, it was also synchronized whenever a CPU
+  waited after a channel program, which no document promised: a failure of
+  the host can now take more of such a run's writes than before. A failure
+  of Ferrite alone still loses none
+  ([#56](https://github.com/mvslovers/ferrite/issues/56)).
+- When that synchronization fails, FE0505E no longer says that the disk's
+  changes are lost, or that its commands end with equipment check: the file
+  has what was written, and the message says so
+  ([#63](https://github.com/mvslovers/ferrite/issues/63)).
 
 ## [1.0.0] - 2026-12-24
 

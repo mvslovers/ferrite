@@ -2662,22 +2662,31 @@ fn the_3370s_storage_director_id() {
     assert_eq!(r.bytes(DATA, 8)[6], 0);
 }
 
-/// A file that could not be synchronized stays reported, once that failed:
-/// a flush of what is old, which does not try it, does not take it back.
+/// The file is synchronized with the host's disk when it is closed, and not
+/// by the write-backs of a run, whatever they are of. Where that fails, the
+/// error says that no write did.
 #[test]
-fn a_failed_synchronization_stays_reported() {
+fn the_file_is_synchronized_when_it_is_closed() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    let syncs = std::sync::Arc::new(AtomicU32::new(0));
+    let count = std::sync::Arc::clone(&syncs);
     let mut image = image(100);
-    image.set_sync(std::sync::Arc::new(|| {
-        Err(std::io::Error::other("no such disk"))
+    image.set_sync(std::sync::Arc::new(move || {
+        match count.fetch_add(1, Ordering::SeqCst) {
+            0 => Ok(()),
+            _ => Err(std::io::Error::other("no such disk")),
+        }
     }));
     let mut d = FbaDrive::new(image, Model::A1);
-    let now = std::time::Instant::now();
-    assert_eq!(d.flush(Some(now)).failure, None);
-    let failed = d.flush(None).failure;
-    assert_eq!(
-        failed.as_ref().map(|f| f.error.as_str()),
-        Some("no such disk")
+    for before in [Some(std::time::Instant::now()), None] {
+        assert_eq!(d.flush(before), ferrite_ccw::Flushed::default());
+    }
+    assert_eq!(syncs.load(Ordering::SeqCst), 0);
+    assert_eq!(d.close(), None);
+    assert_eq!(syncs.load(Ordering::SeqCst), 1);
+    let failed = d.close().expect("the second one fails");
+    assert!(
+        failed.contains("synchronized") && failed.contains("no such disk"),
+        "{failed}"
     );
-    assert_eq!(d.flush(Some(now)).failure, failed);
-    assert_eq!(d.flush(None).failure, failed);
 }

@@ -483,13 +483,8 @@ an image that says it was closed and is damaged: check it. The run does not
 close such an image (FE0505E at its end), nor does `--repair`, which ends
 with an error and changes nothing where the host cannot synchronize the
 file; if that fails only later in the repair, check the image again.
-Ferrite opens the image in that state as well. In a run without a
-CKD volume that is compressed or has an `fsync` other than `"never"`, FE0505E
-for a CFBA image comes before the end as well, when a CPU waits after a
-program used the disk: the file is synchronized then too, and that fails.
-The file has what was written all the same, and the disk's commands work on.
-With a number of seconds or `"always"` the write fails instead: equipment
-check, and FE0505E.
+Ferrite opens the image in that state as well. With a number of seconds or
+`"always"` the write fails instead: equipment check, and FE0505E.
 
 With a number of seconds or `"always"`, a compressed image is moreover kept
 so that this holds: the space a table entry gives up is used again only
@@ -1959,9 +1954,14 @@ is IODEVICE `MODEL=`:
 Without `MODEL=`, an image of up to 558,000 blocks is an A1, and a larger
 one an A2. Ferrite refuses an image larger than its model at power-on: use
 `blocks` for a part of it, or wait for the larger FBA devices (the 9336).
-Writes go to the file as they are made. When the run ends, a CFBA image's
-free space and header are written, and the file written is synchronized
-with the host's disk.
+Writes go to the file as they are made, so a failure of the emulator loses
+none. The file is synchronized with the host's disk when the run ends, after
+a CFBA image's free space and header are written, and a CFBA image once
+before its first write; in between it is not, as a CKD image with `fsync =
+"never"` ([DASD](#dasd)). The backend `fba` has no `fsync`: after a failure
+of the host the image can lack any of the run's writes. Where the
+synchronization at the end fails, FE0505E says so and the run ends with
+failure; the file has what was written.
 
 Where the manual and Hercules differ, Ferrite follows the manual:
 - A Locate outside the Define Extent's extent sets file protected and not

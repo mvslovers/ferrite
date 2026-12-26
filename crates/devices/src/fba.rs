@@ -92,9 +92,7 @@
 
 use std::io::{Read, Seek, Write};
 
-use ferrite_ccw::{
-    DataTransfer, Device, Due, Effect, Failure, Flushed, Interface, LOCAL, Paths, unit,
-};
+use ferrite_ccw::{DataTransfer, Device, Due, Interface, LOCAL, Paths, unit};
 use ferrite_media::fba::{BLOCK, FbaImage};
 
 use crate::dasd::connection::{self, Place, Reach};
@@ -623,8 +621,6 @@ pub struct FbaDrive<F> {
     faults: Option<faults::Faults>,
     /// A fault was set when the command began: the blocks are looked at.
     faulty: bool,
-    /// Why the file could not be synchronized at the last flush of all.
-    unsynchronized: Option<Failure>,
 }
 
 /// `block` as the drive read it: with a correctable check, the pattern's
@@ -704,7 +700,6 @@ impl<F: Read + Write + Seek> FbaDrive<F> {
             sidecar: None,
             faults: None,
             faulty: false,
-            unsynchronized: None,
         }
         .with_faults()
     }
@@ -1748,25 +1743,12 @@ impl<F: Read + Write + Seek + Send + 'static> Device for FbaDrive<F> {
         }
     }
 
-    /// The image's writes go to its file as they are made; a flush of all
-    /// (`before` none) also synchronizes the file with the host's disk. One
-    /// of what is old does not try that, and leaves a failure as it was.
-    fn flush(&mut self, before: Option<std::time::Instant>) -> Flushed {
-        if before.is_none() {
-            self.unsynchronized = self.image.flush().err().map(|e| Failure {
-                error: e.to_string(),
-                effect: Effect::EquipmentCheck,
-            });
-        }
-        Flushed {
-            oldest: None,
-            failure: self.unsynchronized.clone(),
-            ready: false,
-        }
-    }
-
     /// The image is closed as the end of its use does: a CFBA image's
-    /// free space and header, its option "opened" off (D140).
+    /// free space and header, its option "opened" off (D140), and the file
+    /// synchronized with the host's disk. Before, there is nothing to
+    /// flush: the image's writes go to its file as they are made, and it
+    /// is not synchronized while in use, as a CKD image without `fsync`
+    /// (D82).
     fn close(&mut self) -> Option<String> {
         if let Some(usage::Report(report)) = &self.report {
             report(self.usage.report());
