@@ -28,14 +28,14 @@ permissions:
 concurrency:
   # One run at a time for a text. One that writes is not cancelled; of those
   # that wait the newest is enough, as each reads the text as it is then.
-  group: footer-line-${{ github.event.comment.id || github.event.issue.number || github.event.number }}
+  group: footer-line-${{ github.event_name }}-${{ github.event.comment.id || github.event.issue.number || github.event.number }}
 
 jobs:
   remove:
     name: remove the footer line
     # The author of the text by the account's number, which a new name of the
     # account does not change: mgrossmann. The script looks again.
-    if: (github.event.comment || github.event.issue || github.event.pull_request).user.id == 784509
+    if: (github.event.comment.user.id || github.event.issue.user.id || github.event.pull_request.user.id) == 784509
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -46,7 +46,7 @@ jobs:
           AUTHOR: 784509
           # The text's address in GitHub's API. The text itself never comes
           # into an expression, a variable or the log: it stays in files.
-          URL: ${{ (github.event.comment || github.event.issue || github.event.pull_request).url }}
+          URL: ${{ github.event.comment.url || github.event.issue.url || github.event.pull_request.url }}
         run: |
           # The text as it is now, not the event's: it may have been edited
           # since. GitHub has no edit on a condition, so one that falls
