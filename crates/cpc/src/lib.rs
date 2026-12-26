@@ -696,8 +696,8 @@ fn run_writer(
             // A drive that hands a commit over after the look above
             // wakes this thread: the wait then ends at once. One that did
             // so during the commits is asked for here, as they may have
-            // taken the wake-up's token.
-            if !waiting.load(Ordering::Acquire) {
+            // taken the wake-up's token; and so is the end.
+            if !waiting.load(Ordering::Acquire) && !end.load(Ordering::Acquire) {
                 thread::park_timeout(pass - now);
             }
             continue;

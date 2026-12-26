@@ -406,6 +406,8 @@ struct Served {
     /// How many commits hand the next one over as they are made, whose
     /// wake-up they take themselves.
     chain: std::sync::atomic::AtomicUsize,
+    /// A commit takes 20 ms, and the wake-up that came meanwhile.
+    slow: std::sync::atomic::AtomicBool,
     /// How often the channel asked the drive for status of its own.
     asked: std::sync::atomic::AtomicUsize,
 }
@@ -473,6 +475,10 @@ impl ferrite_ccw::Compact for Serves {
         if handed {
             self.0.commits.lock().unwrap().push(Instant::now());
             use std::sync::atomic::Ordering;
+            if self.0.slow.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(20));
+                thread::park_timeout(Duration::ZERO);
+            }
             let left = self.0.chain.load(Ordering::SeqCst);
             if left > 0 {
                 self.0.chain.store(left - 1, Ordering::SeqCst);
@@ -583,6 +589,51 @@ fn a_commit_handed_over_during_a_commit_does_not_wait() {
     let took = begun.elapsed();
     assert_eq!(made(), COMMITS);
     // Three at each pass would be over 6 s.
+    assert!(took < Duration::from_millis(2500), "{took:?}");
+    m.stop();
+    let _ = std::fs::remove_file(path);
+}
+
+/// A writer that is ended while it makes a commit ends right after it, also
+/// where the commit took the wake-up: not at its next pass, 250 ms later.
+#[test]
+fn a_writer_ended_during_a_commit_does_not_wait() {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+    const ROUNDS: usize = 20;
+    let (mut m, _inputs, path) = machine("end", &[0x47, 0xF0, 0x08, 0x04]);
+    let drive = Arc::new(Served::default());
+    drive.slow.store(true, Ordering::SeqCst);
+    let control = ferrite_ccw::ControlUnit::new(Some(0x021));
+    m.io().attach_to(
+        0,
+        0x250,
+        ChannelType::BlockMultiplexer,
+        &control,
+        Box::new(ServedDrive(Arc::clone(&drive))),
+    );
+    let until = |what: &dyn Fn() -> bool| {
+        let begun = Instant::now();
+        while !what() {
+            assert!(begun.elapsed() < Duration::from_secs(20));
+            thread::sleep(Duration::from_millis(1));
+        }
+    };
+    assert_eq!(m.start_writers(), 1);
+    until(&|| !drive.passes.lock().unwrap().is_empty());
+    let mut took = Duration::ZERO;
+    for round in 0..ROUNDS {
+        // Right after a writer's first pass: the next one is a tick away.
+        drive.hand_over();
+        until(&|| drive.commits.lock().unwrap().len() > round);
+        // The old writer ends, and a new one begins with a pass.
+        let ended = Instant::now();
+        let seen = drive.passes.lock().unwrap().len();
+        assert_eq!(m.start_writers(), 1);
+        took += ended.elapsed();
+        until(&|| drive.passes.lock().unwrap().len() > seen);
+    }
+    // Up to 230 ms more for each otherwise.
     assert!(took < Duration::from_millis(2500), "{took:?}");
     m.stop();
     let _ = std::fs::remove_file(path);
