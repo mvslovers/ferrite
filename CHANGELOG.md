@@ -110,6 +110,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
   "opened". As before, check an image that was in use when the host failed
   with `ferrite dasd check`
   ([#1](https://github.com/mvslovers/ferrite/issues/1)).
+- An FBA disk whose file could not be synchronized with the host's disk
+  (FE0505E) is no longer reported as working again (FE0506I) while it does
+  not.
 
 ## [1.0.0] - 2026-12-24
 

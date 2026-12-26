@@ -352,6 +352,10 @@ struct Shared {
     /// When the devices' changes are next to be written back, in
     /// nanoseconds after `epoch`; [`NOT_DUE`] if none can be held.
     write_back_due: AtomicU64,
+    /// The last write-back was one of everything, all it left are writes
+    /// that failed, and no channel program ran since: they are tried again
+    /// when they are due, not at every wait of a CPU.
+    retrying: AtomicBool,
     /// The devices' compactors were taken ([`Io::compactors`]): writers
     /// pack what the devices wrote to their media unpacked, and the CPUs
     /// leave that to them.
@@ -386,6 +390,7 @@ impl Default for Shared {
             rotating: AtomicBool::new(false),
             epoch: Instant::now(),
             write_back_due: AtomicU64::new(NOT_DUE),
+            retrying: AtomicBool::new(false),
             writers: AtomicBool::new(false),
             starts: Mutex::default(),
             io_starts: AtomicU64::new(0),
@@ -1118,9 +1123,15 @@ impl Io {
     /// ([`Self::flush_devices`]), so this is not lost.
     #[inline]
     fn programmed(&self) {
-        if self.0.write_back_due.load(Ordering::Relaxed) == NOT_DUE {
+        if self.0.write_back_due.load(Ordering::Acquire) == NOT_DUE {
             let due = self.nanos(Instant::now() + WRITE_BACK_AGE);
-            self.0.write_back_due.fetch_min(due, Ordering::Relaxed);
+            if self.0.write_back_due.fetch_min(due, Ordering::AcqRel) == NOT_DUE {
+                return;
+            }
+            // A write-back set its time since the load.
+        }
+        if self.0.retrying.load(Ordering::Relaxed) {
+            self.0.retrying.store(false, Ordering::Release);
         }
     }
 
@@ -1138,9 +1149,10 @@ impl Io {
     /// to write: the tracks are in their files since the end of the
     /// programs that changed them, and the writers pack them. What is
     /// left, a track whose write failed and is tried again, has its
-    /// time, as after a run ([`Self::write_back_due`]).
+    /// time, as after a run ([`Self::write_back_due`]). So has it without
+    /// writers, while there is nothing else to write.
     pub fn write_back(&self) -> Vec<(u16, Option<Failure>)> {
-        if self.0.writers.load(Ordering::Acquire) {
+        if self.0.writers.load(Ordering::Acquire) || self.0.retrying.load(Ordering::Acquire) {
             return self.write_back_due();
         }
         if self.0.write_back_due.load(Ordering::Acquire) == NOT_DUE {
@@ -1180,7 +1192,10 @@ impl Io {
 
     /// After a run of instructions: writes what the devices changed more
     /// than [`WRITE_BACK_AGE`] ago to their media, if that is due, as
-    /// [`Self::write_back`] does. Without anything due, one load.
+    /// [`Self::write_back`] does. Without anything due, one load. Where
+    /// only failed writes are left, everything is written: a device that
+    /// synchronizes its file only then has its turn, and nothing else is
+    /// there to hold the CPU up.
     #[inline]
     pub fn write_back_due(&self) -> Vec<(u16, Option<Failure>)> {
         let due = self.0.write_back_due.load(Ordering::Relaxed);
@@ -1191,7 +1206,12 @@ impl Io {
         if self.nanos(now) < due {
             return Vec::new();
         }
-        self.flush_devices(now.checked_sub(WRITE_BACK_AGE), now).0
+        let before = if self.0.retrying.load(Ordering::Acquire) {
+            None
+        } else {
+            now.checked_sub(WRITE_BACK_AGE)
+        };
+        self.flush_devices(before, now).0
     }
 
     /// Before the end: writes all the devices keep of their media in
@@ -1291,10 +1311,13 @@ impl Io {
         // Nothing is due from here on but what a program changes
         // meanwhile ([`Self::programmed`]) and what this write-back
         // leaves.
+        self.0.retrying.store(false, Ordering::Release);
         self.0.write_back_due.store(NOT_DUE, Ordering::Release);
         let (mut changes, mut failing) = (Vec::new(), Vec::new());
         let mut oldest: Option<Instant> = None;
-        let mut ready = false;
+        // Not after a write-back of what is old: a device may have left
+        // something without a time, as an FBA disk its synchronization.
+        let (mut ready, mut retries_alone) = (false, before.is_none());
         for set in 0..CHANNEL_SETS {
             // The set's devices, as of now: its lock is not held while
             // they write.
@@ -1318,6 +1341,7 @@ impl Io {
                 let f = device.flush(before);
                 drop(device);
                 ready |= f.ready;
+                retries_alone &= f.oldest.is_none() || f.failure.is_some();
                 if f.failure.is_some() != was {
                     turned.push((address, f.failure.clone()));
                 }
@@ -1350,7 +1374,12 @@ impl Io {
         if let Some(t) = oldest {
             let at = t + WRITE_BACK_AGE;
             let due = self.nanos(if at > now { at } else { now + WRITE_BACK_AGE });
-            self.0.write_back_due.fetch_min(due, Ordering::AcqRel);
+            // Before the time is set: a program that runs from then on
+            // takes it back. One that ran meanwhile has set the time.
+            self.0.retrying.store(retries_alone, Ordering::Release);
+            if self.0.write_back_due.fetch_min(due, Ordering::AcqRel) != NOT_DUE {
+                self.0.retrying.store(false, Ordering::Release);
+            }
         }
         (changes, failing)
     }
@@ -2475,12 +2504,81 @@ mod tests {
         assert_eq!(io.write_back(), failed);
         let retry = io.0.write_back_due.load(Ordering::Relaxed);
         assert!(retry >= io.nanos(Instant::now() + WRITE_BACK_AGE / 2));
+        // Nor at the next wait of a CPU: no device is asked before it is
+        // due.
+        flushes.lock().unwrap().clear();
         assert!(io.write_back().is_empty());
+        assert!(flushes.lock().unwrap().is_empty());
+        // A channel program may have changed something else: the next wait
+        // writes it.
+        io.programmed();
+        assert!(io.write_back().is_empty());
+        assert_eq!(flushes.lock().unwrap().pop(), Some(None));
         assert_eq!(io.flush_all(), vec![(0x610, "disk full".to_owned())]);
         // They work again: reported once.
         fail.store(false, Ordering::SeqCst);
+        assert!(io.write_back().is_empty());
+        io.0.write_back_due.store(0, Ordering::Relaxed);
         assert_eq!(io.write_back(), vec![(0x610, None)]);
         assert!(io.flush_all().is_empty());
+    }
+
+    /// A disk that writes as its commands do, and synchronizes its file
+    /// only at a flush of everything, as an FBA disk.
+    struct Synced(Arc<Mutex<Vec<Option<Instant>>>>);
+
+    impl Device for Synced {
+        fn execute(&mut self, _: u8, _: &mut dyn ferrite_ccw::DataTransfer) -> u8 {
+            END
+        }
+        fn flush(&mut self, before: Option<Instant>) -> ferrite_ccw::Flushed {
+            self.0.lock().unwrap().push(before);
+            ferrite_ccw::Flushed::default()
+        }
+    }
+
+    /// While another device's writes fail, a disk is synchronized as
+    /// without them: at the next wait after a write-back of what is old,
+    /// and with each retry.
+    #[test]
+    fn a_disk_is_synchronized_while_another_output_fails() {
+        let (mut cpu, mem) = setup(&[0x9C, 0x00, 0x06, 0x10]); // SIO X'610'
+        let kind = ChannelType::BlockMultiplexer;
+        let old = Instant::now().checked_sub(2 * WRITE_BACK_AGE);
+        cpu.io.attach(
+            0x610,
+            kind,
+            Box::new(Cached {
+                changed: old,
+                fail: Arc::new(AtomicBool::new(true)),
+                ..Cached::default()
+            }),
+        );
+        let flushes = Arc::new(Mutex::new(Vec::new()));
+        cpu.io
+            .attach(0x650, kind, Box::new(Synced(Arc::clone(&flushes))));
+        let taken = || std::mem::take(&mut *flushes.lock().unwrap());
+        let io = cpu.io.clone();
+        assert_eq!(run(&mut cpu, &mem, 1), [0]);
+        assert_eq!(io.write_back(), vec![(0x610, Some(disk_full()))]);
+        assert_eq!(taken(), [None]);
+        // The time comes on a busy CPU after a channel program: only what
+        // is old is written.
+        io.programmed();
+        io.0.write_back_due.store(0, Ordering::Relaxed);
+        assert!(io.write_back_due().is_empty());
+        assert!(matches!(taken()[..], [Some(_)]));
+        // The next wait makes up for it, and the one after has nothing.
+        assert!(io.write_back().is_empty());
+        assert_eq!(taken(), [None]);
+        assert!(io.write_back().is_empty());
+        assert!(taken().is_empty());
+        // The retry is one of everything, also after a run.
+        io.0.write_back_due.store(0, Ordering::Relaxed);
+        assert!(io.write_back_due().is_empty());
+        assert_eq!(taken(), [None]);
+        assert!(io.write_back().is_empty());
+        assert!(taken().is_empty());
     }
 
     /// A device with something to pack: its compactor counts its passes.

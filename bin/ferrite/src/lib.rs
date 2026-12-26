@@ -6232,6 +6232,45 @@ mod tests {
         }
     }
 
+    /// A 3287's printout that the disk takes in part ends as it does, and
+    /// its next command is refused until the file has it all, once.
+    #[test]
+    fn a_printout_of_a_3287_that_cannot_be_written_is_kept() {
+        const END: u8 = ferrite_ccw::unit::CHANNEL_END | ferrite_ccw::unit::DEVICE_END;
+        let disk = Disk::new(2);
+        let mut device = PrintFile {
+            printer: Ibm3287::new(DisplayUnit::D, ibm3287::Settings::default()),
+            file: OutputFile::new(disk.clone(), "out.txt".into()),
+        };
+        // Erase/Write: the WCC with Start Print, the text, EM.
+        let print = |device: &mut dyn Device, text: &str| {
+            let mem = ferrite_mem::MainStorage::new(64 * 1024);
+            let stream = [&[0x48][..], &ferrite_media::ebcdic::encode(text), &[0x19]].concat();
+            mem.write(0x2000, &stream).unwrap();
+            let ccw = 0x05u64 << 56 | 0x2000u64 << 32 | 0x20 << 24 | stream.len() as u64;
+            mem.write(0x100, &ccw.to_be_bytes()).unwrap();
+            ferrite_ccw::start(&mem, 0x100, device)
+        };
+        let ferrite_ccw::Start::Completed(c) = print(&mut device, "REPORT") else {
+            panic!("not started");
+        };
+        assert_eq!(c.unit | c.deferred.map_or(0, |(_, s)| s), END);
+        assert_eq!(disk.text(), "RE");
+        assert!(matches!(
+            print(&mut device, "NEXT"),
+            ferrite_ccw::Start::Rejected {
+                unit: ferrite_ccw::unit::UNIT_CHECK,
+                ..
+            }
+        ));
+        assert!(device.flush(None).failure.is_some());
+        disk.room.store(1000, Ordering::Relaxed);
+        assert!(device.flush(None).ready);
+        assert_eq!(device.status(), Some(ferrite_ccw::unit::DEVICE_END));
+        print(&mut device, "NEXT");
+        assert_eq!(disk.text(), "REPORT\nNEXT\n");
+    }
+
     #[test]
     fn the_message_says_what_the_device_does_meanwhile() {
         let failure = |effect| Failure {

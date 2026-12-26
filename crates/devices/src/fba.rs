@@ -623,6 +623,8 @@ pub struct FbaDrive<F> {
     faults: Option<faults::Faults>,
     /// A fault was set when the command began: the blocks are looked at.
     faulty: bool,
+    /// Why the file could not be synchronized at the last flush of all.
+    unsynchronized: Option<Failure>,
 }
 
 /// `block` as the drive read it: with a correctable check, the pattern's
@@ -702,6 +704,7 @@ impl<F: Read + Write + Seek> FbaDrive<F> {
             sidecar: None,
             faults: None,
             faulty: false,
+            unsynchronized: None,
         }
         .with_faults()
     }
@@ -1746,18 +1749,18 @@ impl<F: Read + Write + Seek + Send + 'static> Device for FbaDrive<F> {
     }
 
     /// The image's writes go to its file as they are made; a flush of all
-    /// (`before` none) also synchronizes the file with the host's disk.
+    /// (`before` none) also synchronizes the file with the host's disk. One
+    /// of what is old does not try that, and leaves a failure as it was.
     fn flush(&mut self, before: Option<std::time::Instant>) -> Flushed {
-        let failure = match before {
-            None => self.image.flush().err().map(|e| Failure {
+        if before.is_none() {
+            self.unsynchronized = self.image.flush().err().map(|e| Failure {
                 error: e.to_string(),
                 effect: Effect::EquipmentCheck,
-            }),
-            Some(_) => None,
-        };
+            });
+        }
         Flushed {
             oldest: None,
-            failure,
+            failure: self.unsynchronized.clone(),
             ready: false,
         }
     }

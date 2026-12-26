@@ -2661,3 +2661,23 @@ fn the_3370s_storage_director_id() {
     let r = run(&mut d, &[ccw(0xA4, DATA, 0, 32)], &[]);
     assert_eq!(r.bytes(DATA, 8)[6], 0);
 }
+
+/// A file that could not be synchronized stays reported, once that failed:
+/// a flush of what is old, which does not try it, does not take it back.
+#[test]
+fn a_failed_synchronization_stays_reported() {
+    let mut image = image(100);
+    image.set_sync(std::sync::Arc::new(|| {
+        Err(std::io::Error::other("no such disk"))
+    }));
+    let mut d = FbaDrive::new(image, Model::A1);
+    let now = std::time::Instant::now();
+    assert_eq!(d.flush(Some(now)).failure, None);
+    let failed = d.flush(None).failure;
+    assert_eq!(
+        failed.as_ref().map(|f| f.error.as_str()),
+        Some("no such disk")
+    );
+    assert_eq!(d.flush(Some(now)).failure, failed);
+    assert_eq!(d.flush(None).failure, failed);
+}

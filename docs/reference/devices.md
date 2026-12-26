@@ -420,6 +420,13 @@ FE0506I that writing works again. What is still not written when the run
 ends is lost; FE0505E says so, and the run ends with failure. The file can
 then end within a line or a card, and the next run appends right behind it.
 
+Make room by removing other files, or by emptying the print or punch file
+itself (`truncate -s 0`), once its contents are saved elsewhere. Deleting
+that file frees nothing while Ferrite has it open, and what is printed after
+that is lost with it. (On Windows no other program can empty or delete it
+meanwhile.) An error that does not go away, such as that of a defective
+medium, leaves the device not ready until the run ends.
+
 ## DASD
 
 CKD disks on their storage controls (`crates/devices/src/dasd.rs`), on
