@@ -34,6 +34,11 @@ pub mod option {
     pub const TN3270E: u8 = 40;
 }
 
+/// The longest subnegotiation taken, the option and its parameters: far
+/// beyond what the options here need, whose names have 40 bytes at most
+/// (RFC 1091, a terminal type) and 8 (RFC 2355, a device).
+pub const MAX_SUB: usize = 1024;
+
 /// What arrived.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -58,11 +63,14 @@ enum State {
     SubIac,
 }
 
-/// A Telnet receiver.
+/// A Telnet receiver. A subnegotiation longer than [`MAX_SUB`] is skipped
+/// to its end, as RFC 855 lets a receiver do with one that it cannot parse,
+/// so that one without an end takes no more storage.
 #[derive(Clone, Debug)]
 pub struct Parser {
     state: State,
     data: Vec<u8>,
+    /// At most a byte more than [`MAX_SUB`], which marks one that is longer.
     sub: Vec<u8>,
 }
 
@@ -112,16 +120,18 @@ impl Parser {
                 }
                 (State::Sub, IAC) => State::SubIac,
                 (State::Sub, _) => {
-                    self.sub.push(b);
+                    self.parameter(b);
                     State::Sub
                 }
                 (State::SubIac, IAC) => {
-                    self.sub.push(IAC);
+                    self.parameter(IAC);
                     State::Sub
                 }
                 (State::SubIac, SE) => {
                     self.flush(&mut events);
-                    if let Some((&option, parameters)) = self.sub.split_first() {
+                    if self.sub.len() <= MAX_SUB
+                        && let Some((&option, parameters)) = self.sub.split_first()
+                    {
                         events.push(Event::Sub(option, parameters.to_vec()));
                     }
                     State::Data
@@ -132,6 +142,13 @@ impl Parser {
         }
         self.flush(&mut events);
         events
+    }
+
+    /// A byte of the subnegotiation.
+    fn parameter(&mut self, b: u8) {
+        if self.sub.len() <= MAX_SUB {
+            self.sub.push(b);
+        }
     }
 
     fn flush(&mut self, events: &mut Vec<Event>) {
@@ -190,5 +207,34 @@ mod tests {
         // Split over two reads.
         assert_eq!(p.feed(&[IAC]), []);
         assert_eq!(p.feed(&[DO, option::EOR]), [Event::Option(DO, option::EOR)]);
+    }
+
+    /// A subnegotiation of the longest length is taken, a longer one is
+    /// skipped, and one without an end takes no more storage; what follows
+    /// is received as before.
+    #[test]
+    fn a_long_subnegotiation_is_skipped() {
+        // Doubled IACs count once.
+        let longest = vec![IAC; MAX_SUB - 1];
+        let mut p = Parser::default();
+        assert_eq!(
+            p.feed(&sub(option::TERMINAL_TYPE, &longest)),
+            [Event::Sub(option::TERMINAL_TYPE, longest)]
+        );
+        for b in [b'X', IAC] {
+            let mut input = sub(option::TERMINAL_TYPE, &vec![b; MAX_SUB]);
+            input.push(b'A');
+            assert_eq!(p.feed(&input), [Event::Data(vec![b'A'])], "{b:02X}");
+        }
+        p.feed(&[IAC, SB]);
+        for _ in 0..100 {
+            assert_eq!(p.feed(&[b'X'; 4096]), []);
+        }
+        assert!(p.sub.capacity() <= 4 * MAX_SUB, "{}", p.sub.capacity());
+        assert_eq!(p.feed(&[IAC, SE, IAC, EOR]), [Event::EndOfRecord]);
+        assert_eq!(
+            p.feed(&sub(option::TERMINAL_TYPE, &[1])),
+            [Event::Sub(option::TERMINAL_TYPE, vec![1])]
+        );
     }
 }

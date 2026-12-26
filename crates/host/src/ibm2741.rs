@@ -34,7 +34,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use ferrite_devices::ibm2703::Call;
+use ferrite_devices::ibm2703::{Call, TYPE_AHEAD};
 
 use crate::telnet::{self, Event, Parser};
 
@@ -307,7 +307,8 @@ struct Session {
     upper: bool,
     /// Bypass received: nothing prints.
     inhibited: bool,
-    /// Keys typed while the keyboard was locked.
+    /// Keys typed while the keyboard was locked: [`TYPE_AHEAD`] and RETURN
+    /// at most.
     held: Vec<Key>,
 }
 
@@ -382,8 +383,9 @@ impl Session {
             match key {
                 Key::Attn if self.terminal.receive_interrupt => out.hold = true,
                 Key::Attn => out.print.push(BEL),
-                // One line is kept.
+                // One line is kept, of the length that the line keeps.
                 _ if self.held.contains(&Key::Return) => out.print.push(BEL),
+                _ if key != Key::Return && self.held.len() >= TYPE_AHEAD => out.print.push(BEL),
                 _ => self.held.push(key),
             }
             return;
@@ -834,6 +836,26 @@ mod tests {
             s.broken();
             assert_eq!(s.transmit, !feature);
         }
+    }
+
+    /// Of a line typed while the keyboard is locked as much is kept as the
+    /// 2703's line keeps; the bell rings for the rest, and RETURN ends it.
+    #[test]
+    fn a_long_line_at_the_locked_keyboard() {
+        let (mut s, _) = session(Terminal::new(Code::Ebcd));
+        keys(&mut s, "\r");
+        let out = keys(&mut s, &"b".repeat(TYPE_AHEAD + 3));
+        assert_eq!((out.line, out.print), (vec![], vec![BEL; 3]));
+        assert_eq!(s.held.len(), TYPE_AHEAD);
+        let out = keys(&mut s, "\rb");
+        assert_eq!((out.line, out.print), (vec![], vec![BEL]));
+        assert_eq!(s.held.len(), TYPE_AHEAD + 1);
+        let out = received(&mut s, &[EOT]);
+        assert_eq!(
+            out.print,
+            ["b".repeat(TYPE_AHEAD).as_bytes(), b"\r\n"].concat()
+        );
+        assert!(!s.transmit && s.held.is_empty());
     }
 
     #[test]

@@ -147,6 +147,13 @@ What is new in each version of Ferrite, the latest first. Versions follow
   the files of one that was killed no longer takes the old port with the new
   token: it did not find the CPC then, and sent the token to whatever
   program had that port.
+- What a client sends without an end no longer fills the host's storage. A
+  TN3270 client whose record has more than 262,144 bytes, far more than the
+  largest display needs, loses its connection. A Telnet subnegotiation of
+  more than 1,024 bytes is skipped. Of a line at a 3215 or 1052, 65,535 bytes
+  are taken, and of one typed at a 2741 while its keyboard is locked, 4,096
+  characters; the bell rings beyond them. A telnet client of a 3215 or 1052
+  that does not read what it is answered is not read either.
 
 ## [1.0.0] - 2026-12-24
 

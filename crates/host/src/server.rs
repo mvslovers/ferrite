@@ -1112,6 +1112,53 @@ mod tests {
         assert!(machine.join().unwrap() > 0);
     }
 
+    /// A client that sends a record without an end loses its connection, in
+    /// its session and when it is asked, and its display is free again.
+    #[test]
+    fn a_record_without_an_end_ends_the_session() {
+        use crate::client::Client as Tester;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut registry = Registry::default();
+        registry.add(0x240, None, None);
+        // The time for the reply does not end the query first.
+        registry.query_time = Some(Duration::from_secs(60));
+        let registry = Arc::new(Mutex::new(registry));
+        let (events, received) = channel::<Event>();
+        serve(listener, Arc::clone(&registry), events);
+        let wait = Duration::from_secs(10);
+        for in_session in [true, false] {
+            let mut client = if in_session {
+                let client = Tester::connect(addr, "240");
+                let told = received.recv_timeout(wait).unwrap();
+                assert!(matches!(told, Event::Connected { .. }), "{told:?}");
+                client
+            } else {
+                let mut client = Tester::connect_as(addr, "240", "IBM-3278-2-E");
+                client.queried();
+                client
+            };
+            // The client stays: it is the server that ends the connection.
+            let mut sent = 0;
+            while client.send_bytes(&[0x40; 4096]).is_ok() {
+                sent += 4096;
+                assert!(sent < 1 << 28, "the server takes a record without an end");
+            }
+            match received.recv_timeout(wait).unwrap() {
+                Event::Disconnected { device: 0x240 } if in_session => {}
+                Event::Unattributed { client, .. } if !in_session => {
+                    assert!(matches!(client.why, Why::Ended(_)), "{client:?}");
+                }
+                e => panic!("{e:?}"),
+            }
+            let end = Instant::now() + wait;
+            while registry.lock().unwrap().entries()[0].in_use() {
+                assert!(Instant::now() < end, "the display is in use");
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
     #[test]
     fn assigns_by_name_group_and_first_free() {
         let mut r = Registry::default();
