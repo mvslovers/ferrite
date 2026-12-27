@@ -89,6 +89,7 @@ class Window(a.Display):
     """wc3270 in a console window of its own."""
 
     def __init__(self, run, program, port, lu):
+        # `localhost`, as the User's Guide has it, and not 127.0.0.1.
         command = [program, '%s@localhost:%d' % (lu, port)]
         a.LOG.write('START', ' '.join(command))
         self.proc = subprocess.Popen(command, env=run.env, cwd=run.home,
@@ -100,10 +101,13 @@ class Window(a.Display):
     def ask(self, keys=None):
         if not self.running():
             raise a.Failed('wc3270 ended, exit code %s' % self.proc.returncode)
-        p = subprocess.run([sys.executable, os.path.abspath(__file__), '--console',
-                            str(self.proc.pid), json.dumps(keys or [])], capture_output=True,
-                           encoding='utf-8', timeout=60,
-                           creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            p = subprocess.run([sys.executable, os.path.abspath(__file__), '--console',
+                                str(self.proc.pid), json.dumps(keys or [])], capture_output=True,
+                               encoding='utf-8', timeout=60,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+        except subprocess.TimeoutExpired:
+            raise a.Failed('wc3270\'s console gives no answer')
         if p.returncode:
             raise a.Failed('wc3270\'s console: ' + (p.stderr.strip().splitlines() or ['?'])[-1])
         return json.loads(p.stdout)
@@ -178,9 +182,10 @@ def run_u(run, _):
     with run.step('U5 the shutdown'):
         a.shut_down(run, cpc)
     with run.step('U6 its configuration files are the same'):
-        if files(cpc.dir) != before:
-            raise a.Failed('changed: %s' % ', '.join(
-                sorted(k for k in before if files(cpc.dir).get(k) != before[k])))
+        after = files(cpc.dir)
+        changed = sorted(k for k in {**before, **after} if before.get(k) != after.get(k))
+        if changed:
+            raise a.Failed('changed: ' + ', '.join(changed))
 
 
 def picture(what):
@@ -220,7 +225,10 @@ def at_wc3270(run):
     menu = r'(?i:primary option menu)'
     with run.step('W2 a logon at wc3270'):
         d = Window(run, program, a.number(cpc.dir, 'cpc.toml', 'tn3270'), 'VTAM')
-        a.first_screen(d, 'tk5')
+        try:
+            a.first_screen(d, 'tk5')
+        except a.Failed:            # the first key can come before the connection
+            a.first_screen(d, 'tk5')
         d.enter('HERC01')
         d.wait(r'PASSWORD', 60)
         d.enter('CUL8TR')
@@ -230,7 +238,7 @@ def at_wc3270(run):
                 break
             d.enter()
     with run.step('W3 ISPF in color'):
-        colored(d, 'ISPF', 3)
+        colored(d, 'ISPF', 'light-cyan')
     with run.step('W4 IMON/370 in color'):
         d.enter('M')
         d.wait(r'Additional.applications', 30)
@@ -238,7 +246,7 @@ def at_wc3270(run):
         # Blanks that are underlined are `_` in wc3270's window.
         d.wait(r'INTERACTIVE.MONITORING.PROGRAM', 60)
         time.sleep(1)
-        colored(d, 'IMON', 5)
+        colored(d, 'IMON', 'light-cyan', 'light-magenta', 'light-yellow')
     with run.step('W5 no FE0511I: the display has the client\'s attributes'):
         found = [l for l in cpc.program.lines if 'FE0511I' in l]
         if found:
@@ -265,13 +273,16 @@ def at_wc3270(run):
         cpc.down(True)
 
 
-def colored(d, name, least):
-    picture(name)
+def colored(d, name, *least):
+    """The window has these colors. A display without extended attributes
+    shows green, red, blue and white alone, by its fields' attributes."""
+    a.attempt('no picture', picture, name)
     seen = d.colors()
     a.LOG.say('  %s in wc3270\'s window: %s' % (name, ', '.join(
         '%d %s' % (n, c) for c, n in sorted(seen.items(), key=lambda x: -x[1]))))
-    if len({c.split(' on ')[0] for c in seen}) < least:
-        raise a.Failed('fewer than %d colors' % least)
+    missing = [c for c in least if c not in seen]
+    if missing:
+        raise a.Failed('no ' + ', no '.join(missing))
 
 
 def main():

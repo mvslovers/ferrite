@@ -140,7 +140,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             runs: mvsce-A mvsce-B tk5-B tk5-A C4 C6
           # Windows 11 itself is there for ARM alone, where it emulates
-          # x86-64.
+          # x86-64. Both Windows run more.py as well.
           - os: windows-11-arm
             target: x86_64-pc-windows-msvc
             runs: mvsce-A
@@ -215,7 +215,8 @@ jobs:
           sha256sum -c ./*.sha256
           /c/Windows/System32/tar.exe -xf ferrite-*.zip
       # A CPC of the last release published, and TK5 at the window of wc3270.
-      # They run whatever accept.py found.
+      # They run whatever accept.py found. After the publication the first
+      # compares the release with itself.
       - name: tools/acceptance/more.py
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: |
