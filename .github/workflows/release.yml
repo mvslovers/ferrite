@@ -4,12 +4,19 @@ name: Release archives
 # its kind, with its SHA-256 beside it. Started by hand, for a tag or any
 # other commit. The archives are the run's artifacts: it makes no tag and
 # no release, and publishes nothing.
+#
+# With `accept` the archives for ARM Linux and for Windows then run whole
+# systems, by tools/acceptance/accept.py.
 on:
   workflow_dispatch:
     inputs:
       ref:
         description: The tag, branch or full commit hash to build; empty for the one chosen above
         type: string
+      accept:
+        description: Run MVS/CE, TK5 and VM/370 CE with the archives for ARM Linux and Windows
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -111,3 +118,94 @@ jobs:
             target/dist/*.zip
             target/dist/*.sha256
           if-no-files-found: error
+
+  # The archives just built, unpacked, with nothing of the checkout but the
+  # script. The systems come from their publishers, as for a user: this is
+  # for a release, not for every change. The result is in the job's log.
+  accept:
+    name: accept (${{ matrix.os }})
+    needs: archive
+    # An archive that failed does not keep the others from it.
+    if: ${{ !cancelled() && inputs.accept }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            runs: mvsce-A mvsce-B vm370ce-A tk5-A
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            runs: mvsce-A mvsce-B tk5-B tk5-A C4 C6
+          # Windows 11 itself is there for ARM alone, where it emulates
+          # x86-64.
+          - os: windows-11-arm
+            target: x86_64-pc-windows-msvc
+            runs: mvsce-A
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - name: Line ends as committed
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ferrite-${{ matrix.target }}
+          path: ${{ runner.temp }}/archive
+      - name: Unpack the archive
+        run: |
+          cd "$RUNNER_TEMP/archive"
+          sha256sum -c ./*.sha256
+          mkdir "$RUNNER_TEMP/unpacked"
+          if [ "$RUNNER_OS" = Windows ]; then
+            /c/Windows/System32/tar.exe -xf ferrite-*.zip -C "$RUNNER_TEMP/unpacked"
+          else
+            tar -xzf ferrite-*.tar.gz -C "$RUNNER_TEMP/unpacked"
+          fi
+      - name: Install s3270
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y s3270
+      # The zip of wc3270 that needs no installation has an s3270.exe.
+      - name: Fetch s3270
+        if: runner.os == 'Windows'
+        env:
+          URL: https://sourceforge.net/projects/x3270/files/x3270/4.5ga6/wc3270-4.5ga6-noinstall-64.zip/download
+          SHA256: eb3a7a6aacaa769f00676ca56a5f1718b9068f359a96bdf26477499e4aed7468
+        run: |
+          mkdir "$RUNNER_TEMP/x3270"
+          cd "$RUNNER_TEMP/x3270"
+          curl -sSfL --retry 5 --retry-all-errors -o x3270.zip "$URL"
+          echo "$SHA256 *x3270.zip" | sha256sum -c
+          /c/Windows/System32/tar.exe -xf x3270.zip
+          cygpath -w "$PWD" >> "$GITHUB_PATH"
+      - name: tools/acceptance/accept.py
+        env:
+          RUNS: ${{ matrix.runs }}
+        run: |
+          python=python3
+          [ "$RUNNER_OS" != Windows ] || python=python
+          mkdir "$RUNNER_TEMP/accept"
+          # RUNS is a list.
+          # shellcheck disable=SC2086
+          "$python" tools/acceptance/accept.py $RUNS --slow 2 \
+            --programs "$(echo "$RUNNER_TEMP"/unpacked/ferrite-*-"$TARGET")" \
+            --out "$RUNNER_TEMP/accept"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: accept-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/accept/*.log
+            ${{ runner.temp }}/accept/**/printers/*
+          if-no-files-found: ignore
