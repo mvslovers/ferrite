@@ -574,6 +574,10 @@ impl Device for ConsoleUnit {
         status
     }
 
+    fn status_due(&mut self, now: u64) -> Option<u64> {
+        self.unit.lock().unwrap().status_due(now)
+    }
+
     fn status(&mut self) -> Option<u8> {
         self.unit.lock().unwrap().status()
     }

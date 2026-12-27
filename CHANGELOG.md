@@ -63,6 +63,12 @@ What is new in each version of Ferrite, the latest first. Versions follow
 
 ### Fixed
 
+- A line typed at the integrated console, or at a 3215 or 1052 over telnet,
+  while VM/370 writes to it no longer waits for the next line to be typed,
+  and of two lines typed one right after the other the first is no longer
+  lost. REQUEST for a line typed ahead of a read is now pressed when the
+  console has been quiet for 50 ms, after 1 s at the latest. Before, its
+  attention could come right after an operation, where CP clears it.
 - A system reset or a load of a CPC with several CPUs resets them all at one
   point. Before, a CPU that was not yet reset could start one that was, by
   SIGNAL PROCESSOR, and that one ran after the reset, or beside the system

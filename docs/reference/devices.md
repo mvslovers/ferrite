@@ -68,16 +68,22 @@ is the operator's input, what the device prints goes to standard output
   no read waits) presents attention.
 - Lines typed ahead: a line typed while one typed before has not been read
   waits behind it and presses REQUEST again (FE0510I), and a read that
-  leaves lines waiting presses REQUEST for the next one when its status
-  has been accepted, so that a program that took an attention without
+  leaves lines waiting presses REQUEST for the next one, so that a program that took an attention without
   reading still gets every line, in order. A read halted (HALT I/O) after
   its line came and before it took it leaves the line held, with
   attention. CANCEL acts on the line held for the next read: that read
   ends with unit exception, the line is dropped (FE0510I names it), the
   lines behind it stay. At most 16 wait; a line beyond them is refused
   (FE0300E).
+- REQUEST for a line typed ahead is pressed when the device has ended no
+  operation for 50 ms, and after 1 s at the latest while the program goes
+  on printing. The attention of a REQUEST pressed earlier can meet a TEST
+  I/O that a system issues after each interruption, which clears it (GA24-3557-3
+  p. 18): CP of VM/370 then left the line waiting, or dropped the line
+  before it.
 - Model choices: no print time; a whole line goes to storage at once; up
-  to 16 lines may be typed ahead of the reads.
+  to 16 lines may be typed ahead of the reads; when REQUEST is pressed for
+  them.
 - The characters: what the device prints is the code page 037 for the 95
   printable ASCII characters; the 3215's other graphics (¢ X'4A', ¬ X'5F')
   and every code without an ASCII character print as a period. What the

@@ -1083,10 +1083,16 @@ impl Io {
                 if d.ending.is_some() || d.device_end.is_some() {
                     continue;
                 }
-                let status = d.unit.device(d.address).status();
+                let (due, status) = {
+                    let mut device = d.unit.device(d.address);
+                    (device.status_due(now), device.status())
+                };
                 if let Some(unit) = status {
+                    // Its condition cleared, the device is asked again.
                     d.device_end = Some((now, unit));
                     changed = true;
+                } else if let Some(at) = due {
+                    timers = timers.min(at);
                 }
             }
         }
@@ -2882,6 +2888,69 @@ mod tests {
         cpu.cr[2] = 0x8000_0000;
         assert_eq!(cpu.step(&mem), Step::IoInterruption(0x00E));
         assert_eq!(mem.read_u64(64).unwrap(), 0x0000_0000_8000_0000);
+    }
+
+    /// A device whose attention is due at a time ([`Device::status_due`]).
+    struct Due {
+        at: u64,
+        now: u64,
+        presented: bool,
+    }
+
+    impl Device for Due {
+        fn execute(&mut self, _: u8, _: &mut dyn ferrite_ccw::DataTransfer) -> u8 {
+            END
+        }
+        fn status_due(&mut self, now: u64) -> Option<u64> {
+            self.now = now;
+            (now < self.at && !self.presented).then_some(self.at)
+        }
+        fn status(&mut self) -> Option<u8> {
+            if self.now < self.at || self.presented {
+                return None;
+            }
+            self.presented = true;
+            Some(unit::ATTENTION)
+        }
+    }
+
+    /// Status that a device presents from some time on: the channel asks
+    /// again at that time without another signal, also a CPU that waits,
+    /// and through a trace; then no more.
+    #[test]
+    fn a_device_is_asked_again_when_its_status_is_due() {
+        for traced in [false, true] {
+            let (mut cpu, mem) = setup(&[]);
+            if traced {
+                cpu.io.trace([0x00F]);
+            }
+            let start = cpu.tod.base;
+            let at = start + 50_000;
+            cpu.io.attach(
+                0x00F,
+                ChannelType::ByteMultiplexer,
+                Box::new(Due {
+                    at,
+                    now: 0,
+                    presented: false,
+                }),
+            );
+            cpu.io.signal();
+            let compares = IoCompares::of(&cpu);
+            cpu.io.poll(0, &mem, start, compares);
+            assert_eq!(cpu.io.timers(0), at, "{traced}");
+            assert!(!cpu.io.signalled(0));
+            assert_eq!(cpu.next_io_event(), Some(50_000));
+            cpu.io.poll(0, &mem, at - 1, IoCompares::of(&cpu));
+            cpu.psw.system_mask = 0x02;
+            cpu.cr[2] = 0x8000_0000;
+            assert_eq!(cpu.io_condition(), None);
+            cpu.io.poll(0, &mem, at, IoCompares::of(&cpu));
+            assert_eq!(cpu.io.timers(0), NOT_DUE);
+            cpu.tod.base = at;
+            assert_eq!(cpu.step(&mem), Step::IoInterruption(0x00F));
+            assert_eq!(mem.read_u64(64).unwrap(), 0x0000_0000_8000_0000);
+        }
     }
 
     #[test]

@@ -466,6 +466,10 @@ impl Device for Trace {
         self.device.started(now);
     }
 
+    fn status_due(&mut self, now: u64) -> Option<u64> {
+        self.device.status_due(now)
+    }
+
     fn status(&mut self) -> Option<u8> {
         let s = self.device.status();
         if let Some(status) = s {
@@ -650,6 +654,17 @@ pub trait Device: Send {
     /// device has no position in time.
     fn started(&mut self, now: Option<u64>) {
         let _ = now;
+    }
+    /// The channel is about to ask for status of the device's own
+    /// ([`Self::status`]), at `now`, the time base of [`Self::timer`]: the
+    /// time from which the device has status to present that it does not
+    /// present yet, as the attention of a console whose operator waits
+    /// for the end of the output. [`Self::status`] gives none until then,
+    /// and the channel asks again when the time has come. By default a
+    /// device presents its status when it has it.
+    fn status_due(&mut self, now: u64) -> Option<u64> {
+        let _ = now;
+        None
     }
     /// Status the device presents on its own, outside a channel program:
     /// attention, or device end when it becomes ready. The channel asks
@@ -908,6 +923,10 @@ impl<D: Device> Device for EndsTogether<D> {
 
     fn started(&mut self, now: Option<u64>) {
         self.0.started(now);
+    }
+
+    fn status_due(&mut self, now: u64) -> Option<u64> {
+        self.0.status_due(now)
     }
 
     fn status(&mut self) -> Option<u8> {
