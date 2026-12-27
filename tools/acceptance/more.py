@@ -9,15 +9,17 @@ The workflow "Release archives" makes them on Windows.
       from the console's screen buffer, with the colors: a logon, ISPF and
       IMON/370 in color, the logoff after TSO's SHUTDOWN.
 
-    python more.py U W --programs DIR --old DIR --wc3270 DIR [--out DIR]
+    python more.py U W --old DIR --wc3270 DIR --programs DIR [accept.py's options]
 """
-import argparse, ctypes, datetime, hashlib, json, os, re, shutil, subprocess, sys, time
+import argparse, ctypes, hashlib, json, os, re, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import accept as a
 
 COLORS = ('black blue green cyan red magenta yellow white gray light-blue light-green '
           'light-cyan light-red light-magenta light-yellow bright-white').split()
+
+PF3 = 'PF(3)'
 
 # ---------------------------------------------------------------- another program's console
 # A process has one console, so each look at wc3270's is a process of its own.
@@ -116,7 +118,7 @@ class Window(a.Display):
             keys = [[0, ord(c), 0] for c in m.group(1)]
         else:
             keys = {'Enter()': [[0x0D, 13, 0]], 'Clear()': [[0x43, ord('c'), 2]],
-                    'Reset()': [[0x52, ord('r'), 2]], 'PF(3)': [[0x72, 0, 0]]}[action]
+                    'Reset()': [[0x52, ord('r'), 2]], PF3: [[0x72, 0, 0]]}[action]
         self.ask(keys)
         time.sleep(0.3)
         return []
@@ -151,7 +153,7 @@ def files(directory):
     return found
 
 
-def run_u(run):
+def run_u(run, _):
     old = os.path.join(os.path.abspath(ARGS.old), os.path.basename(a.OPT.ferrite))
     with run.step('U1 a CPC made by the earlier release'):
         a.LOG.say('  ' + run.command([old, '--version'], 30).out.strip())
@@ -182,20 +184,30 @@ def run_u(run):
 
 
 def picture(what):
-    """The screen, for somebody who looks at it, in --out/pictures. It takes
-    the package Pillow; without it there is none."""
-    if not a.WINDOWS:
-        return
+    """The screen, for somebody who looks at it, in --out/pictures."""
+    d = os.path.join(a.OPT.out, 'pictures')
+    os.makedirs(d, exist_ok=True)
+    env = dict(os.environ, PICTURE=os.path.join(d, what + '.png'))
+    p = subprocess.run(['powershell', '-NoProfile', '-Command', """
+        Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+        $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $i = New-Object Drawing.Bitmap $b.Width, $b.Height
+        [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+        $i.Save($env:PICTURE)"""], env=env, capture_output=True, encoding='utf-8',
+                       errors='replace', timeout=120)
+    if p.returncode or not os.path.exists(env['PICTURE']):
+        a.LOG.say('  no picture: ' + p.stderr.strip()[:300])
+
+
+def run_w(run, _):
     try:
-        from PIL import ImageGrab
-        d = os.path.join(a.OPT.out, 'pictures')
-        os.makedirs(d, exist_ok=True)
-        ImageGrab.grab().save(os.path.join(d, what + '.png'))
-    except Exception as e:
-        a.LOG.say('  no picture: %r' % e)
+        at_wc3270(run)
+    except a.Failed:
+        a.attempt('no picture', picture, 'failed')
+        raise
 
 
-def run_w(run):
+def at_wc3270(run):
     program = os.path.join(os.path.abspath(ARGS.wc3270), 'wc3270.exe')
     with run.step('W1 the CPC made, the IPL'):
         a.give_release(run, 'tk5')
@@ -232,9 +244,9 @@ def run_w(run):
         if found:
             raise a.Failed(found[0])
     with run.step('W6 out by PF3, TSO\'s SHUTDOWN, the logoff'):
-        d.key('PF(3)')
+        d.key(PF3)
         d.wait(r'Additional.applications', 30)
-        d.key('PF(3)')
+        d.key(PF3)
         d.wait(menu, 30)
         d.enter('=X')
         d.wait(r'READY', 60)
@@ -267,51 +279,20 @@ def main():
     if len(sys.argv) == 4 and sys.argv[1] == '--console':
         print(json.dumps(console(int(sys.argv[2]), json.loads(sys.argv[3]))))
         return 0
-    p = argparse.ArgumentParser(description=__doc__,
+    p = argparse.ArgumentParser(description=__doc__, epilog='Every other option is accept.py\'s.',
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('runs', nargs='+', choices=['U', 'W'])
-    p.add_argument('--programs', required=True, metavar='DIR',
-                   help='the directory of ferrite and ferritectl')
-    p.add_argument('--old', metavar='DIR', help='U: the same of the earlier release')
+    p.add_argument('--old', metavar='DIR', help='U: the programs of the earlier release')
     p.add_argument('--wc3270', metavar='DIR', help='W: the directory of wc3270.exe')
-    p.add_argument('--releases', metavar='DIR', help='as with accept.py')
-    p.add_argument('--out', default='.', metavar='DIR', help='for the log and the pictures')
-    p.add_argument('--slow', type=float, default=1, metavar='N', help='as with accept.py')
-    ARGS = a.OPT = p.parse_args()
+    ARGS, rest = p.parse_known_args()
     if 'U' in ARGS.runs and not ARGS.old:
         p.error('U needs --old')
     if 'W' in ARGS.runs and not (a.WINDOWS and ARGS.wc3270):
         p.error('W needs Windows and --wc3270')
-    a.OPT.systems, a.OPT.download = None, 3600
-    a.OPT.out = os.path.abspath(a.OPT.out)
-    a.OPT.ferrite, a.OPT.ferritectl = a.program('ferrite'), a.program('ferritectl')
-    a.OPT.s3270 = shutil.which('s3270')
-    stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
-    a.OPT.work = os.path.join(a.OPT.out, 'more-acceptance-' + stamp)
-    a.OPT.releases = os.path.abspath(a.OPT.releases or os.path.join(a.OPT.work, 'releases'))
-    os.makedirs(a.OPT.work)
-    a.LOG = a.Log(os.path.join(a.OPT.out, 'more-acceptance-%s.log' % stamp))
-    sys.stdout.reconfigure(errors='replace')
-    a.LOG.say(subprocess.run([a.OPT.ferrite, '--version'], capture_output=True,
-                             encoding='utf-8').stdout.strip())
-    bad = 0
-    for name in ARGS.runs:
-        a.LOG.say('\n' + name)
-        run, good = a.Run(name), False
-        try:
-            run.make()
-            {'U': run_u, 'W': run_w}[name](run)
-            good = True
-        except (a.Failed, OSError, KeyError) as e:
-            if not run.steps or run.steps[-1][1] != 'FAILED':
-                run.record('FAILED', 0, repr(e))
-            picture(name + '-failed')
-            a.attempt('its state not told', run.state)
-        finally:
-            a.attempt('not cleaned up', run.finish, False)
-        a.LOG.say('%s %s' % (name, 'passed' if good else 'FAILED'))
-        bad += not good
-    return 1 if bad else 0
+    # They are two more of accept.py's runs, which does the rest.
+    a.C_RUNS.update(U=run_u, W=run_w)
+    sys.argv[1:] = ARGS.runs + rest
+    return a.main()
 
 
 if __name__ == '__main__':

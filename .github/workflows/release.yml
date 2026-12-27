@@ -125,7 +125,9 @@ jobs:
   accept:
     name: accept (${{ matrix.os }})
     needs: archive
-    # An archive that failed does not keep the others from it.
+    # It begins when all four archives have ended, macOS too, for which GitHub
+    # at times has no runner for a quarter of an hour. One that failed or got
+    # none does not keep the others from it.
     if: ${{ !cancelled() && inputs.accept }}
     strategy:
       fail-fast: false
@@ -185,7 +187,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/x3270"
           cd "$RUNNER_TEMP/x3270"
-          curl -sSfL --retry 5 --retry-all-errors -o x3270.zip "$URL"
+          curl -sSfL --proto '=https' --retry 5 --retry-all-errors -o x3270.zip "$URL"
           echo "$SHA256 *x3270.zip" | sha256sum -c
           /c/Windows/System32/tar.exe -xf x3270.zip
           cygpath -w "$PWD" >> "$GITHUB_PATH"
@@ -201,17 +203,22 @@ jobs:
           "$python" tools/acceptance/accept.py $RUNS --slow 2 \
             --programs "$(echo "$RUNNER_TEMP"/unpacked/ferrite-*-"$TARGET")" \
             --releases "$RUNNER_TEMP/releases" --out "$RUNNER_TEMP/accept"
-      # A CPC of the last release published, and TK5 at the window of wc3270.
-      # They run whatever accept.py found.
-      - name: tools/acceptance/more.py
+      - name: Fetch the last release
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python -m pip install --quiet pillow || echo "no pictures without Pillow"
           mkdir "$RUNNER_TEMP/last"
-          gh release download --pattern "ferrite-*-$TARGET.zip" --dir "$RUNNER_TEMP/last"
-          /c/Windows/System32/tar.exe -xf "$RUNNER_TEMP"/last/ferrite-*.zip -C "$RUNNER_TEMP/last"
+          cd "$RUNNER_TEMP/last"
+          gh release download --repo "$GITHUB_REPOSITORY" \
+            --pattern "ferrite-*-$TARGET.zip" --pattern "ferrite-*-$TARGET.zip.sha256"
+          sha256sum -c ./*.sha256
+          /c/Windows/System32/tar.exe -xf ferrite-*.zip
+      # A CPC of the last release published, and TK5 at the window of wc3270.
+      # They run whatever accept.py found.
+      - name: tools/acceptance/more.py
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: |
           python tools/acceptance/more.py U W --slow 2 \
             --programs "$(echo "$RUNNER_TEMP"/unpacked/ferrite-*-"$TARGET")" \
             --old "$(echo "$RUNNER_TEMP"/last/ferrite-*-"$TARGET")" \
