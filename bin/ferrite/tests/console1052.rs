@@ -146,7 +146,7 @@ fn the_1052_for_telnet_clients() {
 fn cancel_at_the_prompt() {
     use ferrite::console::{Action, execute};
     use ferrite::inprocess::Direct;
-    use ferrite_ccw::{DataTransfer, Device, unit};
+    use ferrite_ccw::{DataTransfer, unit};
     struct Buffer;
     impl DataTransfer for Buffer {
         fn fetch(&mut self, _: &mut [u8]) -> usize {

@@ -886,7 +886,10 @@ mod tests {
         assert_eq!(c.halt(), END);
         // Held for the next read now: typed ahead of it.
         assert_eq!(c.typed_ahead(), 1);
-        assert_eq!(quiet(&mut c), Some(unit::ATTENTION));
+        // The halt ended an operation: REQUEST waits from then on.
+        let t = 1_000 * QUIET;
+        assert_eq!(asked(&mut c, t), (Some(t + QUIET), None));
+        assert_eq!(asked(&mut c, t + QUIET), (None, Some(unit::ATTENTION)));
         assert_eq!(read_line(&mut c, 16), (encode("R 0"), END));
         assert_eq!(quiet(&mut c), None);
         assert_eq!(c.typed_ahead(), 0);

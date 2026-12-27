@@ -1764,6 +1764,10 @@ impl<D: Device> Device for Handle<D> {
         self.0.lock().unwrap().started(now);
     }
 
+    fn status_due(&mut self, now: u64) -> Option<u64> {
+        self.0.lock().unwrap().status_due(now)
+    }
+
     fn status(&mut self) -> Option<u8> {
         self.0.lock().unwrap().status()
     }
