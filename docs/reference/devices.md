@@ -68,23 +68,24 @@ is the operator's input, what the device prints goes to standard output
   no read waits) presents attention.
 - Lines typed ahead: a line typed while one typed before has not been read
   waits behind it and presses REQUEST again (FE0510I), and a read that
-  leaves lines waiting presses REQUEST for the next one, so that a program that took an attention without
-  reading still gets every line, in order. A read halted (HALT I/O) after
-  its line came and before it took it leaves the line held, with
-  attention. CANCEL acts on the line held for the next read: that read
-  ends with unit exception, the line is dropped (FE0510I names it), the
-  lines behind it stay. At most 16 wait; a line beyond them is refused
-  (FE0300E).
+  leaves lines waiting presses REQUEST for the next one, so that a program
+  that took an attention without reading still gets every line, in order. A
+  read halted (HALT I/O) after its line came and before it took it leaves
+  the line held, with attention. CANCEL acts on the line held for the next
+  read: that read ends with unit exception, the line is dropped (FE0510I
+  names it), the lines behind it stay. At most 16 wait; a line beyond them
+  is refused (FE0300E).
 - REQUEST for a line typed ahead is pressed when the device has ended no
-  operation for 50 ms, and after 1 s at the latest while the program goes
-  on printing. The attention of a REQUEST pressed earlier can meet a TEST
-  I/O that a system issues after each interruption, which clears it (GA24-3557-3
-  p. 18): CP of VM/370 then left the line waiting, or dropped the line
-  before it. That can still happen in output that goes on for more than 1 s
-  without a pause of 50 ms: a line then held goes to the program when the
-  next one is typed. Lines typed ahead of a program that reads one line for
-  each attention are read at some 20 a second at most, so that of many
-  pasted at once those beyond 16 are refused.
+  operation for 50 ms, and after 1 s at the latest while the program goes on
+  printing; not at all if a read takes the last line before, or the telnet
+  client goes. The attention of a REQUEST pressed earlier can meet a TEST
+  I/O that a system issues after each interruption, which clears it
+  (GA24-3557-3 p. 18): CP of VM/370 then left the line waiting, or dropped
+  the line before it. That can still happen in output that goes on for more
+  than 1 s without a pause of 50 ms: a line then held goes to the program
+  when the next one is typed. Lines typed ahead of a program that reads one
+  line for each attention are read at some 20 a second at most, so that of
+  many pasted at once those beyond 16 are refused.
 - Model choices: no print time; a whole line goes to storage at once; up
   to 16 lines may be typed ahead of the reads; when REQUEST is pressed for
   them, with its 50 ms and 1 s.

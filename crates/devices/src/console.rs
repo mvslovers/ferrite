@@ -156,8 +156,10 @@ pub struct Ibm3215 {
     /// When the channel first asked with REQUEST outstanding, or after the
     /// last read that took a line.
     request_since: Option<u64>,
-    /// REQUEST is not pressed yet ([`QUIET`]).
-    held_back: bool,
+    /// REQUEST is pressed now: the attention is up. Only
+    /// [`Device::status_due`] says so, so that a line typed right after it
+    /// was asked waits until it is asked again.
+    pressed: bool,
     /// A read was accepted and waits: the PROCEED light.
     proceed: bool,
     /// The read waits and the channel has not yet been told: the
@@ -185,7 +187,7 @@ impl Default for Ibm3215 {
             operated: false,
             quiet_since: None,
             request_since: None,
-            held_back: false,
+            pressed: false,
             proceed: false,
             accepted: false,
             ready: true,
@@ -258,6 +260,8 @@ impl Ibm3215 {
     pub fn hang_up(&mut self) {
         self.set_ready(false);
         self.typed.clear();
+        self.request = false;
+        self.pressed = false;
     }
 
     /// A read waits for the operator: the PROCEED light is on.
@@ -353,10 +357,11 @@ impl Ibm3215 {
         if typed.is_some() {
             self.request_since = None;
         }
-        // Lines wait behind this one: REQUEST again, presented once this
-        // read's status has been accepted ([145] p. 18; D117).
-        if typed.is_some() && !self.typed.is_empty() {
-            self.request = true;
+        // Lines wait behind this one: REQUEST again for the next (D117).
+        // None: a REQUEST not pressed yet is not needed any more, and its
+        // attention would bring a read that nobody asked for.
+        if typed.is_some() {
+            self.request = !self.typed.is_empty();
         }
         match typed {
             None => {
@@ -449,20 +454,23 @@ impl Device for Ibm3215 {
         if std::mem::take(&mut self.operated) {
             self.quiet_since = Some(now);
         }
-        self.held_back = false;
+        self.pressed = false;
         if !self.request || self.proceed {
             self.request_since = None;
             return None;
         }
         let since = *self.request_since.get_or_insert(now);
-        let quiet = self.quiet_since?;
+        let Some(quiet) = self.quiet_since else {
+            self.pressed = true;
+            return None;
+        };
         // The CPU that asks may be another than before, with its own time.
         let due = quiet
             .min(now)
             .saturating_add(QUIET)
             .min(since.min(now).saturating_add(PATIENCE));
-        self.held_back = now < due;
-        self.held_back.then_some(due)
+        self.pressed = now >= due;
+        (!self.pressed).then_some(due)
     }
 
     /// Device end alone when the unit becomes ready; attention when
@@ -471,7 +479,7 @@ impl Device for Ibm3215 {
         if std::mem::take(&mut self.became_ready) {
             return Some(unit::DEVICE_END);
         }
-        if self.request && !self.proceed && !self.held_back {
+        if std::mem::take(&mut self.pressed) {
             self.request = false;
             self.request_since = None;
             return Some(unit::ATTENTION);
@@ -488,7 +496,7 @@ impl Device for Ibm3215 {
         self.operated = false;
         self.quiet_since = None;
         self.request_since = None;
-        self.held_back = false;
+        self.pressed = false;
         self.typed.clear();
         self.sense = 0;
     }
@@ -580,7 +588,7 @@ mod tests {
         // No attention while the read waits.
         c.type_line(encode("R 0")).unwrap();
         assert!(!c.waiting());
-        assert_eq!(c.status(), None);
+        assert_eq!(quiet(&mut c), None);
         let r = completed(resume(&mem, w, &mut c));
         // CE DE; the count not exhausted: incorrect length.
         assert_eq!(
@@ -611,8 +619,8 @@ mod tests {
         // What the program writes and what the operator types, apart.
         write(&mut c, 0x09, Ccw::SLI, "IEE612I");
         assert_eq!(c.type_line(encode("D A,L")), Ok(Entered::Request));
-        assert_eq!(c.status(), Some(unit::ATTENTION));
-        assert_eq!(c.status(), None);
+        assert_eq!(quiet(&mut c), Some(unit::ATTENTION));
+        assert_eq!(quiet(&mut c), None);
         // The read takes the line at once. More keys than the count: the
         // read ends, and the key after the count is not printed.
         let mem = program(&[(0x0A, 0, 3)], &[]);
@@ -657,15 +665,15 @@ mod tests {
             c.type_line(encode("D U")),
             Ok(Entered::Queued { waiting: 3 })
         );
-        assert_eq!(c.status(), Some(unit::ATTENTION));
-        assert_eq!(c.status(), None);
+        assert_eq!(quiet(&mut c), Some(unit::ATTENTION));
+        assert_eq!(quiet(&mut c), None);
         assert_eq!(read_line(&mut c, 16), (encode("D A,L"), END));
-        assert_eq!(c.status(), Some(unit::ATTENTION));
+        assert_eq!(quiet(&mut c), Some(unit::ATTENTION));
         assert_eq!(read_line(&mut c, 16), (encode("D T"), END));
-        assert_eq!(c.status(), Some(unit::ATTENTION));
+        assert_eq!(quiet(&mut c), Some(unit::ATTENTION));
         assert_eq!(read_line(&mut c, 16), (encode("D U"), END));
         // None left: no attention, and the next read waits.
-        assert_eq!(c.status(), None);
+        assert_eq!(quiet(&mut c), None);
         let mem = program(&[(0x0A, 0, 10)], &[]);
         waiting(start(&mem, 0x100, &mut c));
         assert!(c.waiting());
@@ -679,18 +687,18 @@ mod tests {
     fn an_attention_taken_without_a_read_does_not_block_the_console() {
         let mut c = Ibm3215::default();
         assert_eq!(c.type_line(Vec::new()), Ok(Entered::Request));
-        assert_eq!(c.status(), Some(unit::ATTENTION));
+        assert_eq!(quiet(&mut c), Some(unit::ATTENTION));
         // No read. The operator types again.
-        assert_eq!(c.status(), None);
+        assert_eq!(quiet(&mut c), None);
         assert_eq!(
             c.type_line(encode("S NJE38")),
             Ok(Entered::Queued { waiting: 2 })
         );
-        assert_eq!(c.status(), Some(unit::ATTENTION));
+        assert_eq!(quiet(&mut c), Some(unit::ATTENTION));
         assert_eq!(read_line(&mut c, 16), (Vec::new(), END));
-        assert_eq!(c.status(), Some(unit::ATTENTION));
+        assert_eq!(quiet(&mut c), Some(unit::ATTENTION));
         assert_eq!(read_line(&mut c, 16), (encode("S NJE38"), END));
-        assert_eq!(c.status(), None);
+        assert_eq!(quiet(&mut c), None);
     }
 
     /// A line typed while a read waits is its input; a second one before
@@ -710,15 +718,24 @@ mod tests {
         );
         assert_eq!(c.typed_ahead(), 1);
         // While the read waits, no attention.
-        assert_eq!(c.status(), None);
+        assert_eq!(quiet(&mut c), None);
         let r = completed(resume(&mem, w, &mut c));
         assert_eq!(c.typed_ahead(), 1);
         assert_eq!(r.unit, END);
         let mut got = [0; 3];
         mem.read(0x2000, &mut got).unwrap();
         assert_eq!(got.to_vec(), encode("R 0"));
-        assert_eq!(c.status(), Some(unit::ATTENTION));
+        assert_eq!(quiet(&mut c), Some(unit::ATTENTION));
         assert_eq!(read_line(&mut c, 16), (encode("D T"), END));
+    }
+
+    /// What the channel gets when it asks once the console is quiet.
+    fn quiet(c: &mut Ibm3215) -> Option<u8> {
+        if let Some(due) = c.status_due(0) {
+            assert_eq!(c.status(), None);
+            assert_eq!(c.status_due(due), None);
+        }
+        c.status()
     }
 
     /// What the channel gets when it asks at `now`, with no status pending.
@@ -779,6 +796,36 @@ mod tests {
         assert_eq!(asked(&mut c, u + 9 * QUIET), (None, None));
     }
 
+    /// A read takes the last line while its REQUEST still waits, and an
+    /// operator goes before it was pressed: no attention for a line that is
+    /// not there. A line typed between the channel's two questions waits
+    /// for the next ones.
+    #[test]
+    fn no_request_without_a_line() {
+        let t = 1_000 * QUIET;
+        let mut c = Ibm3215::default();
+        write(&mut c, 0x09, Ccw::SLI, "X");
+        c.type_line(encode("R 0")).unwrap();
+        assert_eq!(asked(&mut c, t), (Some(t + QUIET), None));
+        assert_eq!(read_line(&mut c, 16), (encode("R 0"), END));
+        assert_eq!(asked(&mut c, 2 * t), (None, None));
+        assert_eq!(asked(&mut c, 3 * t), (None, None));
+
+        write(&mut c, 0x09, Ccw::SLI, "X");
+        c.type_line(encode("D T")).unwrap();
+        c.hang_up();
+        assert_eq!(asked(&mut c, 4 * t), (None, None));
+        assert_eq!(asked(&mut c, 5 * t), (None, None));
+        c.set_ready(true);
+        assert_eq!(asked(&mut c, 5 * t), (None, Some(unit::DEVICE_END)));
+
+        write(&mut c, 0x09, Ccw::SLI, "X");
+        assert_eq!(c.status_due(6 * t), None);
+        c.type_line(encode("D T")).unwrap();
+        assert_eq!(c.status(), None);
+        assert_eq!(asked(&mut c, 6 * t), (Some(6 * t + QUIET), None));
+    }
+
     /// A program that prints without a pause gets the attention after
     /// [`PATIENCE`], so that the operator can interrupt it; a read that
     /// takes a line begins that time anew. A reset forgets both times.
@@ -817,14 +864,14 @@ mod tests {
         let mem = program(&[(0x0A, Ccw::SLI, 16)], &[]);
         waiting(start(&mem, 0x100, &mut c));
         assert_eq!(c.type_line(encode("R 0")), Ok(Entered::Read));
-        assert_eq!(c.status(), None);
+        assert_eq!(quiet(&mut c), None);
         assert_eq!(c.typed_ahead(), 0);
         assert_eq!(c.halt(), END);
         // Held for the next read now: typed ahead of it.
         assert_eq!(c.typed_ahead(), 1);
-        assert_eq!(c.status(), Some(unit::ATTENTION));
+        assert_eq!(quiet(&mut c), Some(unit::ATTENTION));
         assert_eq!(read_line(&mut c, 16), (encode("R 0"), END));
-        assert_eq!(c.status(), None);
+        assert_eq!(quiet(&mut c), None);
         assert_eq!(c.typed_ahead(), 0);
     }
 
@@ -836,7 +883,7 @@ mod tests {
         let mut c = Ibm3215::default();
         c.type_line(encode("D A,L")).unwrap();
         c.type_line(encode("D T")).unwrap();
-        assert_eq!(c.status(), Some(unit::ATTENTION));
+        assert_eq!(quiet(&mut c), Some(unit::ATTENTION));
         assert_eq!(
             c.cancel(),
             Ok(Entered::Replaced {
@@ -851,15 +898,15 @@ mod tests {
                 waiting: 2
             })
         );
-        assert_eq!(c.status(), Some(unit::ATTENTION));
+        assert_eq!(quiet(&mut c), Some(unit::ATTENTION));
         assert_eq!(
             read_line(&mut c, 16),
             (Vec::new(), END | unit::UNIT_EXCEPTION)
         );
         assert_eq!(c.take_printed(), "*\n");
-        assert_eq!(c.status(), Some(unit::ATTENTION));
+        assert_eq!(quiet(&mut c), Some(unit::ATTENTION));
         assert_eq!(read_line(&mut c, 16), (encode("D T"), END));
-        assert_eq!(c.status(), None);
+        assert_eq!(quiet(&mut c), None);
         // With nothing typed and no read waiting: REQUEST, as a line.
         assert_eq!(c.cancel(), Ok(Entered::Request));
         assert_eq!(read_line(&mut c, 16).1, END | unit::UNIT_EXCEPTION);
@@ -942,8 +989,8 @@ mod tests {
         assert_eq!(c.take_alarms(), 1);
         // Ready again: device end alone.
         c.set_ready(true);
-        assert_eq!(c.status(), Some(unit::DEVICE_END));
-        assert_eq!(c.status(), None);
+        assert_eq!(quiet(&mut c), Some(unit::DEVICE_END));
+        assert_eq!(quiet(&mut c), None);
         // A read that waits when the unit becomes not ready ends with unit
         // check, channel end and device end.
         let mem = program(&[(0x0A, 0, 10)], &[]);
@@ -977,7 +1024,7 @@ mod tests {
         c.type_line(encode("X")).unwrap();
         c.type_line(encode("Y")).unwrap();
         c.reset();
-        assert_eq!(c.status(), None);
+        assert_eq!(quiet(&mut c), None);
         assert!(c.typed.is_empty());
         let mem = program(&[(0x0A, 0, 10)], &[]);
         waiting(start(&mem, 0x100, &mut c));

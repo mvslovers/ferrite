@@ -68,7 +68,10 @@ What is new in each version of Ferrite, the latest first. Versions follow
   and of two lines typed one right after the other the first is no longer
   lost. REQUEST for a line typed ahead of a read is now pressed when the
   console has been quiet for 50 ms, after 1 s at the latest. Before, its
-  attention could come right after an operation, where CP clears it.
+  attention could come right after an operation, where CP clears it. That
+  can still happen in output that goes on for more than 1 s without such a
+  pause. ([The 3215 in the
+  reference](docs/reference/devices.md#3215-console-printer-keyboard-unit3215))
 - A system reset or a load of a CPC with several CPUs resets them all at one
   point. Before, a CPU that was not yet reset could start one that was, by
   SIGNAL PROCESSOR, and that one ran after the reset, or beside the system

@@ -379,6 +379,16 @@ mod tests {
     /// A console of the test.
     type Console = Arc<Mutex<Ibm3215>>;
 
+    /// The status of the device's own that the channel gets when the
+    /// console has long been quiet.
+    fn own(unit: &Mutex<Ibm3215>) -> Option<u8> {
+        let mut unit = unit.lock().unwrap();
+        if let Some(due) = unit.status_due(0) {
+            unit.status_due(due);
+        }
+        unit.status()
+    }
+
     /// A server with two consoles (01F, and 020 named OPS) and a display
     /// (0C0).
     fn server() -> (SocketAddr, Console, Console, Receiver<ServerEvent>) {
@@ -551,21 +561,15 @@ mod tests {
         // No WILL ECHO: the client edits and echoes its line.
         assert!(!got.windows(2).any(|w| w == [WILL, 1]), "{got:02X?}");
         // Connected: ready, device end alone.
-        wait("device end", || {
-            a.lock().unwrap().status() == Some(unit::DEVICE_END)
-        });
+        wait("device end", || own(&a) == Some(unit::DEVICE_END));
         // A line typed while no read waits: REQUEST, attention; the next
         // read takes it. A second line meanwhile presses REQUEST again and
         // waits behind it (D117), and so on up to sixteen; the
         // seventeenth is refused with the bell.
         c.write_all(b"d a,l\r\n").unwrap();
-        wait("attention", || {
-            a.lock().unwrap().status() == Some(unit::ATTENTION)
-        });
+        wait("attention", || own(&a) == Some(unit::ATTENTION));
         c.write_all(b"d t\n").unwrap();
-        wait("attention again", || {
-            a.lock().unwrap().status() == Some(unit::ATTENTION)
-        });
+        wait("attention again", || own(&a) == Some(unit::ATTENTION));
         for i in 2..17 {
             c.write_all(format!("l{i}\n").as_bytes()).unwrap();
         }
@@ -581,9 +585,9 @@ mod tests {
             assert_eq!(a.lock().unwrap().execute(0x0A, &mut read), END);
             assert_eq!(read.0, ferrite_media::ebcdic::encode(&format!("l{i}")));
         }
-        // The attention the later lines pressed again, not taken above.
-        assert_eq!(a.lock().unwrap().status(), Some(unit::ATTENTION));
-        assert_eq!(a.lock().unwrap().status(), None);
+        // The reads took every line: no attention, though it was not
+        // presented for the later ones.
+        assert_eq!(own(&a), None);
         // A read that waits; CR NUL ends the line.
         let mut read = Buffer(Vec::new());
         assert_eq!(a.lock().unwrap().execute(0x0A, &mut read), 0);
@@ -653,14 +657,10 @@ mod tests {
         // By name; then by number; the third gets none.
         let (_c1, got) = line_client(addr, "ansi@OPS");
         assert!(String::from_utf8_lossy(&got).contains("device 020"));
-        wait("device end", || {
-            b.lock().unwrap().status() == Some(unit::DEVICE_END)
-        });
+        wait("device end", || own(&b) == Some(unit::DEVICE_END));
         let (_c2, got) = line_client(addr, "XTERM@01f");
         assert!(String::from_utf8_lossy(&got).contains("device 01F"));
-        wait("device end", || {
-            a.lock().unwrap().status() == Some(unit::DEVICE_END)
-        });
+        wait("device end", || own(&a) == Some(unit::DEVICE_END));
         let mut c3 = TcpStream::connect(addr).unwrap();
         expect(&mut c3, &telnet::option(DO, option::TN3270E));
         c3.write_all(&telnet::option(WONT, option::TN3270E))
