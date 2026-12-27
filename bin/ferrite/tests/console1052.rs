@@ -13,7 +13,7 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ferrite::{ConsoleOutput, load, power_on_reset};
+use ferrite::{ConsoleOutput, PoweredOn, load, power_on_reset};
 use ferrite_se::config::CpcDirectory;
 
 /// The program, loaded at 0 by list-directed IPL (BC mode, disabled):
@@ -164,17 +164,34 @@ fn cancel_at_the_prompt() {
         other => panic!("{other:?}"),
     };
     assert!(m.starts_with("FE0502I 01F: REQUEST pressed, CANCEL"), "{m}");
-    let console = on.console.clone().unwrap();
-    let mut u = console.unit.lock().unwrap();
-    assert_eq!(u.status(), Some(unit::ATTENTION));
+    // What the channel gets from the device: its status once that is due
+    // (REQUEST waits until the console is quiet, D117), and a read's end.
+    let status = |on: &PoweredOn| {
+        on.machine
+            .io()
+            .with_device(0x01F, |d| {
+                if let Some(due) = d.status_due(0) {
+                    assert_eq!(d.status(), None);
+                    assert_eq!(d.status_due(due), None);
+                }
+                d.status()
+            })
+            .unwrap()
+    };
+    let read = |on: &PoweredOn| {
+        on.machine
+            .io()
+            .with_device(0x01F, |d| d.execute(0x0A, &mut Buffer))
+            .unwrap()
+    };
+    assert_eq!(status(&on), Some(unit::ATTENTION));
     assert_eq!(
-        u.execute(0x0A, &mut Buffer),
+        read(&on),
         unit::CHANNEL_END | unit::DEVICE_END | unit::UNIT_EXCEPTION
     );
     // A second CANCEL before the first is read presses REQUEST again and
     // stays one CANCEL (D117); a line behind it is queued (FE0510I); a
     // CANCEL then replaces the CANCEL held, not the line.
-    drop(u);
     let said =
         |on: &mut _, line: &str| match execute(&mut Direct::new(on, &dir), &dir, "default", line)
             .unwrap()
@@ -191,19 +208,14 @@ fn cancel_at_the_prompt() {
         said(&mut on, "/D T"),
         "FE0510I 01F: REQUEST pressed again, the line is queued (2 waiting)"
     );
-    let mut u = console.unit.lock().unwrap();
-    assert_eq!(u.status(), Some(unit::ATTENTION));
+    assert_eq!(status(&on), Some(unit::ATTENTION));
     assert_eq!(
-        u.execute(0x0A, &mut Buffer),
+        read(&on),
         unit::CHANNEL_END | unit::DEVICE_END | unit::UNIT_EXCEPTION
     );
-    assert_eq!(u.status(), Some(unit::ATTENTION));
-    assert_eq!(
-        u.execute(0x0A, &mut Buffer),
-        unit::CHANNEL_END | unit::DEVICE_END
-    );
-    assert_eq!(u.status(), None);
-    drop(u);
+    assert_eq!(status(&on), Some(unit::ATTENTION));
+    assert_eq!(read(&on), unit::CHANNEL_END | unit::DEVICE_END);
+    assert_eq!(status(&on), None);
     // CANCEL on a line held: FE0510I names the line it drops.
     assert_eq!(
         said(&mut on, "/D A,L"),

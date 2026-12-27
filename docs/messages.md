@@ -139,7 +139,7 @@ standard output. The numbers are defined in
 | Message | Text |
 |---|---|
 | FE0501I | A read of the integrated console waits for the operator (PROCEED) |
-| FE0502I | A line typed while no read waits: REQUEST pressed, the line goes to the next read |
+| FE0502I | A line typed while no read waits: REQUEST pressed, the line goes to the next read. The program gets the attention when the console has been quiet for 50 ms, after 1 s at the latest ([the 3215](reference/devices.md#3215-console-printer-keyboard-unit3215)) |
 | FE0503I | The audible alarm of the integrated console; the SE says it too, naming the console |
 | FE0504W | A TN3270 client connected with fewer rows or columns than the IOCP's model of its display: the display takes the client's size, and a program that writes the IOCP's size gets operation check; or an `IBM-DYNAMIC` client whose size could not be learned (no query reply within 5 seconds) or used (fewer than 24x80, more than 16384 positions): the display takes the IOCP's model |
 | FE0505E | Writing to a device's medium failed (the host's error): the changes stay in storage and are tried again; until a write works, a disk's commands end with equipment check, and a printer or a punch, whose file the message names, is not ready (intervention required); at the end of the run, changes that could not be written, or closing the medium failed: a compressed image may then be left with its option "opened" on. Where the text says that the file could not be synchronized with the host's disk (an FBA image), no write failed: the file has what was written, and only a failure of the host can still take it away |

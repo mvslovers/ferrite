@@ -459,16 +459,18 @@ impl Device for Ibm3215 {
             self.request_since = None;
             return None;
         }
-        let since = *self.request_since.get_or_insert(now);
-        let Some(quiet) = self.quiet_since else {
+        // The clock may be behind the one of the last time: another CPU's,
+        // or set back. The time then counts from now, once.
+        let since = self.request_since.map_or(now, |t| t.min(now));
+        self.request_since = Some(since);
+        let Some(quiet) = self.quiet_since.map(|t| t.min(now)) else {
             self.pressed = true;
             return None;
         };
-        // The CPU that asks may be another than before, with its own time.
+        self.quiet_since = Some(quiet);
         let due = quiet
-            .min(now)
             .saturating_add(QUIET)
-            .min(since.min(now).saturating_add(PATIENCE));
+            .min(since.saturating_add(PATIENCE));
         self.pressed = now >= due;
         (!self.pressed).then_some(due)
     }
@@ -824,6 +826,21 @@ mod tests {
         c.type_line(encode("D T")).unwrap();
         assert_eq!(c.status(), None);
         assert_eq!(asked(&mut c, 6 * t), (Some(6 * t + QUIET), None));
+    }
+
+    /// The CPU that asks has a clock behind the one of the last operation,
+    /// or it was set back: the wait counts from the first question by that
+    /// clock, and further questions do not put it off.
+    #[test]
+    fn request_comes_with_a_clock_set_back() {
+        let mut c = Ibm3215::default();
+        let t = 1_000 * QUIET;
+        write(&mut c, 0x09, Ccw::SLI, "X");
+        c.type_line(encode("D T")).unwrap();
+        assert_eq!(asked(&mut c, 9 * t), (Some(9 * t + QUIET), None));
+        assert_eq!(asked(&mut c, t), (Some(t + QUIET), None));
+        assert_eq!(asked(&mut c, t + QUIET / 2), (Some(t + QUIET), None));
+        assert_eq!(asked(&mut c, t + QUIET), (None, Some(unit::ATTENTION)));
     }
 
     /// A program that prints without a pause gets the attention after

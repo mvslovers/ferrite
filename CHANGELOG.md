@@ -70,7 +70,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
   console has been quiet for 50 ms, after 1 s at the latest. Before, its
   attention could come right after an operation, where CP clears it. That
   can still happen in output that goes on for more than 1 s without such a
-  pause. ([The 3215 in the
+  pause. Many lines pasted at once are read at some 20 a second at most by
+  a program that reads one for each attention, and those beyond the 16 that
+  can wait are refused sooner than before. ([The 3215 in the
   reference](docs/reference/devices.md#3215-console-printer-keyboard-unit3215))
 - A system reset or a load of a CPC with several CPUs resets them all at one
   point. Before, a CPU that was not yet reset could start one that was, by
