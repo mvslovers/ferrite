@@ -80,10 +80,14 @@ is the operator's input, what the device prints goes to standard output
   on printing. The attention of a REQUEST pressed earlier can meet a TEST
   I/O that a system issues after each interruption, which clears it (GA24-3557-3
   p. 18): CP of VM/370 then left the line waiting, or dropped the line
-  before it.
+  before it. That can still happen in output that goes on for more than 1 s
+  without a pause of 50 ms: a line then held goes to the program when the
+  next one is typed. Lines typed ahead of a program that reads one line for
+  each attention are read at some 20 a second at most, so that of many
+  pasted at once those beyond 16 are refused.
 - Model choices: no print time; a whole line goes to storage at once; up
   to 16 lines may be typed ahead of the reads; when REQUEST is pressed for
-  them.
+  them, with its 50 ms and 1 s.
 - The characters: what the device prints is the code page 037 for the 95
   printable ASCII characters; the 3215's other graphics (¢ X'4A', ¬ X'5F')
   and every code without an ASCII character print as a period. What the
