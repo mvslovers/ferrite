@@ -6,7 +6,7 @@ name: Release archives
 # no release, and publishes nothing.
 #
 # With `accept` the archives for ARM Linux and for Windows then run whole
-# systems, by tools/acceptance/accept.py.
+# systems, by the scripts of tools/acceptance.
 on:
   workflow_dispatch:
     inputs:
@@ -200,12 +200,29 @@ jobs:
           # shellcheck disable=SC2086
           "$python" tools/acceptance/accept.py $RUNS --slow 2 \
             --programs "$(echo "$RUNNER_TEMP"/unpacked/ferrite-*-"$TARGET")" \
-            --out "$RUNNER_TEMP/accept"
+            --releases "$RUNNER_TEMP/releases" --out "$RUNNER_TEMP/accept"
+      # A CPC of the last release published, and TK5 at the window of wc3270.
+      # They run whatever accept.py found.
+      - name: tools/acceptance/more.py
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install --quiet pillow || echo "no pictures without Pillow"
+          mkdir "$RUNNER_TEMP/last"
+          gh release download --pattern "ferrite-*-$TARGET.zip" --dir "$RUNNER_TEMP/last"
+          /c/Windows/System32/tar.exe -xf "$RUNNER_TEMP"/last/ferrite-*.zip -C "$RUNNER_TEMP/last"
+          python tools/acceptance/more.py U W --slow 2 \
+            --programs "$(echo "$RUNNER_TEMP"/unpacked/ferrite-*-"$TARGET")" \
+            --old "$(echo "$RUNNER_TEMP"/last/ferrite-*-"$TARGET")" \
+            --wc3270 "$RUNNER_TEMP/x3270" \
+            --releases "$RUNNER_TEMP/releases" --out "$RUNNER_TEMP/accept"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: ${{ !cancelled() }}
         with:
           name: accept-${{ matrix.os }}
           path: |
             ${{ runner.temp }}/accept/*.log
+            ${{ runner.temp }}/accept/pictures/*
             ${{ runner.temp }}/accept/**/printers/*
           if-no-files-found: ignore
