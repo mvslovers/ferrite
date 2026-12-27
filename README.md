@@ -42,7 +42,7 @@ install -m 755 ferrite ferritectl ~/.local/bin/
 ```
 
 On macOS, if a browser fetched the archive, first take the mark of the
-download off, or macOS ends the programs at once:
+download off, or macOS refuses to start them:
 
 ```sh
 xattr -d com.apple.quarantine ferrite ferritectl

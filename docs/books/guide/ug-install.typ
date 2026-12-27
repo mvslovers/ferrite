@@ -118,13 +118,13 @@ operate CPCs of other hosts needs #cmd("ferritectl") alone.
 
 + Check the archive in a terminal, and unpack it:
 
-  #screen("$ shasum -a 256 -c ferrite-1.0.0-aarch64-apple-darwin.tar.gz.sha256
-$ tar xzf ferrite-1.0.0-aarch64-apple-darwin.tar.gz
-$ cd ferrite-1.0.0-aarch64-apple-darwin")
+  #screen("$ shasum -a 256 -c ferrite-1.1.0-aarch64-apple-darwin.tar.gz.sha256
+$ tar xzf ferrite-1.1.0-aarch64-apple-darwin.tar.gz
+$ cd ferrite-1.1.0-aarch64-apple-darwin")
 
 + #idx("quarantine")If the archive came through a browser, take the mark of the
   download off both programs. They are not signed with a certificate of
-  Apple's, and macOS ends such a program at once while it has the mark:
+  Apple's, and macOS refuses to start such a program while it has the mark:
 
   #screen("$ xattr -d com.apple.quarantine ferrite ferritectl")
 
@@ -150,7 +150,7 @@ $ install -m 755 ferrite ferritectl ~/.local/bin/")
 + Compare the checksum, in PowerShell, with the one in the #cmd(".sha256")
   file:
 
-  #screen("PS> Get-FileHash ferrite-1.0.0-x86_64-pc-windows-msvc.zip")
+  #screen("PS> Get-FileHash ferrite-1.1.0-x86_64-pc-windows-msvc.zip")
 
 + Unpack the zip into a directory of your own, for example
   #cmd("%LOCALAPPDATA%\Programs"). Explorer can do it.

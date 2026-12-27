@@ -1244,7 +1244,7 @@ line is the one that `ferrite run` and `ferrite cpc` say first
 (FE0004I), so that a log names the binary that wrote it:
 
 ```text
-ferrite 1.0.0 (43a8c87, x86_64-unknown-linux-gnu, rustc 1.89.0)
+ferrite 1.1.0 (43a8c87, x86_64-unknown-linux-gnu, rustc 1.89.0)
 ```
 
 The package's version, the commit's short hash, the target and the

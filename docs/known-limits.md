@@ -15,6 +15,10 @@ system.
 - **The 3705 is not modelled**: TK4- and TK5 run without their NCP
   lines.
 - **CCKD and CFBA images end at 4 GiB** of file; use CCKD64 for more.
+- **An FBA disk has no `fsync`**, the setting of a CKD disk that says when
+  its file is synchronized with the host's disk. It is synchronized when
+  the run ends: after a failure of the host before that (a power cut, a
+  crash of its system), any of the run's writes can be missing.
 - **Ferrite's shared disks are Ferrite's own**: Hercules can neither
   serve them nor use them, and must not run on the same images at the
   same time.
