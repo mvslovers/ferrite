@@ -216,8 +216,8 @@ channel 6, define the channels 1 to 5 too, even if nothing is on them.
   [#cmd("CUNUMBR=")], [Its number, three hexadecimal digits of your choice. No other control unit
     may have the same.],
   [#cmd("PATH=")], [The channel path that it is on, or several of them in parentheses (@ug-own-paths).],
-  [#cmd("UNIT=")], [Its type, such as 3880 for a disk control unit, 3274 for displays, 3803 for tapes, and 2821 for
-    readers, punches and printers.],
+  [#cmd("UNIT=")], [Its type, such as 3880 for a disk control unit, 3274 for displays, 3803 for tapes, 3505 for
+    card readers and punches, and 2821 for the 1403 printer.],
   [#cmd("UNITADD=")], [The unit addresses it answers to: the first one, and how many.
     #cmd("UNITADD=((50,4))") is 50 to 53. It may have more addresses than devices, and several groups:
     #cmd("UNITADD=((50,4),(60,8))").],
@@ -266,7 +266,8 @@ Each block has the same form, a control unit and what is on it. Look at three of
 
 - *The reader, the punch and the printer* are three devices of three types on one control unit, a 2821. So there
   are three #cmd("IODEVICE") statements with the same #cmd("CUNUMBR"). The control unit answers
-  to 0C, 0D and 0E.
+  to 0C, 0D and 0E. On the real machine the 3505 had a control unit of its own, with the 3525 on it. Ferrite does not
+  check this, and one control unit is shorter.
 - *The displays* are eight of one type, and one #cmd("IODEVICE") is enough for them. The unit addresses C0 to C7 on
   channel 0 make them 0C0 to 0C7.
 - *The disks* are in two groups, 6A0 to 6A8 and 6B0 to 6B1, but on one control unit. Its
