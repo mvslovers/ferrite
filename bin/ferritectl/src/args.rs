@@ -1315,10 +1315,13 @@ const DO_USAGE: &str = "usage: ferritectl do [<cpc>] <command>...";
 
 /// Whether `word` begins a command of `ferrite run`'s console, one of an
 /// operation (`x-ferrite-command`) or one that is none, by its full name.
+/// `ferrite` is none: some operations name a command of the shell's, as
+/// `ferrite systems`, and a CPC may be named FERRITE.
 fn full_command(word: &str) -> bool {
     let commands = OPERATIONS
         .iter()
-        .filter_map(|o| o.command?.split_whitespace().next());
+        .filter_map(|o| o.command?.split_whitespace().next())
+        .filter(|c| *c != "ferrite");
     commands
         .chain(["help", "sh"])
         .any(|c| c.eq_ignore_ascii_case(word))
@@ -2145,6 +2148,7 @@ mod tests {
             ("dr 412ac.20", None, "dr 412ac.20", false),
             ("ar 0 00", None, "ar 0 00", true),
             ("A dp", Some("A"), "dp", false),
+            ("FERRITE dp", Some("FERRITE"), "dp", false),
             ("A s", Some("A"), "s", true),
             ("d stop", Some("d"), "stop", true),
             ("s status", Some("s"), "status", false),
@@ -2220,6 +2224,7 @@ mod tests {
             ("MVS1 help stop", Some("MVS1"), &["stop"]),
             ("MVS1 h c", Some("MVS1"), &["compare"]),
             ("d help", Some("d"), &[]),
+            ("FERRITE help", Some("FERRITE"), &[]),
         ] {
             let a = args(&format!("do {words}")).unwrap();
             assert_eq!(a.cpc.as_deref(), cpc, "{words}");
