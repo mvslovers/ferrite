@@ -1,0 +1,2 @@
+$ ferrite dasd init dasd/data01.3390 3390 --volser DATA01
+dasd/data01.3390: 3390 volume DATA01, 1114 cylinders, a VTOC of 1 track

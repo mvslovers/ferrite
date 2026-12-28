@@ -5,7 +5,8 @@
 
 Everything that a system on Ferrite reads and writes is a file on your host. This
 chapter shows which kinds of file there are, how you make, check and copy them,
-and how you save what is in them.
+how you give a CPC another disk, tape drive, reader, punch or printer, and how you
+save what is in the files.
 
 == Disk Images and Their Formats <ug-media-formats>
 
@@ -125,13 +126,236 @@ such setting. Ferrite then has the host write
 to its disk at most five seconds after a write, and only the tracks written since
 then are in danger.]
 
+== Defining a Device <ug-media-define>
+
+#idx("device", "defining")
+The next five sections take one kind of device each: disks, tape drives, card readers,
+card punches and printers. Each section shows what you write to get such a device, what
+you can choose, and how you work with it while the system runs. This section has what is
+the same for all of them.
+
+A Hercules configuration describes a device in one line, with its number, its type and
+its file. Ferrite asks two questions instead of one, in two files of the CPC directory:
+
+- *What is connected to the machine?* #cmd("iocds/A0.iocp") says it in the statements
+  that a real installation wrote: a #cmd("CNTLUNIT") for the control unit and an
+  #cmd("IODEVICE") for the device. @ug-own-iocds explains them.
+- *What is behind the device on your host?* #cmd("emio.toml") says it: which file is in
+  the drive, or which TCP port brings the cards. The entry names a _backend_, the kind
+  of host side, and has the keys that belong to it (@ug-own-emio).
+
+The device number connects the two. Take this punch:
+
+#screen("         CNTLUNIT CUNUMBR=008,PATH=00,SHARED=N,UNIT=2821,              X
+               UNITADD=((0B,1))
+         IODEVICE ADDRESS=00B,UNIT=3525,CUNUMBR=008")
+
+#screen("[device.\"00B\"]
+backend = \"punch-file\"
+path = \"punchcards/pch00b.txt\"")
+
+Three things have to fit together in the statements:
+
+- The first digit of the device number is the channel, and the other two are the _unit
+  address_. Device 00B is unit address 0B on channel 0, and #cmd("PATH=00") is the
+  channel path of channel 0. In the CPCs that Ferrite makes, the path has the number of
+  its channel.
+- #cmd("UNITADD") has the first unit address and how many there are. The unit addresses
+  of all devices on the control unit must be in it.
+- #cmd("CUNUMBR") is a number that you choose. No other control unit of the CPC may have
+  it, and the #cmd("IODEVICE") repeats it.
+
+#idx("continuation line", "of an IOCP statement")
+Watch the columns. A statement goes on in the next line only if there is a character in
+column 72, the X above, and the next line then begins in column 16.
+
+#idx("device number", "that the system knows")
+*The system must know the device.* MVS 3.8j and VM/370 were generated with a list of
+device numbers, each with a type. A device that you define with another number or type is
+there, but the system does not use it. So look first which numbers your system has to
+spare. MVS lists the devices that it knows and has not got:
+
+#shot("ug-media/free", ("D U,UR", "01F  3211"))
+
+#cmd("UR") stands for readers, punches and printers. Use #cmd("DASD") for disks and
+#cmd("TAPE") for tapes. The number at the end is how many devices MVS shows at most. The list
+for tapes has the empty drives of your CPC in it too, so look into #cmd("iocds/A0.iocp") for the
+numbers that are taken.
+
+With VM/370 ask for one number, as in #cmd("/query 150"). The answer
+#cmd("DASD 150 OFFLINE") tells you that CP knows a disk with this number. If CP does not
+know the number, it takes it for a userid, and answers that this user is not logged on.
+
+The examples in the next sections use numbers that MVS/CE knows and that are free in a
+CPC made with #cmd("--from mvsce"). They were tried there, but the disk with fixed blocks
+was tried with VM/370 Community Edition. For another system take its own numbers.
+
+*The steps* are always these:
+
++ Shut the system down and end the run. Ferrite reads both files only at the power-on.
++ Add the statements at the end of #cmd("iocds/A0.iocp"), and build the IOCDS:
+  #cmd("ferrite iocp build .") in the CPC directory.
++ Add the entry to #cmd("emio.toml"). Its order does not matter, but each device may
+  have only one entry. Paths begin at the CPC directory, and the directories in them must
+  exist. The examples use #cmd("dasd"), #cmd("tapes") and #cmd("decks")\; make those that
+  your CPC does not have yet.
++ Start the CPC again. The system finds the device when it is loaded.
+
+#idx("file", "in use by a run")
+While the run lasts, Ferrite keeps the files to itself. No other program should touch a
+disk or a mounted tape then, and a second CPC cannot open one that the first may write to.
+The files of printers and punches are different: you may read them at any time, on Windows
+too.
+
+*Other devices.* Displays and consoles are in @ug-connect-tn3270 and
+@ug-connect-telnet, the adapters that connect two systems in @ug-connect-ctca and
+@ug-connect-ctce, and the line for NJE in @ug-connect-nje. All other lines and adapters are
+in the device reference, #cmd("docs/reference/devices.md").
+
+== Disks <ug-media-disks>
+
+#idx("disk", "defining")
+#idx("disk", "types and control units")
+A disk needs a control unit that can drive it. Give its type as #cmd("UNIT") in the
+#cmd("CNTLUNIT"):
+
+#tab(caption: [Disk types and their control units])[
+  #table(columns: (0.75in, 1.35in, 1fr),
+    table.header([Disk], [Control unit], [Remarks]),
+    [2314], [#cmd("2314")], [],
+    [3330], [#cmd("3830") or #cmd("3880")], [A 3330 model 11 needs #cmd("MODEL=11") in
+      the #cmd("IODEVICE").],
+    [3340], [#cmd("3830") or #cmd("3880")], [],
+    [3350, 3375], [#cmd("3880")], [],
+    [3380], [#cmd("3880") or #cmd("3990")], [A 3990 takes all models. A 3880 takes the
+      first ones. With a feature in #cmd("cpc.toml") it takes the D and E as well, and with
+      another one the D, E, J and K, but not the first ones. The device reference has their
+      names.],
+    [3390], [#cmd("3990")], [],
+    [3310, 3370], [#cmd("3880")], [Disks with fixed blocks.],
+  )
+]
+
+If the two do not fit together, the CPC does not start, and the message says which control
+unit the disk needs. For a 2314 and a 3350 Ferrite does not check this, and for a 3380 it takes
+every control unit but a 3990 as a 3880. So take care with these.
+
+Ferrite takes the model of a 3380 or 3390 from the size of the image, so you need not name
+it. The 3380 models D and J are the exception. They are as large as the first models, so
+write #cmd("MODEL=D") or #cmd("MODEL=J") in the #cmd("IODEVICE"). Without it the disk is
+a first model.
+
+*Example.* MVS/CE has one 3390, at 190. This adds a second one at 191. First make the
+volume, in the CPC directory:
+
+#shot("ug-media/disk-init")
+
+Then the statements for #cmd("iocds/A0.iocp"):
+
+#screen("         CNTLUNIT CUNUMBR=016,PATH=01,SHARED=N,UNIT=3990,              X
+               UNITADD=((91,1))
+         IODEVICE ADDRESS=191,UNIT=3390,CUNUMBR=016")
+
+And the entry for #cmd("emio.toml"):
+
+#screen("[device.\"191\"]
+backend = \"ckd\"
+path = \"dasd/data01.3390\"")
+
+After the next load MVS has the disk online. Ask for two devices from 190 on:
+
+#shot("ug-media/disk-online", ("D U,,,190", "191  3390"))
+
+A job can put a data set there with #cmd("UNIT=3390,VOL=SER=DATA01"). On MVS/CE it needs
+#cmd("USER=") and #cmd("PASSWORD=") in its #cmd("JOB") statement for that. @ug-own-disk goes
+through the same steps for a 3350 in more detail, and shows how MVS uses the volume for
+data sets that name none.
+
+#tab(caption: [Keys of a disk in emio.toml])[
+  #table(columns: (0.95in, 1.05in, 1fr),
+    table.header([Key], [Default], [Meaning]),
+    [#cmd("path")], [required], [The image. It must be there.],
+    [#cmd("shadow")], [none], [The name of the shadow files, with an asterisk where the
+      number goes. Only for a compressed image (@ug-media-shadow).],
+    [#cmd("readonly")], [#cmd("false")], [#cmd("true") protects the image. With
+      #cmd("shadow") the system can write all the same, and the changes go to the shadow
+      file. Without it the whole drive is read-only.],
+    [#cmd("fsync")], [#cmd("\"never\"")], [For #cmd("ckd") only. When what was written must be
+      on the host's disk: #cmd("\"never\"") leaves it to the host until the end of the
+      run, a number is at most so many seconds later, and #cmd("\"always\"") is after each
+      write, which is slow.],
+  )
+]
+
+*During a run* there is nothing to do. A disk is not mounted or changed by a command. To
+put another volume into a drive, end the run and change #cmd("path").
+
+*Disks with fixed blocks.* #idx("FBA disk")A 3370 or 3310 has the backend #cmd("fba") in
+place of #cmd("ckd"). Otherwise it is defined in the same way:
+
+#screen("ferrite dasd init dasd/fba001.3370 3370 --volser FBA001")
+
+#screen("         CNTLUNIT CUNUMBR=022,PATH=02,SHARED=N,UNIT=3880,              X
+               UNITADD=((70,1))
+         IODEVICE ADDRESS=270,UNIT=3370,CUNUMBR=022")
+
+#screen("[device.\"270\"]
+backend = \"fba\"
+path = \"dasd/fba001.3370\"")
+
+Two more keys, #cmd("origin") and #cmd("blocks"), give the drive only a part of an
+uncompressed file: the first block of the part and the number of blocks.
+
+Define such a disk only for a system that can use one. MVS 3.8j has no support for fixed
+blocks. VM/370 Community Edition can give the drive to a user, but its CMS refuses to
+format it.
+
 == Tapes <ug-media-tapes>
 
 #idx("tape")
 #idx("AWS tape")
 A tape is a file as well: #cmd(".aws") is the usual format, #cmd(".het") the same
-with compression. You mount it with #cmd("mount") and take it off with
-#cmd("unmount") (@ug-run-media).
+with compression.
+
+*Defining a drive.* #idx("tape", "defining a drive")A 3420 is on a control unit 3803, a 3480 on
+a control unit 3480. MVS/CE has eight drives already, 100 to 103 and 310 to 313. This adds
+two more, at 110 and 111:
+
+#screen("         CNTLUNIT CUNUMBR=017,PATH=01,SHARED=N,UNIT=3803,              X
+               UNITADD=((10,2))
+         IODEVICE ADDRESS=(110,2),UNIT=3420,CUNUMBR=017")
+
+A drive needs no entry in #cmd("emio.toml"). It is empty then, as a real drive is until
+the operator brings a reel. Write an entry only if a tape is to be in the drive from the
+power-on:
+
+#screen("[device.\"110\"]
+backend = \"tape\"
+path = \"tapes/new01.aws\"")
+
+If there is no file of this name, Ferrite makes an empty tape. MVS cannot use it before it has
+a label\; _A new tape_ below shows how to write one.
+
+#tab(caption: [Keys of a tape in emio.toml])[
+  #table(columns: (0.95in, 1.2in, 1fr),
+    table.header([Key], [Default], [Meaning]),
+    [#cmd("path")], [required], [The tape image.],
+    [#cmd("format")], [by the name], [#cmd("\"het\"") or #cmd("\"aws\"").
+      Without the key a name that ends in #cmd(".het") is HET, and every other one AWS.],
+    [#cmd("readonly")], [#cmd("false")], [#cmd("true") mounts the tape without its write
+      ring. The file must be there then.],
+    [#cmd("compress")], [#cmd("true")], [For HET: whether new blocks are compressed. The
+      keys #cmd("method"), #cmd("level") and #cmd("chunksize") say how\; the
+      configuration reference has them.],
+  )
+]
+
+#idx("VARY (MVS command)")
+#note[MVS has these two drives online after the load only if a tape is in them. It takes 110,
+but 111 is empty and stays offline. #cmd("/V 111,ONLINE") changes that until the next load.]
+
+*During a run* you mount a tape with #cmd("mount") and take it off with
+#cmd("unmount") (@ug-run-media). This works with every drive, whether it has an entry or not.
 
 #shot("ug-media/tape", ("==> mount", end))
 
@@ -141,7 +365,7 @@ mount the tape on that drive, with #cmd("ro") if the job only reads:
 
 #screen("mount 101 backup.aws ro")
 
-The job goes on by itself. MVS chooses the drive, and it need not be the one it had
+The job goes on by itself. If a job does not name the drive, MVS chooses one, and it need not be the one it had
 last time, so look at the number each time. When the job is done, MVS unloads the
 tape, and its file is free again.
 
@@ -171,49 +395,273 @@ the message with its number and an M:
 
 From now on a job that asks for the volume #cmd("TAPE01") gets this file.
 
+*Writing to it.* A job that writes asks for its tape in the same way. Mount the tape without
+#cmd("ro") then. Here a job writes to a volume #cmd("NEW01") on the new drive 110, a tape
+that was labeled like the one above:
+
+#shot("ug-media/tape-job", ("*IEF233A", "TOTAPE - ENDED"))
+
 #note[One file can be on one drive only. If you mount it on a second one, Ferrite
 refuses, and says that the file is in use.]
 
-== Cards, Printers and Punches <ug-media-cards>
+== Card Readers <ug-media-cards>
 
 #idx("card reader")
-*Card readers.* There are three ways to bring a deck into a reader:
+#idx("card reader", "defining")
+A card reader is the way to bring jobs and data into a system from your host. The
+deck is a file, and there are three ways for it to get into the hopper:
 
-- #cmd("mount") at the command line, or #cmd("ferritectl mount") with a Support
-  Element. This works with every reader.
-- *A TCP port.* #idx("card reader", "TCP port")A reader with the backend
-  #cmd("socket-reader") takes each connection to its port as a deck. MVS/CE has two
-  of them: port 3505 takes text, and port 3506 takes 80-byte EBCDIC cards. Any program
-  that can send a file will do, such as #cmd("nc") on Linux and macOS:
+- *You mount it*, with #cmd("mount") at the command line, or #cmd("ferritectl mount") with
+  a Support Element. This works with every reader, also with one that has no entry in
+  #cmd("emio.toml").
+- *It comes over a TCP port.* #idx("card reader", "TCP port")The backend is
+  #cmd("socket-reader").
+- *It lies there from the power-on*, for example to load a program from cards. The backend is
+  #cmd("card-reader").
 
-  #screen("nc -N localhost 3505 < hello.jcl")
+*Example.* This adds a reader at 00A with a deck in its hopper:
 
-  Each connection is one deck, and its end is the end of the file.
+#screen("         CNTLUNIT CUNUMBR=007,PATH=00,SHARED=N,UNIT=2821,              X
+               UNITADD=((0A,1))
+         IODEVICE ADDRESS=00A,UNIT=3505,CUNUMBR=007")
 
-  With #cmd("-N") the #cmd("nc") of Debian and Ubuntu closes the connection after the last
-  card. Other versions do not know it, and on macOS it has another meaning. Leave it out there.
-- *A deck that is there from the start.* A reader with the backend
-  #cmd("card-reader") has its file in the hopper at the power-on, for example to load
-  a program from cards.
+#screen("[device.\"00A\"]
+backend = \"card-reader\"
+path = \"decks/first.jcl\"")
+
+The deck #cmd("decks/first.jcl") must be there at the power-on, or the CPC does not start:
+
+#screen("//FIRST    JOB (1),'A DECK',CLASS=A,MSGCLASS=A
+//S1       EXEC PGM=IEFBR14")
+
+JES2 of MVS/CE reads by itself only from its own two readers, 00C and 01A. For another one
+start the reader procedure of MVS, each time that there is a deck in the hopper:
+
+#shot("ug-media/reader", ("S RDR,00A", "RDR      ENDED"))
+
+#idx("card deck", "text or binary")
+#tab(caption: [Keys of a card reader in emio.toml])[
+  #table(columns: (0.75in, 1.25in, 1.05in, 1fr),
+    table.header([Key], [Backend], [Default], [Meaning]),
+    [#cmd("path")], [#cmd("card-reader")], [required], [The deck.],
+    [#cmd("port")], [#cmd("socket-reader")], [required], [The TCP port.],
+    [#cmd("bind")], [#cmd("socket-reader")], [#cmd("\"localhost\"")], [The address of your host to
+      listen on.],
+    [#cmd("format")], [both], [#cmd("\"text\"")], [#cmd("\"text\"") is an ASCII file with a card
+      in each line. #cmd("\"binary\"") is a file of EBCDIC cards, 80 bytes each, without
+      line ends.],
+    [#cmd("eof")], [both], [#cmd("true")], [Whether End of File is pressed. For #cmd("card-reader")
+      it is pressed behind the deck, so that the system sees its end; with
+      #cmd("false") the reader waits for more cards. For #cmd("socket-reader") the key says only
+      how the empty reader begins: the end of a connection is always the end of the
+      file.],
+  )
+]
+
+In a text deck a line may have 80 characters, and what is behind them is cut off. Keep to
+ASCII and to blanks: a tab becomes a question mark, and a letter such as ä becomes two or
+more, which move the rest of the card to the right.
+
+*During a run* mount one deck after the other. The word #cmd("binary") behind the name does what
+#cmd("format") does in #cmd("emio.toml"), and #cmd("noeof") leaves End of File out, for more
+cards to follow:
+
+#screen("mount 00A decks/first.jcl
+mount 00C punchcards/pch00d.bin binary")
+
+*Decks over a port.* MVS/CE has two such readers. 00C takes text at port 3505, and 01A takes
+80-byte EBCDIC cards at port 3506:
+
+#screen("[device.\"01A\"]
+backend = \"socket-reader\"
+port = 3506
+format = \"binary\"")
+
+Any program that can send a file will do, such as #cmd("nc") on Linux and macOS:
+
+#screen("nc -N localhost 3505 < hello.jcl")
+
+Each connection is one deck, and its end is the end of the file.
+
+With #cmd("-N") the #cmd("nc") of Debian and Ubuntu closes the connection after the last
+card. Other versions do not know it, and on macOS it has another meaning. Leave it out there.
 
 The port takes a deck from whoever can reach it, and with it a job. It listens on
 your own host only, and there it should stay (@ug-connect-security).
 
-#idx("printer")
-*Printers.* What a printer prints is added to a text file. A new page begins with a
-form feed character, so a printer or a viewer that knows it shows the pages as they
-were. To follow a printer while the system runs, use #cmd("tail -f") on its file.
+== Card Punches <ug-media-punches>
 
 #idx("card punch")
-*Punches.* A punch writes text, or 80-byte EBCDIC cards if it is meant for programs
-and object decks. On MVS/CE #cmd("punchcards/pch00d.bin") is of the second kind and
-#cmd("pch01d.txt") of the first. JES2 of MVS/CE does not punch at once. It asks for the
-card form first, with #cmd("$HASP190")\; answer with #cmd("/$S PUNCH1"). Until you do,
-the output waits, and so does the shutdown of the system.
+#idx("card punch", "defining")
+A punch is the way out for cards: source, data or object decks that a program writes card by
+card. On Ferrite the cards go into a file on your host. You can use this file there, or put it into a
+reader again, of the same system or of another one.
 
-A binary file can go back into a reader as it is:
+*Example.* This adds a punch at 00B that writes text:
 
-#screen("mount 00C punchcards/pch00d.bin binary")
+#screen("         CNTLUNIT CUNUMBR=008,PATH=00,SHARED=N,UNIT=2821,              X
+               UNITADD=((0B,1))
+         IODEVICE ADDRESS=00B,UNIT=3525,CUNUMBR=008")
+
+#screen("[device.\"00B\"]
+backend = \"punch-file\"
+path = \"punchcards/pch00b.txt\"")
+
+#cmd("UNIT=3525") is one of the two punches that Ferrite has, #cmd("UNIT=2540P") the other.
+
+#tab(caption: [Keys of a card punch in emio.toml])[
+  #table(columns: (0.95in, 0.95in, 1fr),
+    table.header([Key], [Default], [Meaning]),
+    [#cmd("path")], [required], [The file. Ferrite makes it if it is not there, and adds
+      to it if it is.],
+    [#cmd("format")], [#cmd("\"text\"")], [#cmd("\"text\"") or #cmd("\"binary\"").],
+  )
+]
+
+#idx("card punch", "text or binary")
+*Text or binary?* It depends on what is punched:
+
+- #cmd("format = \"text\"") writes ASCII, one line for each card, without the blanks at the
+  end of the card. You can open the file with any editor. Take it for source, JCL and data
+  that you can read.
+- #cmd("format = \"binary\"") writes each card as it is, 80 bytes of EBCDIC, with no line ends.
+  Take it for object decks and everything else that is not only text. In a text file each code
+  that has no ASCII character becomes a period, and the deck is spoiled.
+
+Do not mix the two in one file. If you change #cmd("format"), change #cmd("path") too.
+
+*A punch has no TCP port.* #idx("card punch", "TCP port")Only a reader can have one, and a punch always writes to a file. To
+bring its cards to another system, send the file to a port of a reader there.
+
+*During a run* a punch needs no command. This job punches two cards, which are a job
+themselves:
+
+#screen("//PUNCH    JOB (1),'USE THE PUNCH',CLASS=A,MSGCLASS=A
+//S1       EXEC PGM=IEBGENER
+//SYSPRINT DD SYSOUT=*
+//SYSIN    DD DUMMY
+//SYSUT2   DD UNIT=00B,DCB=(RECFM=F,LRECL=80,BLKSIZE=80)
+//SYSUT1   DD DATA,DLM='@@'
+//AGAIN    JOB (1),'FROM THE PUNCH',CLASS=A,MSGCLASS=A
+//S1       EXEC PGM=IEFBR14
+@@")
+
+The cards are in the file as soon as they are punched:
+
+#shot("ug-media/punch-file")
+
+#idx("card punch", "output into a reader")
+*Back into a reader.* The file is a deck like any other. The format has to be the same on both
+sides: mount a text file as it is, and a binary one with the word #cmd("binary"):
+
+#shot("ug-media/punch-again", ("pch00b.txt", "AGAIN    ENDED"))
+
+The file grows from job to job, and the reader would read all of it. To start with an empty
+one, end the run and delete the file, or rename it if you want to keep it.
+
+#idx("$HASP190")
+#idx("SYSOUT=B")
+*Punching through JES2.* Most jobs do not name a punch but write to #cmd("SYSOUT=B"), and JES2
+punches the cards when the job is done. In MVS/CE its punch is 00D, and
+#cmd("punchcards/pch00d.bin") is a binary file. (The CPC has a second punch, 01D, which writes text to
+#cmd("pch01d.txt"). JES2 does not use it, only a job that says #cmd("UNIT=01D").) JES2 of MVS/CE
+does not punch at once. It asks for the card form first, with #cmd("$HASP190"):
+
+#shot("ug-media/punch-jes2", ("SYSOUTB  ON PUNCH1", "SYSOUTB  IS PURGED"))
+
+Answer with #cmd("/$S PUNCH1"), as here. Until you do, the output waits, and so does the shutdown of the
+system.
+
+JES2 punches a separator card and a blank one before the output of each job, and a blank card
+after it. So the file here has five cards for a job that punched two. It does no harm if you mount the
+file again: JES2 skips it, and tells you so with #cmd("$HASP125"):
+
+#shot("ug-media/punch-binary", ("pch00d.bin", "CARDS    ON READER1"))
+
+If another program is to use the cards, enter #cmd("/$T PUNCH1,S=N") before the job. The file
+then has only the cards of the job and a blank card after them.
+
+*Punching from VM/370.* #idx("card punch", "of VM/370")On VM/370 Community Edition the punch is 00D too, and it writes text, to
+#cmd("punchcards/punch.txt"). CP does not use it until the operator starts it:
+
+#screen("/
+/start 00d")
+
+A user of CMS sends a file there with these two commands. The real punch takes class P:
+
+#screen("spool punch to system class p
+punch profile exec a")
+
+In #cmd("punch.txt") there are some separator cards first, then a card that begins with #cmd("USERID"), then
+one that begins with #cmd(":READ") and names the file for CMS, and then the file itself. The reader of CP wants a #cmd("USERID") or #cmd("ID") card first, which says whose deck
+it is. So make a copy of the file, take the separator cards away with an editor of your host, and mount
+the copy on 00C. The reader has to be started once as well, with #cmd("/start 00c"). The deck
+then goes to the reader of the user on the card.
+
+== Printers <ug-media-printers>
+
+#idx("printer")
+#idx("printer", "defining")
+What a printer prints is added to a text file. A new page begins with a form feed character, so
+a printer or a viewer that knows it shows the pages as they were.
+
+There are two line printers to choose from. A 1403 is on a control unit 2821, a 3211 needs a
+control unit 3811.
+
+*Example.* This adds a 1403 at 01E:
+
+#screen("         CNTLUNIT CUNUMBR=009,PATH=00,SHARED=N,UNIT=2821,              X
+               UNITADD=((1E,1))
+         IODEVICE ADDRESS=01E,UNIT=1403,CUNUMBR=009")
+
+#screen("[device.\"01E\"]
+backend = \"print-file\"
+path = \"printers/prt01e.txt\"")
+
+#cmd("path") is the only key. Ferrite makes the file if it is not there. If it is, Ferrite adds to it; it does
+not begin a new one at each start, as Hercules does. A printer always writes text, and like a
+punch it has no TCP port.
+
+#idx("1403 printer", "character set feature")
+#idx("UCS feature")
+A job that writes to a 1403 itself, not through JES2, needs one more setting. MVS then uses the
+universal character set feature of the printer. On the real machine this was a piece of hardware
+that you ordered, so it is set in #cmd("cpc.toml"), with the machine:
+
+#screen("[device.\"01E\"]
+ucs = true")
+
+#idx("IEC103I")Without it MVS cannot open the printer. The job gets #cmd("IEC103I") and ends with the code 12.
+
+*During a run* a printer needs no command. This job prints two pages. #cmd("UCS=AN") names
+the character set, that of the print train AN:
+
+#screen("//PRINT    JOB (1),'USE THE PRINTER',CLASS=A,MSGCLASS=A
+//S1       EXEC PGM=IEBGENER
+//SYSPRINT DD SYSOUT=*
+//SYSIN    DD DUMMY
+//SYSUT2   DD UNIT=01E,UCS=AN,DCB=(RECFM=FA,LRECL=80,BLKSIZE=80)
+//SYSUT1   DD *
+1THE FIRST PAGE
+ ITS SECOND LINE
+1THE SECOND PAGE
+/*")
+
+#idx("IEC120A")
+The first job after a load has to wait for you. MVS wants the operator to put the print train into the
+printer. Answer with the name of the train:
+
+#shot("ug-media/print", ("*00 IEC120A", "PRINT - ENDED"))
+
+The pages are in the file then:
+
+#shot("ug-media/print-file")
+
+#cmd("cat -v") shows the form feeds as #cmd("^L"). To follow a printer while the system runs, use
+#cmd("tail -f") on its file.
+
+Jobs with #cmd("SYSOUT=A") need nothing of all this. JES2 prints them on its own printers, 00E and
+00F, to #cmd("printers/prt00e.txt") and #cmd("prt00f.txt").
 
 == The Shared Media Library <ug-media-library>
 
