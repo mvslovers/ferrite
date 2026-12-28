@@ -61,7 +61,7 @@ What is different:
 
 + Import the configuration file:
 
-  #shot("ug-hercules/import", ("$ ferrite", "Hercules' panel"), ("FE0606W", "3880"), ("FE0606W conf/tk5.cnf:84", "FE0103W"), ("FE0601I", "next:"))
+  #shot("ug-hercules/import", ("$ ferrite", "its panel"), ("FE0606W", "3880"), ("FE0606W conf/tk5.cnf:84", "FE0103W"), ("FE0601I", "next:"))
 
   The last argument is the directory to write, which must be new or empty. The
   name of the directory becomes the name of the CPC, here #cmd("MYTK5"). Below

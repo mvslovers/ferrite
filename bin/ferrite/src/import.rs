@@ -70,7 +70,8 @@ fn warned_of(n: u16) -> &'static str {
         number::IMPORT_CHANGED => "taken over with a change",
         number::IMPORT_PORT_TAKEN => "ports that are taken",
         number::IMPORT_NO_FILE => "files or directories missing or not usable",
-        _ => "ports that another CPC, program or partner has to do with",
+        number::PORT_HELD => "ports that another CPC, program or partner has to do with",
+        _ => "see there",
     }
 }
 
@@ -90,16 +91,13 @@ fn run_as(dir: &Path) -> String {
         |c: char| c.is_alphanumeric() || "/:._-+,@".contains(c) || cfg!(windows) && c == '\\';
     if arg.chars().all(plain) {
         arg
+    } else if cfg!(windows) {
+        // Windows knows only U+0022, written so as the test `reference`
+        // pairs the quotation marks of this file.
+        format!("\u{22}{arg}\u{22}")
     } else {
-        // Between these a Unix shell takes `$` as it is; Windows knows
-        // only the others: U+0022, as the test `reference` pairs the
-        // quotation marks of this file.
-        let quote = if cfg!(windows) || arg.contains('\'') {
-            '\u{22}'
-        } else {
-            '\''
-        };
-        format!("{quote}{arg}{quote}")
+        // Between these a Unix shell takes every other character as it is.
+        format!("'{}'", arg.replace('\'', r"'\''"))
     }
 }
 
@@ -163,11 +161,16 @@ fn ending(cpc: &Cpc, directory: &Path, run: &str, messages: &[Message]) -> Messa
         }
         Some(_) => cpc.load_at_power_on,
         None => {
-            first.push(
-                "make the file profiles/load/default.toml in the CPC directory, with the line \
-                 `address = \"150\"` for the device to load from"
-                    .into(),
-            );
+            // A disk that the configuration has, as the example.
+            let disk = cpc
+                .devices
+                .values()
+                .find(|d| d.class == map::Class::Dasd && d.backend.is_some())
+                .map_or(0x150, |d| d.number);
+            first.push(format!(
+                "make the file profiles/load/default.toml in the CPC directory, with a line such \
+                 as `address = \"{disk:03X}\"` that names the device to load from"
+            ));
             false
         }
     };

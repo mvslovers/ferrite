@@ -171,8 +171,8 @@ fn a_configuration_of_each_kind_of_device() {
         "no CPUVERID -> 00 (Hercules' default would be FD): FD is Hercules' own; Ferrite is \
          not Hercules",
         "FE0601I the import succeeded, with ",
-        "FE0603I conf/system.cnf:12: OSTAILOR  QUIET\n        for Hercules' panel, logging or \
-         tuning alone: not needed here",
+        "FE0603I conf/system.cnf:12: OSTAILOR  QUIET\n        a setting of Hercules itself, such as \
+         its panel, logging or tuning: nothing to take over",
     ] {
         assert!(report.contains(expected), "{expected}:\n{report}");
     }
@@ -389,8 +389,8 @@ fn the_last_message() {
     assert_eq!(code, Some(0), "{said}");
     assert_eq!(
         next(&said),
-        "next: make the file profiles/load/default.toml in the CPC directory, with the line \
-         `address = \"150\"` for the device to load from; then `ferrite run none`, and `load` \
+        "next: make the file profiles/load/default.toml in the CPC directory, with a line \
+         such as `address = \"150\"` that names the device to load from; then `ferrite run none`, and `load` \
          at its prompt"
     );
 

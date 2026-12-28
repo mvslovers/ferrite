@@ -166,7 +166,7 @@ written no CPC.
 |---|---|
 | FE0601I | The last message: the import succeeded, with how many warnings to look at or without any, and where the CPC directory is; the devices in the IOCP and with their host side, the directory the configuration's relative paths are from; how many warnings there are of each number and what they tell of, and how many messages for information; the next step, with the `ferrite run` command for the CPC |
 | FE0602W | A statement or argument that is not mapped: Ferrite has nothing for it, or it is not valid |
-| FE0603I | A statement or argument without effect on the machine (Hercules' panel, logging, tuning), not mapped, and not needed |
+| FE0603I | A statement or argument without effect on the machine (Hercules' panel, logging, tuning), not mapped: there is nothing to take over |
 | FE0604W | A device of a type Ferrite does not model (yet, or not planned): in the IOCP and not attached (FE0103W at power-on), or a device of Hercules' own, left out |
 | FE0605W | A device whose host side Ferrite does not take (yet): a drive of a device server that is not `host:port:devnum`: in the IOCP without it (FE0104W at power-on) |
 | FE0606W | A value mapped otherwise than the configuration has it: more storage or CPUs than Ferrite has, another control unit (a 3390 on a 3990), a print file for a socket, a volume larger than Ferrite's model of it |

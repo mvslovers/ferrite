@@ -764,7 +764,7 @@ impl Mapper<'_> {
             | "SCSIMOUNT" => self.note(
                 Kind::NoEffect,
                 s,
-                "for Hercules' panel, logging or tuning alone: not needed here",
+                "a setting of Hercules itself, such as its panel, logging or tuning: nothing to take over",
             ),
             _ => self.note(
                 Kind::NotMapped,

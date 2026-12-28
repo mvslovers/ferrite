@@ -1,16 +1,16 @@
 $ ferrite import hercules ~/tk5-copy/conf/tk5.cnf ~/.local/share/ferrite/cpcs/MYTK5 --load 390
 FE0603I conf/tk5.cnf:10: MSGLEVEL -EMSGLOC
-        for Hercules' panel, logging or tuning alone: not needed here
+        a setting of Hercules itself, such as its panel, logging or tuning: nothing to take over
 FE0603I conf/tk5.cnf:17: HTTP PORT 8038
-        for Hercules' panel, logging or tuning alone: not needed here
+        a setting of Hercules itself, such as its panel, logging or tuning: nothing to take over
 FE0603I conf/tk5.cnf:18: HTTP ROOT hercules/httproot
-        for Hercules' panel, logging or tuning alone: not needed here
+        a setting of Hercules itself, such as its panel, logging or tuning: nothing to take over
 FE0603I conf/tk5.cnf:19: HTTP START
-        for Hercules' panel, logging or tuning alone: not needed here
+        a setting of Hercules itself, such as its panel, logging or tuning: nothing to take over
 FE0603I conf/tk5.cnf:22: TZOFFSET +0000
         no offset: Ferrite's TOD clock is the host's time
 FE0603I conf/tk5.cnf:24: OSTAILOR QUIET
-        for Hercules' panel, logging or tuning alone: not needed here
+        a setting of Hercules itself, such as its panel, logging or tuning: nothing to take over
 FE0609I conf/tk5.cnf:62: 000E 1403 prt/prt00e.txt
         the 1403 with the UCS feature (ucs = true), as Hercules' 1403 takes the UCS commands; until a load the UCS storage prints every code
 FE0609I conf/tk5.cnf:68: 000F 1403 prt/prt00f.txt
@@ -18,9 +18,9 @@ FE0609I conf/tk5.cnf:68: 000F 1403 prt/prt00f.txt
 FE0609I conf/tk5.cnf:69: 030E 1403 log/hardcopy.log
         the 1403 with the UCS feature (ucs = true), as Hercules' 1403 takes the UCS commands; until a load the UCS storage prints every code
 FE0603I conf/tk5_updates/01:5: TIMERINT 10000
-        for Hercules' panel, logging or tuning alone: not needed here
+        a setting of Hercules itself, such as its panel, logging or tuning: nothing to take over
 FE0603I conf/tk5_updates/02:4: cckd gcint=10,fsync=0
-        for Hercules' panel, logging or tuning alone: not needed here
+        a setting of Hercules itself, such as its panel, logging or tuning: nothing to take over
 FE0609I no CPUVERID -> 00 (Hercules' default would be FD): FD is Hercules' own; Ferrite is not Hercules
 FE0609I Hercules' S/370 has the MVS assists and IPM/DXR without an option: the facilities mvs-assists, mvs-assists-3033x and hercules-ipm-dxr
 FE0609I DIAGNOSE X'008' (DIAG8CMD ENABLE) gives Ferrite's commands: a program's `script FILE` runs a Ferrite script, relative to the CPC directory; Hercules' scripts, such as those in /home/ferrite/tk5-copy/scripts, are not converted
