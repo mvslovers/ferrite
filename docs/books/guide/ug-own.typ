@@ -172,11 +172,15 @@ device. Device 152 is the unit 52 on channel 1:
 
 So the statements must agree with each other. For a device 152 you need a channel path
 whose channel number is 1, a control unit on this path, and the unit address 52 among those of the control
-unit. If one of them is missing, the build says so (@ug-own-iocds-build).
+unit. If the path, the control unit or the unit address is missing, the build refuses the source
+(@ug-own-iocds-build). If the path is there but belongs to another channel, the build only warns you
+(#cmd("ICP054I")), and the device gets the number that its way gives it: a device 152 on channel 2 answers at 252,
+and a system that looks for it at 152 does not find it.
 
-The numbers of the channel path (01) and of the control unit (011) are only names, by which the
-statements refer to each other. No system ever sees them. The samples in this book give a channel path the
-number of its channel, and you do best to do the same.
+The numbers of the channel path (01) and of the control unit (011) are not part of the device number. By them the
+statements refer to each other. Give a channel path the number of its channel, as the samples in this book do. For
+the channels 0 to 7 this always works; other path numbers are limited, as on the real machine. The number of a
+control unit is your choice.
 
 === The Four Statements <ug-own-iocds-statements>
 
@@ -217,7 +221,8 @@ channel 6, define the channels 1 to 5 too, even if nothing is on them.
     #cmd("UNITADD=((50,4))") is 50 to 53. It may have more addresses than devices, and several groups:
     #cmd("UNITADD=((50,4),(60,8))").],
   [#cmd("SHARED=")], [Whether all devices of the control unit share one subchannel, so that only one of
-    them can work at a time. Code #cmd("N"). In Ferrite the value shows up in the reports and changes nothing else.],
+    them can work at a time. Always code #cmd("N"): devices then work side by side, and on a byte multiplexer nothing else is
+    allowed.],
 )
 
 #idx("IODEVICE statement")
@@ -359,8 +364,8 @@ device. It is the quickest way to see which addresses are taken:
 
 #note[#idx("device number", "and the system's generation")The system must know the
 device as well (@ug-own-iocds-compare). MVS 3.8j and VM/370 have their devices generated in. A
-device that you define at another address, or with another type, is there on the
-machine, and the system does not see it.]
+device that you define at another address, or with a type that is not at least a near relative of the
+expected one, is there on the machine, and the system cannot use it.]
 
 == The Host Side of the Devices: emio.toml <ug-own-emio>
 
@@ -575,14 +580,20 @@ CP finds each disk at both addresses:
 
 #shot("ug-own/two-paths", ("query dasd free", "DASD 1A0"))
 
-You always work with the first address, as in #cmd("/attach 1a0 to maint as 500"). CP itself chooses the path.
+The list has four entries, but there are only two disks: 1A0 and 2A0 are the same one, and CP knows it. As soon as 1A0 is
+attached to a user, both entries are gone from the list, and CP refuses the disk to anybody else under
+either address:
+
+#shot("ug-own/two-paths", ("attach 1a0", "DASD 1A0 ATTACH"), ("attach 2a0", "attach 2a0"), "ALREADY", ("query dasd free", "DASD 1A1"))
+
+Always work with the first address. CP itself chooses the path.
 
 *Does it take the other path?* To see that, pull the first cable: write #cmd("PATH=02") and
 #cmd("ADDRESS=(2A0,2)") in the IOCP source, #cmd("2A0") and #cmd("2A1") in #cmd("emio.toml"), and start again. The disks
-are now on channel 2 only. CP finds nothing at 1A0, but the disk can still be attached by this
-number, and its user works with it as before:
+are now on channel 2 only. CP finds nothing at 1A0 and calls this address offline, but the disk can still be
+attached by this number, and its user works with it as before:
 
-#shot("ug-own/one-path", ("query dasd free", "DASD 2A0"), ("attach 1a0", "DASD 1A0 ATTACH"))
+#shot("ug-own/one-path", ("query dasd free", "DASD 2A0"), ("attach 1a0", "DASD 1A0 ATTACH"), ("query 1a0", "DASD 1A0 OFFLINE"))
 
 === A Disk on Two Control Units <ug-own-paths-units>
 
@@ -698,7 +709,8 @@ So each CPC has everything for itself:
 - its own directory, with its own #cmd("cpc.toml"), IOCP source and #cmd("emio.toml")\;
 - its own CPUs and its own storage. Two CPCs with 16 MiB take 32 MiB of your host;
 - its own process on your host, a #cmd("ferrite run") in a window of its own or a Support Element of its
-  own. If one ends or fails, the other does not notice;
+  own. If one ends or fails, the other goes on. It notices only if you have connected the two
+  (@ug-own-second-connect);
 - its own console and its own ports.
 
 What would you want it for? You can try a change on one MVS while the other goes on working, run MVS and VM/370 at
@@ -787,7 +799,8 @@ connect = \"127.0.0.1:5000\"")
 @ug-connect-ctca has more, also for two CPCs on two hosts. The adapter is only the cable: a program in each system has to use
 it.
 
-Start MVSCE first, since it has the disk. When TWO starts, #cmd("FE0217I") tells that it has found both:
+Start MVSCE first, since it has the disk, and end it last: without MVSCE the disk is not operational for TWO, until
+the server is there again (#cmd("FE0218W"), #cmd("FE0217I")). When TWO starts, #cmd("FE0217I") tells that it has found both:
 
 #shot("ug-own/second", "$ ferrite", ("FE0217I", "FE0217I device 154"))
 
