@@ -185,7 +185,8 @@ With VM/370 ask for one number, as in #cmd("/query 150"). The answer
 know the number, it takes it for a userid, and answers that this user is not logged on.
 
 The examples in the next sections use numbers that MVS/CE knows and that are free in a
-CPC made with #cmd("--from mvsce"). They were all tried there. For another system take its
+CPC made with #cmd("--from mvsce"). They were tried there, but the disk with fixed blocks
+was tried with VM/370 Community Edition. For another system take its
 own numbers.
 
 *The steps* are always these:
