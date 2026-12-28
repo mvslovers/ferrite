@@ -179,9 +179,9 @@ and a system that looks for it at 152 does not find it.
 
 The numbers of the channel path (01) and of the control unit (011) are not part of the device number. By them the
 statements refer to each other. Give a channel path the number of its channel, as the samples in this book do. For
-the channels 0 to 7 this works, but a byte multiplexer can only be on the paths 00 to 03. Other path numbers are
-limited too, as on the real machine. The number of a
-control unit is your choice.
+the channels 0 to 7 this works, except that a byte multiplexer cannot be on the paths 04 to 07. As on the real machine,
+the path numbers are 00 to 07, 10 to 17, 20 to 27, 40 to 47, 50 to 57 and 60 to 67, and a byte multiplexer can be on
+the first four of the groups that begin with 00, 10, 40 and 50. The number of a control unit is your choice.
 
 === The Four Statements <ug-own-iocds-statements>
 
