@@ -25,6 +25,7 @@
 #   FERRITE_HERCULES_BIN  the programs of the Hercules that
 #                         tools/oracle/hercules.sh PREFIX builds, PREFIX/bin
 #   FERRITE_FUZZ_CASES    the cases of the fuzz test [3000]
+#   FERRITE_FUZZ_SEED     their seed, a decimal number [a fixed one]
 #
 # It runs under bash 3.2, macOS's /bin/bash.
 set -u
@@ -176,6 +177,7 @@ oracle() {
     tests=$(cargo test -q -p ferrite-arch-s370 --test lockstep --test fuzz -- --list |
         sed -nE 's/^((beyond_s370|x370)_.*against_hercules): test$/\1/p')
     [ -n "$tests" ] || return 1
+    echo "random cases: ${FERRITE_FUZZ_CASES:-3000}, seed: ${FERRITE_FUZZ_SEED:-the fixed one}"
     for t in $tests; do
         shares[n % 4]="${shares[n % 4]:-} $t"
         n=$((n + 1))
