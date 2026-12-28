@@ -210,11 +210,6 @@ impl Screen {
             }
         }
         if let Some(log) = &self.log {
-            // A shell command can show the SE API's token, or have had an
-            // SE make one.
-            if m.number == number::SHELL {
-                log.keep_out_file();
-            }
             log.message(&m.to_string());
         }
         match &self.window {

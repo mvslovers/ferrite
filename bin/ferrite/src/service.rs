@@ -308,6 +308,11 @@ impl Service {
         output: &str,
         status: Option<i32>,
     ) {
+        // A shell command can have had an SE make its API's token, and the
+        // program that gets the output can print it.
+        if let Some(log) = self.screen.log() {
+            log.keep_out_file();
+        }
         let ended = match status {
             Some(s) => Message::info(
                 number::SHELL,
@@ -444,6 +449,51 @@ mod tests {
         let (out, status) = run_shell("true", Path::new("/no/such/directory"));
         assert_eq!(status, None);
         assert!(out.starts_with("sh true: "), "{out}");
+    }
+
+    /// The SE API's token that a program gets by its shell command, and
+    /// then prints, is not in the log.
+    #[test]
+    fn a_token_in_a_response_is_not_logged() {
+        struct Cpc;
+        impl Orders for Cpc {
+            fn cpus(&self) -> u16 {
+                1
+            }
+            fn order(&mut self, _: OrderKind) -> Result<ferrite_control::ReplyKind, String> {
+                Err("no CPC".into())
+            }
+        }
+
+        let path = std::env::temp_dir().join(format!("ferrite-response-{}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(
+            path.join("cpc.toml"),
+            "name = \"T\"\nmodel = \"3033\"\nstorage = 1\n",
+        )
+        .unwrap();
+        let dir = CpcDirectory::open(&path).unwrap();
+        let (screen, _) = Screen::plain().logged(&path, "CPC T");
+        let (inputs, _ends) = std::sync::mpsc::channel();
+        let mut service = Service::new(screen.clone(), inputs);
+        let request = Diagnose8 {
+            id: 7,
+            text: Vec::new(),
+            buffer: Some(100),
+        };
+        service
+            .shells
+            .insert(1, Waiter::Program(Task::new(0, &request)));
+
+        let token = "0123456789abcdef".repeat(4);
+        std::fs::write(path.join("se.token"), format!("{token}\n")).unwrap();
+        service.shell_ended(&mut Cpc, &dir, "", 1, &token, Some(0));
+        screen.printed(format!("GOT {token}\n"), false);
+        screen.close();
+        let log = std::fs::read_to_string(path.join("logs/run.log")).unwrap();
+        let _ = std::fs::remove_dir_all(&path);
+        assert!(log.contains("GOT (the SE API's token)\n"), "{log}");
+        assert!(!log.contains(&token), "{log}");
     }
 
     #[test]
