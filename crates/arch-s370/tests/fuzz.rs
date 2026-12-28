@@ -5236,14 +5236,16 @@ fn per_events(case: &Case) -> u32 {
 }
 
 /// Hercules and PER (GA22-7000-10, pp. 4-15 to 4-23): SHIFT LEFT SINGLE
-/// and SHIFT LEFT DOUBLE cause no general-register-alteration event, EDMK
-/// one for GR1 even without a mark (H19); SUPERVISOR CALL is not followed
+/// and SHIFT LEFT DOUBLE cause no general-register-alteration event, nor
+/// do LOAD POSITIVE and LOAD COMPLEMENT that overflow, EDMK causes one
+/// for GR1 even without a mark (H19); SUPERVISOR CALL is not followed
 /// by the PER program interruption (H20); the PER address of a storage- or
 /// register-alteration event of an EX target is that of the next
 /// instruction (H21), and so it is for the target of EXECUTE RELATIVE
 /// LONG; an event of SSM or STNSM that turns PER off, or of LCTL that
-/// turns the event's mask in CR9 off, is not reported (H22). Such cases
-/// are skipped.
+/// turns the event's mask in CR9 off, is not reported (H22); STORE
+/// CONTROL's storage-alteration event goes by single bytes of the operand
+/// (H229). Such cases are skipped.
 fn per_deviation(case: &Case) -> bool {
     let events = per_events(case);
     let Some(t) = executed(case) else {
@@ -5310,7 +5312,48 @@ fn per_deviation(case: &Case) -> bool {
         && ((matches!(t[0], 0x8B | 0x8F | 0xDF) || beyond) && register
             || matches!(t[0], 0x0A | 0x80 | 0xAC)
             || t[0] == 0xB7 && events & !event_masks_after(case) != 0
+            || register && load_overflow_without_event(case, &t)
+            || t[0] == 0xB6 && events & 0x2 != 0 && stctl_past_the_first_byte(case, &t)
             || execute_type(case) && events & 0x3 != 0)
+}
+
+/// LOAD POSITIVE or LOAD COMPLEMENT of the maximum negative number, with
+/// the fixed-point-overflow mask off and PER's general-register mask on for
+/// R1. The number is placed in R1, which is the event (GA22-7000-10,
+/// p. 4-20); Hercules reports none (H19).
+fn load_overflow_without_event(case: &Case, t: &[u8; 6]) -> bool {
+    let (r1, r2) = (t[1] >> 4, usize::from(t[1] & 0xF));
+    matches!(t[0], 0x10 | 0x13)
+        && case.gpr[r2] == 0x8000_0000
+        && case.psw[2] & 0x08 == 0
+        && case.per[0] & (0x8000 >> r1) != 0
+}
+
+/// STORE CONTROL that stores into PER's storage area, but neither the
+/// operand's first byte nor the first one of the next block of 2K: the
+/// storage-alteration event occurs when "all or part of an operand" is
+/// stored within the area (GA22-7000-10, p. 4-19), and Hercules looks at
+/// those two bytes alone (H229). Whether there is an event is found by what
+/// Ferrite does.
+fn stctl_past_the_first_byte(case: &Case, t: &[u8; 6]) -> bool {
+    let (mut cpu, mem) = setup(case);
+    cpu.step(&mem);
+    // The PER code at location 150, bit 2.
+    if cpu.settle(&mem).is_err() || mem.read_u8(150).unwrap_or(0) & 0x20 == 0 {
+        return false;
+    }
+    let (start, end) = (case.per[1] & 0x00FF_FFFF, case.per[2] & 0x00FF_FFFF);
+    let in_area = |a: u32| {
+        if start <= end {
+            (start..=end).contains(&a)
+        } else {
+            a >= start || a <= end
+        }
+    };
+    let (first, _) = operand_windows(t, &case.gpr)[0];
+    let registers = u32::from((t[1] & 0xF).wrapping_sub(t[1] >> 4) & 0xF) + 1;
+    let block = (first + 4 * registers - 1) & 0x00FF_F800;
+    !in_area(first) && (block <= first || !in_area(block))
 }
 
 /// PER's event masks (CR9 bits 0-3) after a case's instruction.
@@ -6420,6 +6463,14 @@ fn compare(oracle: &mut Client, case: &Case) -> Option<String> {
     if let Step::Unimplemented(what) = &step {
         if execute_type(case) {
             return None; // an EX target outside the implemented set
+        }
+        // The instruction stored over the program new PSW, and an
+        // interruption takes that one: if it is invalid, its specification
+        // exception takes it again, without an end.
+        let mut new_psw = [0u8; 8];
+        mem.read(0x68, &mut new_psw).unwrap();
+        if what.contains("interruption loop") && new_psw != WAIT_PROGRAM {
+            return None;
         }
         return Some(format!("Ferrite: unimplemented: {what}"));
     }
