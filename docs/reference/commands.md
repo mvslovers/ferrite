@@ -1347,7 +1347,7 @@ its line says. What is typed most has [short forms](#short-forms).
 | `dump FILE` | All of storage to FILE, the keys to FILE.keys, the CPUs' states to FILE.txt (`FERRITE DUMP 1`), and the compares' trace, when it has entries, to FILE.trace (`FERRITE TRACE 1`, a comment line, then `display trace`'s lines); FILE relative to the CPC directory |
 | `script FILE` | Run the steps of FILE in the background (below) |
 | `sh COMMAND` | A host shell command, `sh -c` in the CPC directory, with `[diag8] shell = true` in `cpc.toml`: its output and exit status when it ends (FE0313I); `ferrite run` goes on meanwhile |
-| `help [COMMAND]` | The commands, a line each with its short forms; with COMMAND that command's syntax, its operands with what holds without them, its short forms and examples to copy: `help compare`, `help display storage`, `help dr`. A first word that several commands have shows each of them (`help display`). What follows the command is ignored, so that `help` can be put before a line that was refused. A word that is no command is refused (FE0300E). A program may give it too, also for the commands that DIAGNOSE X'008' refuses |
+| `help [COMMAND]` | The commands, a line each with its short forms; with COMMAND that command's syntax, its operands with what holds without them, its short forms and examples to copy: `help compare`, `help display storage`, `help dr`. A first word that several commands have shows each of them (`help display`). What follows the command is ignored, so that `help` can be put before a line that was refused. A word that is no command is refused (FE0300E). Under `ferrite run` a program may give it too, also for the commands that DIAGNOSE X'008' refuses |
 | `quit` | End, closing all media; typed by a person while a system is up, it asks once (FE0221W): `quit` again ends (above) |
 | `quit force` | End at once, closing all media, without the question |
 
@@ -1759,8 +1759,8 @@ The console's [short forms](#short-forms) are taken as well: `do MVS1 dp`,
   `compare store 1`. The same rule holds, and `do MVS1 s c` is
   `start c` in any case.
 - With a CPC named like a short form, a mistyped command can be read as
-  that short form's: with a CPC `A`, `do A strage 0 00` shows the usage of
-  `alter`. Nothing is sent.
+  that short form's: with a CPC `A`, `do A stpo` shows the usage of `alter`,
+  and after it what is wrong with `stpo`. Nothing is sent.
 - Where a line can be read both ways and `--se` or `FERRITE_SE` names the
   SE, the CPC is taken only as its name is written, with its case. For a CPC
   `C`, `do C s 1` starts CPU 1, but `do c s 1` is `compare store 1`: it sets

@@ -454,14 +454,14 @@ mod tests {
             "alter gpr 1 00000001",
         ),
         (
-            "display storage absolute|real|virtual ADDR [LEN] [cpu N]",
+            "display storage absolute|real|virtual ADDR[.LEN] [cpu N]",
             "display storage absolute 0 10",
         ),
         (
             "alter storage absolute|real|virtual ADDR HEX [cpu N]",
             "alter storage absolute 0 00",
         ),
-        ("display key ADDR [LEN]", "display key 0"),
+        ("display key ADDR[.LEN]", "display key 0"),
         ("dump FILE", "dump core"),
         ("compare", "compare"),
         (

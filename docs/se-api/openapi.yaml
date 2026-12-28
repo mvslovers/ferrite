@@ -1267,7 +1267,7 @@ paths:
         or translation applies; the reply names it for a real or virtual
         address.
       x-ferrite-role: system-programmer
-      x-ferrite-command: display storage absolute|real|virtual ADDR [LEN] [cpu N]
+      x-ferrite-command: display storage absolute|real|virtual ADDR[.LEN] [cpu N]
       parameters:
         - { $ref: "#/components/parameters/space" }
         - { $ref: "#/components/parameters/address" }
@@ -1325,7 +1325,7 @@ paths:
         6), a byte for each 2K block from the one that holds `address`, as
         far as storage goes; none at all is 422 (`address`).
       x-ferrite-role: system-programmer
-      x-ferrite-command: display key ADDR [LEN]
+      x-ferrite-command: display key ADDR[.LEN]
       parameters:
         - { $ref: "#/components/parameters/address" }
         - { $ref: "#/components/parameters/length" }
