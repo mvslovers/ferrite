@@ -48,3 +48,9 @@ Some facilities of the CPU are absent or not complete:
   TSO.
 - **VM/370 Community Edition needs its 3274 as a B unit** (`model =
   "21B"`); `ferrite cpc new --from vm370ce` sets it, an import does not.
+  Its CP does not work with a D unit, and this stays the default until a
+  release of the Community Edition does. Patches to CP for a D unit are in
+  the issues 188 and 192 of
+  [s390guy/vm370](https://github.com/s390guy/vm370); with them, displays of
+  the models 2 to 5 worked on a D unit of Ferrite 1.1.0. The User's Guide
+  shows the way, in "VM/370 and the 3274 Control Unit".

@@ -1,0 +1,29 @@
+* A small machine for VM/370 Community Edition
+         ID    MSG1='SMALL VM/370'
+* Channel 0 for the slow devices, 1 to 6 for disks and tapes
+         CHPID PATH=((00,0,0)),TYPE=BY
+         CHPID PATH=((01,1,0),(02,2,0),(03,3,0),(04,4,0)),TYPE=BL
+         CHPID PATH=((05,5,0),(06,6,0)),TYPE=BL
+* The operator's console, 009
+         CNTLUNIT CUNUMBR=001,PATH=00,SHARED=N,UNIT=3215,              X
+               UNITADD=((09,1))
+         IODEVICE ADDRESS=009,UNIT=3215,CUNUMBR=001
+* A reader, a punch and a printer, 00C to 00E
+         CNTLUNIT CUNUMBR=000,PATH=00,SHARED=N,UNIT=2821,              X
+               UNITADD=((0C,3))
+         IODEVICE ADDRESS=00C,UNIT=3505,CUNUMBR=000
+         IODEVICE ADDRESS=00D,UNIT=3525,CUNUMBR=000
+         IODEVICE ADDRESS=00E,UNIT=1403,CUNUMBR=000
+* Eight displays, 0C0 to 0C7
+         CNTLUNIT CUNUMBR=002,PATH=00,SHARED=N,UNIT=3274,              X
+               UNITADD=((C0,8))
+         IODEVICE ADDRESS=(0C0,8),UNIT=3278,MODEL=2,CUNUMBR=002
+* Two tape drives, 480 and 481
+         CNTLUNIT CUNUMBR=040,PATH=04,SHARED=N,UNIT=3803,              X
+               UNITADD=((80,2))
+         IODEVICE ADDRESS=(480,2),UNIT=3420,CUNUMBR=040
+* The disks, 6A0 to 6A8, 6B0 and 6B1
+         CNTLUNIT CUNUMBR=060,PATH=06,SHARED=N,UNIT=3880,              X
+               UNITADD=((A0,18))
+         IODEVICE ADDRESS=(6A0,9),UNIT=3350,CUNUMBR=060
+         IODEVICE ADDRESS=(6B0,2),UNIT=3350,CUNUMBR=060

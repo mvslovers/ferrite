@@ -114,6 +114,105 @@ A system uses them only if its CP was generated for them. The assists for CP mus
 #cmd("docs/reference/facilities.md") in Ferrite's repository says what each one does and for which
 system.
 
+== Building the CP Nucleus <ug-vm-nucleus>
+
+#idx("nucleus", "of CP")
+#idx("CP", "building")
+CP is one program, the _nucleus_, which lies ready to load on a disk. If you change one of its modules, such as the
+list of devices DMKRIO, you assemble this module and build the nucleus anew. VM/370 Community Edition has all that
+is needed for it, and it takes a few minutes.
+
+#note[A nucleus with a mistake in it does not load. Copy the CPC first (@ug-own-copy), and make the
+change in the copy.]
+
+Log on as MAINT (password CPCMS). The first command makes the disks with CP's source and tools available. The second one takes the
+disk 094, where the changed modules belong, as the disk A, so that you can write to it:
+
+#screen("vmsetup cp
+access 094 a")
+
+Now make your change. For DMKRIO that is #cmd("edit dmkrio assemble"). Then assemble the module:
+
+#screen("vmfasm dmkrio dmkhrc")
+
+It must end with #cmd("DMKRIO TEXT CREATED") and the return code 4, although #cmd("ERROR ASMBLING DMKRIO") stands
+above it. The four statements that it counts are the 3375 and 3390 disks of the release, whose types the macro does not know. Any
+other message is about your change. Other modules end with #cmd("Ready;") alone.
+
+The nucleus goes the way of a deck of cards: #cmd("vmfload") punches it, the punch leads to your own reader, and you load
+from there. So the reader must be empty. #cmd("query reader all") shows what is in it, and #cmd("purge reader all")
+deletes all of it. The build leaves its load map in the reader, so do this before each build:
+
+#screen("purge reader all
+spool punch *
+spool printer *
+vmfload cpload dmkhrc
+ipl 00c clear")
+
+The last command loads a small program that writes the nucleus to the disk of the system. It is done when it says
+#cmd("Nucleus loaded on VM50-1") and CP reports a disabled wait. Log off, shut VM down (@ug-vm-vm370), and start the CPC
+again. It loads the new CP.
+
+== VM/370 and the 3274 Control Unit <ug-vm-3274>
+
+#idx("3274", "and VM/370")
+#idx("PRG006")
+Displays are behind a control unit, the 3274, and there were two kinds of it. The _B unit_ is the older one. The _D unit_ came
+later and has more abilities: a program can ask the display for its size and its colors. Ferrite's 3274 is a D
+unit unless you say otherwise.
+
+The CP of VM/370 Community Edition does not work with a D unit. It can fail as soon as a display connects, with the message
+#cmd("DMKDMP908I") and the code PRG006. Therefore the CPC that #cmd("ferrite cpc new --from vm370ce")
+makes has B units, by this entry in #cmd("cpc.toml") for each 3274:
+
+#screen("[control-unit.\"002\"]
+model = \"21B\"")
+
+Leave it so, and you need to do nothing. The B unit stays the default until a release of the Community Edition
+works with a D unit. If you have imported VM/370 from Hercules, the import has
+written these entries with the model 41D, a D unit: change it to 21B. If you made the CPC yourself, add an entry for each
+control unit with displays, or change the one that is there. A second entry for the same control unit is an error.
+The number is that of #cmd("CUNUMBR") in the IOCP source.
+
+There is one exception: a control unit whose displays belong to a guest that needs a D unit, as for TSO in
+@ug-vm-guest. Do not log on to VM itself at those displays.
+
+*If you want a D unit.* #idx("HRC083DK")There are patches that make CP work with one: the update
+HRC083DK for the modules HDKD8C and HDKD58, in the issues 188 and 192 of the repository
+#link("https://github.com/s390guy/vm370")[s390guy/vm370] on GitHub. They are not in the release V1R1.2 of the Community
+Edition. With them, displays of the models 2 to 5 worked on a D unit of Ferrite 1.1.0.
+
++ Fetch the four files from the issues: for each of the two modules, one of the type AUXHRC and one of the type HRC083DK.
+
++ Make one deck of them, for example #cmd("patches.deck") in the CPC directory. The first line sends it to MAINT, and
+  a line with #cmd(":READ") stands before each file and gives it its name:
+
+  #screen("USERID MAINT
+:READ  HDKD8C   AUXHRC   A1
+(the lines of this file)
+:READ  HDKD8C   HRC083DK A1
+(the lines of this file)
+:READ  HDKD58   AUXHRC   A1
+(the lines of this file)
+:READ  HDKD58   HRC083DK A1
+(the lines of this file)")
+
++ Log on as MAINT and empty its reader with #cmd("purge reader all"). A load map from an earlier build would be
+  read in place of the deck. Do it now, since later it would delete the deck too.
+
++ Start the card reader at the console with #cmd("/") and then #cmd("/start 00c"), and put the deck into it with
+  #cmd("mount 00C patches.deck").
+
++ Build the nucleus as in @ug-vm-nucleus. In place of the edit and the one assembly, read the deck and
+  assemble both modules:
+
+  #screen("readcard *
+vmfasm hdkd8c dmkhrc
+vmfasm hdkd58 dmkhrc")
+
++ Shut VM down and end the run. Only now take the lines #cmd("model = \"21B\"") out of #cmd("cpc.toml"), and start
+  the CPC again.
+
 == MVS as a Guest <ug-vm-guest>
 
 #idx("guest", "MVS")
@@ -265,16 +364,10 @@ Then #cmd("logoff") ends the guest. VM goes on, and you shut it down as in @ug-v
 Most of these are the behavior of the systems, not of Ferrite. If you meet one, you know
 where to look.
 
-*VM/370 Community Edition can stop with DMKDMP908I and PRG006 after a display connects.* #idx("PRG006")It does
-not happen each time. Its CP cannot work with a 3274 control unit of the newer kind, which Ferrite has by default. The
-CPC that #cmd("ferrite cpc new") makes has the older kind. If you have imported VM/370 from
-Hercules, or made your own CPC, set it yourself in #cmd("cpc.toml") for each control unit with
-displays that you use:
-
-#screen("[control-unit.\"002\"]
-model = \"21B\"")
-
-The number is that of #cmd("CUNUMBR") in the IOCP source.
+*VM/370 Community Edition can stop with DMKDMP908I and PRG006 after a display connects.* It does
+not happen each time. Its CP cannot work with a 3274 of the newer kind, a D unit. A CPC that you
+imported or made yourself has one unless you changed it.
+@ug-vm-3274 tells how to change it.
 
 *An MVS 3.8j guest stops at its load with wait state 064, with the facility
 #cmd("storage-key-4k-byte-block").* #idx("wait state", "064")A newer CP than that of VM/370 can then
