@@ -394,6 +394,15 @@ fn the_last_message() {
          at its prompt"
     );
 
+    // The example is a disk that can be loaded from: in channel set 0.
+    volume(&d.join("other.3350"), "3350", "2");
+    let (_, said, _) = import(
+        "NUMCPU 2\n0580 3420 *\n1:0140 3350 other.3350 cu=3880\n0250 3350 res.3350 cu=3880\n",
+        Path::new("sets"),
+        &[],
+    );
+    assert!(said.contains("as `address = \"250\"` that names"), "{said}");
+
     // Failures: the directory is there, and no configuration.
     let (code, said, error) = import(disk, Path::new("none"), &[]);
     assert_eq!((code, said.as_str()), (Some(1), ""));

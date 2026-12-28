@@ -168,11 +168,12 @@ fn ending(cpc: &Cpc, directory: &Path, run: &str, messages: &[Message]) -> Messa
         }
         Some(_) => cpc.load_at_power_on,
         None => {
-            // A disk that the configuration has, as the example.
+            // A disk that the configuration has, as the example; the load
+            // is from channel set 0.
             let disk = cpc
                 .devices
                 .values()
-                .find(|d| d.class == map::Class::Dasd && d.backend.is_some())
+                .find(|d| d.class == map::Class::Dasd && d.backend.is_some() && d.set == 0)
                 .map_or(0x150, |d| d.number);
             first.push(format!(
                 "make the file profiles/load/default.toml in the CPC directory, with a line such \
