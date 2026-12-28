@@ -33,7 +33,14 @@ pub fn left_over(
     if left.is_empty() {
         return messages;
     }
-    if let Some(source) = of_source(dir, slot) {
+    let mut unread = Vec::new();
+    // `ferrite run` refuses a source with errors; the SE's CPC process does
+    // not read it, and the device may be in it.
+    let source = of_source(dir, slot).unwrap_or_else(|_| {
+        unread.push(format!("{slot}.iocp"));
+        None
+    });
+    if let Some(source) = source {
         let unbuilt: Vec<u16> = left.intersection(&source).copied().collect();
         if !unbuilt.is_empty() {
             left.retain(|n| !source.contains(n));
@@ -50,7 +57,6 @@ pub fn left_over(
     if left.is_empty() {
         return messages;
     }
-    let mut unread = Vec::new();
     let others = match other_slots(dir, slot) {
         Ok(others) => others,
         Err(_) => {
@@ -61,11 +67,16 @@ pub fn left_over(
     for other in &others {
         // Its source as well as its IOCDS as built: a power-on reset from
         // it may build it first.
-        let found = [of_source(dir, other), of_built(dir, other)];
-        if found.iter().all(Option::is_none) {
-            unread.push(format!("IOCDS {other}"));
+        let source = of_source(dir, other);
+        let built = of_built(dir, other);
+        if source.is_err() {
+            unread.push(format!("{other}.iocp"));
         }
-        for n in found.into_iter().flatten().flatten() {
+        // One that a good source would build anew is not missed.
+        if built.is_err() && !matches!(source, Ok(Some(_))) {
+            unread.push(format!("{other}.iocds"));
+        }
+        for n in [source, built].into_iter().flatten().flatten().flatten() {
             left.remove(&n);
         }
     }
@@ -74,7 +85,7 @@ pub fn left_over(
         let unread = if unread.is_empty() {
             String::new()
         } else {
-            format!(" ({} could not be read)", unread.join(", "))
+            format!(" (not looked at because of errors: {})", unread.join(", "))
         };
         messages.push(Message::warning(
             number::ENTRY_LEFT_OVER,
@@ -131,16 +142,26 @@ fn numbers(iocds: &Iocds) -> BTreeSet<u16> {
     iocds.devices.iter().map(|d| d.number).collect()
 }
 
-/// The devices of a slot's source; `None` without one, or with errors.
-fn of_source(dir: &CpcDirectory, slot: &str) -> Option<BTreeSet<u16>> {
-    let source = dir.iocp_source(slot).ok()?;
-    iocp::compile(&source).0.as_ref().map(numbers)
+/// A file of a slot that is there and has no devices to give: it has
+/// errors, or cannot be read.
+struct Unread;
+
+/// The devices of a slot's source, `None` without one.
+fn of_source(dir: &CpcDirectory, slot: &str) -> Result<Option<BTreeSet<u16>>, Unread> {
+    let Some(source) = dir.read_slot_file(slot, "iocp").map_err(|_| Unread)? else {
+        return Ok(None);
+    };
+    let iocds = iocp::compile(&source).0.ok_or(Unread)?;
+    Ok(Some(numbers(&iocds)))
 }
 
-/// The devices of a slot's IOCDS as built; `None` without a usable one.
-fn of_built(dir: &CpcDirectory, slot: &str) -> Option<BTreeSet<u16>> {
-    let text = dir.read_slot_file(slot, "iocds").ok()??;
-    slot_iocds::read(&text).ok().map(|s| numbers(&s.iocds))
+/// The devices of a slot's IOCDS as built, `None` without one.
+fn of_built(dir: &CpcDirectory, slot: &str) -> Result<Option<BTreeSet<u16>>, Unread> {
+    let Some(text) = dir.read_slot_file(slot, "iocds").map_err(|_| Unread)? else {
+        return Ok(None);
+    };
+    let stored = slot_iocds::read(&text).map_err(|_| Unread)?;
+    Ok(Some(numbers(&stored.iocds)))
 }
 
 /// The slots of `dir` but `slot` that have a source or an IOCDS.

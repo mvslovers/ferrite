@@ -107,17 +107,25 @@ fn an_entry_for_another_iocds_of_the_cpc_is_not_told() {
 }
 
 #[test]
-fn an_iocds_that_cannot_be_read_is_named() {
+fn a_source_with_errors_or_an_iocds_that_cannot_be_read_is_named() {
     let dir = Scratch::new("entries-unread");
     cpc(&dir, &[print_file("00E"), print_file("01A")].concat());
-    slot(&dir, "A1", "         IODEVICE ADDRESS=XYZ\n");
-    assert_eq!(
-        warnings(&dir, false),
-        [
-            "FE0121W emio.toml: device 01A: in no IOCDS of the CPC (IOCDS A1 could not be read): \
-             passed over; compare with the IOCP source"
-        ]
-    );
+    let told = |files: &str| {
+        format!(
+            "FE0121W emio.toml: device 01A: in no IOCDS of the CPC (not looked at because of \
+             errors: {files}): passed over; compare with the IOCP source"
+        )
+    };
+    let wrong = "         IODEVICE ADDRESS=XYZ\n";
+    slot(&dir, "A1", wrong);
+    std::fs::write(dir.join("iocds/A2.iocds"), "no IOCDS\n").unwrap();
+    assert_eq!(warnings(&dir, false), [told("A1.iocp, A2.iocds")]);
+    // The source of the slot in use, under the SE: the IOCDS built before
+    // is used, and the device added since is in the source with the error.
+    std::fs::remove_file(dir.join("iocds/A1.iocp")).unwrap();
+    std::fs::remove_file(dir.join("iocds/A2.iocds")).unwrap();
+    slot(&dir, "A0", &(source(&["00E", "01A"]) + wrong));
+    assert_eq!(warnings(&dir, true), [told("A0.iocp")]);
 }
 
 #[test]
