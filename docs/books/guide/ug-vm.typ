@@ -140,9 +140,11 @@ above it. The four statements that it counts are the 3375 and 3390 disks of the 
 other message is about your change. Other modules end with #cmd("Ready;") alone.
 
 The nucleus goes the way of a deck of cards: #cmd("vmfload") punches it, the punch leads to your own reader, and you load
-from there. So the reader must be empty; #cmd("query reader all") shows what is in it.
+from there. So the reader must be empty. #cmd("query reader all") shows what is in it, and #cmd("purge reader all")
+deletes all of it. The build leaves its load map in the reader, so do this before each build:
 
-#screen("spool punch *
+#screen("purge reader all
+spool punch *
 spool printer *
 vmfload cpload dmkhrc
 ipl 00c clear")
@@ -166,8 +168,11 @@ makes has B units, by this entry in #cmd("cpc.toml") for each 3274:
 #screen("[control-unit.\"002\"]
 model = \"21B\"")
 
-Leave it so, and you need to do nothing. If you have imported VM/370 from Hercules, or made your own CPC, add the
-entry yourself for each control unit with displays. The number is that of #cmd("CUNUMBR") in the IOCP source.
+Leave it so, and you need to do nothing. The B unit stays the default until a release of the Community Edition
+works with a D unit. If you have imported VM/370 from Hercules, the import has
+written these entries with the model 41D, a D unit: change it to 21B. If you made the CPC yourself, add an entry for each
+control unit with displays, or change the one that is there. A second entry for the same control unit is an error.
+The number is that of #cmd("CUNUMBR") in the IOCP source.
 
 There is one exception: a control unit whose displays belong to a guest that needs a D unit, as for TSO in
 @ug-vm-guest. Do not log on to VM itself at those displays.
@@ -182,7 +187,7 @@ Edition. With them, displays of the models 2 to 5 worked on a D unit of Ferrite 
 + Make one deck of them, for example #cmd("patches.deck") in the CPC directory. The first line sends it to MAINT, and
   a line with #cmd(":READ") stands before each file and gives it its name:
 
-  #screen("ID MAINT
+  #screen("USERID MAINT
 :READ  HDKD8C   AUXHRC   A1
 (the lines of this file)
 :READ  HDKD8C   HRC083DK A1
@@ -192,7 +197,10 @@ Edition. With them, displays of the models 2 to 5 worked on a D unit of Ferrite 
 :READ  HDKD58   HRC083DK A1
 (the lines of this file)")
 
-+ Start the reader at the console with #cmd("/") and then #cmd("/start 00c"), and put the deck into it with
++ Log on as MAINT and empty its reader with #cmd("purge reader all"). A load map from an earlier build would be
+  read in place of the deck. Do it now, since later it would delete the deck too.
+
++ Start the card reader at the console with #cmd("/") and then #cmd("/start 00c"), and put the deck into it with
   #cmd("mount 00C patches.deck").
 
 + Build the nucleus as in @ug-vm-nucleus. In place of the edit and the one assembly, read the deck and

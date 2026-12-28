@@ -179,9 +179,8 @@ and a system that looks for it at 152 does not find it.
 
 The numbers of the channel path (01) and of the control unit (011) are not part of the device number. By them the
 statements refer to each other. Give a channel path the number of its channel, as the samples in this book do. For
-the channels 0 to 7 this works, except that a byte multiplexer cannot be on the paths 04 to 07. As on the real machine,
-the path numbers are 00 to 07, 10 to 17, 20 to 27, 40 to 47, 50 to 57 and 60 to 67, and a byte multiplexer can be on
-the first four of the groups that begin with 00, 10, 40 and 50. The number of a control unit is your choice.
+the channels 0 to 7 this works, except that a byte multiplexer cannot be on the paths 04 to 07. The number of a control
+unit is your choice.
 
 === The Four Statements <ug-own-iocds-statements>
 
@@ -201,9 +200,10 @@ the first four of the groups that begin with 00, 10, 40 and 50. The number of a 
 #deflist(width: 1.4in,
   [#cmd("PATH=")], [One group for each path: the number of the path, the number of the channel, and
     the channel set, which is 0. #cmd("PATH=((01,1,0),(02,2,0))") defines the paths 01 and 02 as the channels 1
-    and 2.],
+    and 2. As on the real machine, the path numbers are 00 to 07, 10 to 17, 20 to 27, 40 to 47, 50 to 57 and 60 to 67.],
   [#cmd("TYPE=")], [#cmd("BY") for a byte multiplexer, the channel for slow devices such as
-    readers, printers and consoles; #cmd("BL") for a block multiplexer, the channel for disks and tapes.],
+    readers, printers and consoles; #cmd("BL") for a block multiplexer, the channel for disks and tapes. A byte multiplexer
+    can be on the paths 00 to 03, 10 to 13, 40 to 43 and 50 to 53.],
 )
 
 Channel 0 is the byte multiplexer by custom. The channel numbers must have no gap. If your system has disks on
@@ -221,9 +221,8 @@ channel 6, define the channels 1 to 5 too, even if nothing is on them.
   [#cmd("UNITADD=")], [The unit addresses it answers to: the first one, and how many.
     #cmd("UNITADD=((50,4))") is 50 to 53. It may have more addresses than devices, and several groups:
     #cmd("UNITADD=((50,4),(60,8))").],
-  [#cmd("SHARED=")], [Whether all devices of the control unit share one subchannel, so that only one of
-    them can work at a time. Always code #cmd("N"): devices then work side by side, and on a byte multiplexer nothing else is
-    allowed.],
+  [#cmd("SHARED=")], [Always code #cmd("N"), so that the devices of the control unit can work side by side. With
+    #cmd("Y") only one of them could work at a time.],
 )
 
 #idx("IODEVICE statement")
@@ -544,7 +543,11 @@ _two-channel switch_ and was then connected to two channels. If one channel was 
 broken, the system reached the same disks over the other. Ferrite has this too. Each disk
 then has two addresses: 1A0 over channel 1 is the same drive as 2A0 over channel 2.
 
-The example adds two 3380 disks to a CPC of VM/370 Community Edition with the name VMPATH. The machine is one half of the work, the system is
+The example adds two 3380 disks to a CPC of VM/370 Community Edition. Make one for it:
+
+#screen("ferrite cpc new VMPATH --from vm370ce --fetch")
+
+The machine is one half of the work, the system is
 the other: it has to be told that there is a second way.
 
 *The machine.* In #cmd("iocds/A0.iocp") the control unit gets two paths:
