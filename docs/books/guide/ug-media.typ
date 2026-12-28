@@ -186,8 +186,7 @@ know the number, it takes it for a userid, and answers that this user is not log
 
 The examples in the next sections use numbers that MVS/CE knows and that are free in a
 CPC made with #cmd("--from mvsce"). They were tried there, but the disk with fixed blocks
-was tried with VM/370 Community Edition. For another system take its
-own numbers.
+was tried with VM/370 Community Edition. For another system take its own numbers.
 
 *The steps* are always these:
 
@@ -196,7 +195,8 @@ own numbers.
   #cmd("ferrite iocp build .") in the CPC directory.
 + Add the entry to #cmd("emio.toml"). Its order does not matter, but each device may
   have only one entry. Paths begin at the CPC directory, and the directories in them must
-  exist.
+  exist. The examples use #cmd("dasd"), #cmd("tapes") and #cmd("decks")\; make those that
+  your CPC does not have yet.
 + Start the CPC again. The system finds the device when it is loaded.
 
 #idx("file", "in use by a run")
@@ -226,14 +226,16 @@ A disk needs a control unit that can drive it. Give its type as #cmd("UNIT") in 
     [3340], [#cmd("3830") or #cmd("3880")], [],
     [3350, 3375], [#cmd("3880")], [],
     [3380], [#cmd("3880") or #cmd("3990")], [A 3990 takes all models. A 3880 takes the
-      first ones, and needs a feature in #cmd("cpc.toml") for the D, E, J and K.],
+      first ones. With a feature in #cmd("cpc.toml") it takes the D and E as well, and with
+      another one the D, E, J and K, but not the first ones. The device reference has their
+      names.],
     [3390], [#cmd("3990")], [],
     [3310, 3370], [#cmd("3880")], [Disks with fixed blocks.],
   )
 ]
 
 If the two do not fit together, the CPC does not start, and the message says which control
-unit the disk needs. Only for a 2314 and a 3350 Ferrite does not check this, so take care
+unit the disk needs. For a 2314, a 3350 and a 3380 Ferrite does not check this, so take care
 with them.
 
 Ferrite takes the model of a 3380 or 3390 from the size of the image, so you need not name
@@ -242,7 +244,7 @@ write #cmd("MODEL=D") or #cmd("MODEL=J") in the #cmd("IODEVICE"). Without it the
 a first model.
 
 *Example.* MVS/CE has one 3390, at 190. This adds a second one at 191. First make the
-volume. In the CPC directory, make a directory #cmd("dasd") if it has none yet, and then:
+volume, in the CPC directory:
 
 #shot("ug-media/disk-init")
 
@@ -262,7 +264,8 @@ After the next load MVS has the disk online. Ask for two devices from 190 on:
 
 #shot("ug-media/disk-online", ("D U,,,190", "191  3390"))
 
-A job can put a data set there with #cmd("UNIT=3390,VOL=SER=DATA01"). @ug-own-disk goes
+A job can put a data set there with #cmd("UNIT=3390,VOL=SER=DATA01"). On MVS/CE it needs
+#cmd("USER=") and #cmd("PASSWORD=") in its #cmd("JOB") statement for that. @ug-own-disk goes
 through the same steps for a 3350 in more detail, and shows how MVS uses the volume for
 data sets that name none.
 
@@ -328,7 +331,8 @@ power-on:
 backend = \"tape\"
 path = \"tapes/new01.aws\"")
 
-If there is no file of this name, Ferrite makes an empty tape.
+If there is no file of this name, Ferrite makes an empty tape. MVS cannot use it before it has
+a label\; _A new tape_ below shows how to write one.
 
 #tab(caption: [Keys of a tape in emio.toml])[
   #table(columns: (0.95in, 1.2in, 1fr),
@@ -360,7 +364,7 @@ mount the tape on that drive, with #cmd("ro") if the job only reads:
 #screen("mount 101 backup.aws ro")
 
 The job goes on by itself. This is how it looks for a job that writes to the volume
-#cmd("NEW01") on the new drive 110:
+#cmd("NEW01") on the new drive 110. The tape got its label before:
 
 #shot("ug-media/tape-job", ("*IEF233A", "TOTAPE - ENDED"))
 
@@ -566,11 +570,12 @@ Answer with #cmd("/$S PUNCH1"), as here. Until you do, the output waits, and so 
 system.
 
 JES2 punches a separator card before the output of each job. It does no harm if you mount the
-file again: JES2 skips it, and tells you so with #cmd("$HASP125"). If another program is to
-use the cards, enter #cmd("/$T PUNCH1,S=N") before the job. The file then has only the cards of the
-job and a blank card after them.
+file again: JES2 skips it, and tells you so with #cmd("$HASP125"):
 
 #shot("ug-media/punch-binary", ("pch00d.bin", "CARDS    ON READER1"))
+
+If another program is to use the cards, enter #cmd("/$T PUNCH1,S=N") before the job. The file
+then has only the cards of the job and a blank card after them.
 
 *Punching from VM/370.* #idx("card punch", "of VM/370")On VM/370 Community Edition the punch is 00D too, and it writes text, to
 #cmd("punchcards/punch.txt"). CP does not use it until the operator starts it:
