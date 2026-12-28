@@ -21,6 +21,7 @@ use ferrite_mem::{MainStorage, StorageKey};
 
 use crate::cpu::{ADDR_MASK, Cpu, Exec, ProgramException as P, RunState, exc};
 use crate::dat::{Format, Space, Walk};
+use crate::psw::Psw;
 
 /// CR0 bit 3: low-address protection.
 const CR0_LOW_ADDRESS_PROTECTION: u32 = 0x1000_0000;
@@ -38,6 +39,14 @@ static STORAGE_KEY_4K: LazyLock<Option<u8>> = LazyLock::new(|| {
     crate::S370_FACILITIES
         .iter()
         .find(|f| f.id == "storage-key-4k-byte-block")
+        .map(|f| f.index)
+});
+
+/// The catalogue's index of the dual-address-space facility.
+static DUAL_ADDRESS_SPACE: LazyLock<Option<u8>> = LazyLock::new(|| {
+    crate::S370_FACILITIES
+        .iter()
+        .find(|f| f.id == "dual-address-space")
         .map(|f| f.index)
 });
 
@@ -68,6 +77,19 @@ fn aligned(addr: u32, size: u32) -> Exec {
 }
 
 impl Cpu {
+    /// Whether the dual-address-space facility is installed (GA22-7000-10,
+    /// pp. D-2, D-3).
+    fn dual_address_space(&self) -> bool {
+        DUAL_ADDRESS_SPACE.is_some_and(|i| self.facilities.contains(i))
+    }
+
+    /// Whether `psw` is free of early exceptions on this CPU
+    /// (GA22-7000-10, p. 6-9): [`Psw::is_valid`], and bit 16 of an EC-mode
+    /// PSW is one only with the dual-address-space facility.
+    pub(crate) fn accepts(&self, psw: &Psw) -> bool {
+        psw.is_valid() && (!psw.space_control || self.dual_address_space())
+    }
+
     /// The PSW-key mask in CR3 bits 0-15 allows the key `key` (p. 10-41).
     fn key_allowed(&self, key: u8) -> bool {
         self.cr[3] & (0x8000_0000 >> key) != 0
@@ -75,9 +97,10 @@ impl Cpu {
 
     /// Semiprivileged instructions controlled by the PSW-key mask: in the
     /// problem state the key must be allowed (privileged-operation
-    /// exception).
+    /// exception). Without the dual-address-space facility, SPKA is
+    /// privileged whatever the mask (p. 10-41).
     fn check_key_mask(&self, key: u8) -> Exec {
-        if self.psw.problem && !self.key_allowed(key) {
+        if self.psw.problem && !(self.dual_address_space() && self.key_allowed(key)) {
             Err(exc(P::PrivilegedOperation))
         } else {
             Ok(())
@@ -85,9 +108,13 @@ impl Cpu {
     }
 
     /// Semiprivileged instructions controlled by the extraction-authority
-    /// control (CR0 bit 4) in the problem state.
+    /// control (CR0 bit 4) in the problem state. Without the
+    /// dual-address-space facility, IPK is privileged whatever the
+    /// control (p. 10-8).
     fn check_extraction_authority(&self) -> Exec {
-        if self.psw.problem && self.cr[0] & CR0_EXTRACTION_AUTHORITY == 0 {
+        if self.psw.problem
+            && !(self.dual_address_space() && self.cr[0] & CR0_EXTRACTION_AUTHORITY != 0)
+        {
             Err(exc(P::PrivilegedOperation))
         } else {
             Ok(())
@@ -606,7 +633,7 @@ impl Cpu {
     /// exception, ILC of the instruction).
     fn set_system_mask_checked(&mut self, mask: u8) -> Exec {
         self.psw.set_system_mask(mask);
-        if self.psw.is_valid() {
+        if self.accepts(&self.psw) {
             Ok(())
         } else {
             Err(exc(P::Specification))

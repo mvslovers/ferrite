@@ -111,8 +111,9 @@ impl Psw {
 
     /// Whether the PSW is free of early exceptions: in EC mode all
     /// must-be-zero bits are zero (GA22-7000-10, "Exceptions Associated
-    /// with the PSW", p. 6-9). The translation and dual-address-space
-    /// facilities are assumed to be installed.
+    /// with the PSW", p. 6-9). The translation facility is assumed to be
+    /// installed. Bit 16 is the CPU's to judge, which knows whether it has
+    /// the dual-address-space facility (`Cpu::accepts`).
     pub fn is_valid(&self) -> bool {
         !self.ec || self.reserved == 0
     }

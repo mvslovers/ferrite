@@ -25,7 +25,10 @@
 #              model installs it by default
 #              "absent": not modelled, cannot be installed
 #   removable  cpc.toml may remove it: Ferrite models a machine without
-#              it (no standard facility so far)
+#              it
+#   fixed_on   the processor models, by their number, whose machines all had
+#              a removable facility: with one of them as `model` cpc.toml may
+#              not remove it. A model that no manual settles is not here.
 #   requires   the facilities it needs installed; an optional one is
 #              installed with it, and the power-on reset says so (FE0108I)
 #   limits     what of the facility Ferrite does not do as its manual says,
@@ -101,11 +104,29 @@ name = "Direct control"
 source = "GA22-7000-10, Appendix D"
 state = "absent"
 
+# Standard, as on the oracle. The 3033 had it with an optional feature, the
+# 3033 extension (GA22-7000-7, p. D-6), the 3031 with an optional
+# engineering change (GC28-1025-12, p. 2-5); the 115 to 195, the 3032, the
+# 4331 and the early 4341s did not have it (GA22-7000-7, pp. D-5, D-6), the
+# later 4341 Model Group 12 had it as standard, in ECPS:MVS (GC20-2021-2,
+# pp. 128, 129); only the number is compared, so 4341 is not fixed. For the
+# 4361, 9081 and 9083 no manual was found (D265). So a configuration
+# may remove it: the twelve instructions are then operation exceptions,
+# bit 16 of an EC-mode PSW must be zero (GA22-7000-10, p. 6-9), and INSERT
+# PSW KEY and SET PSW KEY FROM ADDRESS are privileged (pp. 10-8, 10-41).
+# Its controls in the control registers then control nothing.
+# It was standard on the 3081 (GA22-7000-7, p. D-6), the 3084
+# (GA22-7088-4, p. 5-2), the 3090 (SA22-7121-6, p. 7-4) and the 4381
+# (GC20-2021-2, pp. 6, 128). GC28-1025-12, p. 2-5, names the 3083 with the
+# 3081 and calls the feature optional on the 3033 alone: taken as standard,
+# as no manual of its own was found.
 [[facility]]
 id = "dual-address-space"
 name = "Dual address space"
-source = "GA22-7000-10, Appendix D, pp. D-2, D-3"
+source = "GA22-7000-10, Appendix D, pp. D-2, D-3; GA22-7000-7, pp. D-5, D-6"
 state = "standard"
+removable = true
+fixed_on = ["3081", "3083", "3084", "3090", "4381"]
 
 # IPTE, TPROT, the common segment and low-address protection. Appendix
 # D (p. D-3) counts the twelve MVS-dependent instructions in it too; in

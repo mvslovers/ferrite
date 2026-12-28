@@ -22,7 +22,8 @@ pub struct Cpc {
     /// The CPC name.
     pub name: String,
     /// The processor model, such as `3033` (informational until the model
-    /// catalog exists).
+    /// catalog exists, except that a facility which every machine of the
+    /// model had cannot be removed).
     #[serde(default)]
     pub model: String,
     /// Main storage in MiB.
@@ -35,8 +36,8 @@ pub struct Cpc {
     pub cpu_id: Option<String>,
     /// Changes to the standard facilities (D56): an id installs an
     /// optional facility of the catalogue, `-id` removes a standard one
-    /// that the catalogue lets be removed. No model installs an optional
-    /// facility by default.
+    /// that the catalogue lets be removed, and that not every machine of
+    /// `model` had. No model installs an optional facility by default.
     #[serde(default)]
     pub facilities: Vec<String>,
     /// The TN3270 server.

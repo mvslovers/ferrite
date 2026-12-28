@@ -28,6 +28,8 @@ struct FacilityEntry {
     #[serde(default)]
     removable: bool,
     #[serde(default)]
+    fixed_on: Vec<String>,
+    #[serde(default)]
     requires: Vec<String>,
     #[serde(default)]
     members: Vec<String>,
@@ -159,6 +161,18 @@ fn generate_facilities(name: &str, path: &Path, out: &mut String) -> Vec<String>
             "facility {}: only a standard facility is removable",
             f.id
         );
+        assert!(
+            f.fixed_on.is_empty() || f.removable,
+            "facility {}: fixed_on is for a removable one",
+            f.id
+        );
+        for m in &f.fixed_on {
+            assert!(
+                !m.is_empty() && m.chars().all(|c| c.is_ascii_digit()),
+                "facility {}: fixed_on {m:?}: a model's number",
+                f.id
+            );
+        }
         if state == "Standard" {
             standard[index >> 6] |= 1 << (index & 63);
         }
@@ -171,8 +185,8 @@ fn generate_facilities(name: &str, path: &Path, out: &mut String) -> Vec<String>
             out,
             "static {name}_FACILITY_{index}: Facility = Facility {{ index: {index}, id: {:?}, \
              name: {:?}, state: FacilityState::{state}, removable: {}, \
-             requires: &{:?}, members: &{:?}, excludes: &{:?}, limits: {:?} }};",
-            f.id, f.name, f.removable, f.requires, f.members, f.excludes, f.limits,
+             fixed_on: &{:?}, requires: &{:?}, members: &{:?}, excludes: &{:?}, limits: {:?} }};",
+            f.id, f.name, f.removable, f.fixed_on, f.requires, f.members, f.excludes, f.limits,
         )
         .unwrap();
     }

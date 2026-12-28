@@ -42,6 +42,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
   `do ... start` and in `status`, and the SE API as `step` of a CPU, in
   version 1.1.0 of its document. ([The lines in the
   reference](docs/reference/commands.md#what-an-instruction-step-shows))
+- `facilities = ["-dual-address-space"]` in `cpc.toml` makes a CPC without
+  dual address space, which was an option of the 3033 and the 3031. With
+  `model` 3081, 3083, 3084, 3090 or 4381 it cannot be removed. Without the
+  entry nothing changes. ([The facility in the
+  reference](docs/reference/facilities.md#dual-address-space))
 
 ### Fixed
 

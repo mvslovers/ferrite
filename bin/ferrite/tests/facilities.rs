@@ -282,7 +282,8 @@ fn facilities_that_cannot_be_had_stop_the_reset() {
         (
             "required-removed",
             "facilities = [\"mvs-assists-3033x\", \"-dual-address-space\"]",
-            "cpc.toml: facilities: facility \"dual-address-space\" cannot be removed",
+            "cpc.toml: facilities: facility \"mvs-assists-3033x\" requires \
+             \"dual-address-space\", which the configuration removes",
         ),
         (
             "removal",
@@ -418,6 +419,29 @@ fn tcpip_bind_wants_the_facility_and_an_address() {
         "facilities = [\"tcpip\"]\n[tcpip]\nbind = \"127.0.0.1\"",
     )
     .unwrap();
+}
+
+/// Dual address space is standard and removable, as it was an option of
+/// the 3033, but not from a model that always had it.
+#[test]
+fn dual_address_space_is_removed_from_a_3033_and_not_from_a_4381() {
+    const WITHOUT: &str = "facilities = [\"mvs-assists\", \"-dual-address-space\"]";
+    let lines = notes("das-off", WITHOUT).unwrap();
+    assert_eq!(
+        lines,
+        ["FE0112I facility dual-address-space removed: the machine is without it"]
+    );
+    let (d, _) = cpc("das-4381", WITHOUT);
+    let file = d.join("cpc.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("\"3033\"", "\"4381\"")).unwrap();
+    let dir = CpcDirectory::open(Path::new(&d)).unwrap();
+    let refused = "cpc.toml: facilities: facility \"dual-address-space\" cannot be removed \
+                   from a 4381, which has it as standard";
+    let reset = power_on_reset(&dir, "default", std::sync::mpsc::channel().0);
+    assert_eq!(reset.err().unwrap(), refused);
+    assert_eq!(ferrite::facilities_report(Some(&dir)).unwrap_err(), refused);
+    let _ = std::fs::remove_dir_all(d);
 }
 
 /// Extended real addressing and the 31-bit IDAWs are standard and

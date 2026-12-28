@@ -2505,7 +2505,7 @@ fn dsp2_ldrpsw(mut p: Plan<'_>, user: u32, cr6: u32, time: u64) -> Option<Effect
     let mut b = [0u8; 8];
     p.fetch(RUNPSW, &mut b)?;
     let psw = Psw::from_bytes(b);
-    if !psw.is_valid() {
+    if !p.cpu.accepts(&psw) {
         return None;
     }
     p.psw = Some(psw);

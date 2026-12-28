@@ -102,6 +102,39 @@ fn a_program_ipls_from_a_3330() {
     run_to_end(&mut cpu, &mem);
 }
 
+/// An IPL PSW with bit 16 one in the EC mode ends the load with an error
+/// without dual address space: the loading sequence is not completed
+/// (GA22-7000-10, p. 6-9). With the facility it is loaded.
+#[test]
+fn an_ipl_psw_in_the_secondary_space_mode_needs_dual_address_space() {
+    let mut program = program();
+    program[..8].copy_from_slice(&[0x00, 0x08, 0x80, 0, 0, 0, 0x04, 0]);
+    let mut without = ferrite_arch_s370::S370_STANDARD_FACILITIES;
+    let das = ferrite_arch_s370::S370_FACILITIES
+        .iter()
+        .find(|f| f.id == "dual-address-space")
+        .unwrap();
+    without.remove(das.index);
+    for (facilities, loaded) in [
+        (ferrite_arch_s370::S370_STANDARD_FACILITIES, true),
+        (without, false),
+    ] {
+        let mem = MainStorage::new(1024 * 1024);
+        let mut cpu = Cpu::new();
+        cpu.facilities = facilities;
+        let dasd = Dasd::new(volume(&program), IBM_3330, 0).unwrap();
+        cpu.io
+            .attach(DRIVE, ChannelType::BlockMultiplexer, Box::new(dasd));
+        let result = cpu.ipl(&mem, DRIVE);
+        if loaded {
+            result.unwrap();
+            assert!(cpu.psw.space_control);
+        } else {
+            assert_eq!(result.unwrap_err(), ferrite_arch_s370::IplError::InvalidPsw);
+        }
+    }
+}
+
 /// A drive that keeps the time base each of its programs starts at
 /// (D232 Q10).
 struct Started<D> {

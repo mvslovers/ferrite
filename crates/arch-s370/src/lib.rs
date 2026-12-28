@@ -58,5 +58,15 @@ pub use timer::{HostClock, TodClock, TodState};
 /// the facility catalogue (`ferrite-isa`, `catalog/s370-facilities.toml`),
 /// changed by `changes`, the list `facilities` of `cpc.toml`.
 pub fn facilities(changes: &[String]) -> Result<ferrite_isa::Installed, String> {
-    ferrite_isa::facilities(S370_FACILITIES, changes)
+    facilities_of_model("", changes)
+}
+
+/// [`facilities`] of a configuration whose processor model is `model`, as
+/// `cpc.toml` has it: a facility that every machine of the model had
+/// cannot be removed.
+pub fn facilities_of_model(
+    model: &str,
+    changes: &[String],
+) -> Result<ferrite_isa::Installed, String> {
+    ferrite_isa::facilities(S370_FACILITIES, model, changes)
 }

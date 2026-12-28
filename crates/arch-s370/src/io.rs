@@ -1734,7 +1734,7 @@ impl Cpu {
             psw[2..4].copy_from_slice(&[hi, lo]);
         }
         let new = Psw::from_bytes(psw);
-        if !new.is_valid() {
+        if !self.accepts(&new) {
             return Err(IplError::InvalidPsw);
         }
         self.end_load(new, rate);

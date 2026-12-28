@@ -32,11 +32,11 @@ On Windows a host path may use `/` or `\`.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `name` | string | required | The CPC's name; in messages, the window title and the session menu |
-| `model` | string | `""` | The processor model, such as `3033`: nothing of the machine follows from it until the model catalogue exists; the check of a system compares it with the system's (FE0831E, FE0832W) |
+| `model` | string | `""` | The processor model, such as `3033`: nothing of the machine follows from it until the model catalogue exists, but a [facility](facilities.md#dual-address-space) that every machine of the model had cannot be removed; the check of a system compares it with the system's (FE0831E, FE0832W) |
 | `storage` | integer | required | Main storage in MiB: 1 to 64 with the standard facility `extended-real-addressing`, 1 to 16 without it (GA22-7000-10, pp. 1-1, 1-2) |
 | `cpus` | integer | `1` | The number of CPUs, CPU addresses 0 to n-1 |
 | `cpu_id` | string | `0000000103700000` | The CPU identification STIDP stores, 16 hexadecimal digits; digits 3-8 are the serial, 9-12 the model (also the connect screen's `CPUSERIAL`, `CPUMODEL`) |
-| `facilities` | list of strings | `[]` | Changes to the standard facilities: an id installs an optional facility of the catalogue, with those it requires and those it includes (FE0108I; a facility it includes that is not modelled yet is named, FE0109W); `-id` removes a standard one the catalogue lets be removed (`extended-real-addressing` and `31-bit-idaws`; FE0112I); `ferrite facilities` lists them. `["hercules-370-extension", "hercules-ipm-dxr"]` installs what is built of the instructions that Hercules offers beyond S/370 |
+| `facilities` | list of strings | `[]` | Changes to the standard facilities: an id installs an optional facility of the catalogue, with those it requires and those it includes (FE0108I; a facility it includes that is not modelled yet is named, FE0109W); `-id` removes a standard one the catalogue lets be removed (`extended-real-addressing`, `31-bit-idaws` and, unless every machine of the `model` had it, `dual-address-space`; FE0112I); `ferrite facilities` lists them. `["hercules-370-extension", "hercules-ipm-dxr"]` installs what is built of the instructions that Hercules offers beyond S/370 |
 
 ### `[tn3270]`
 

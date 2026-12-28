@@ -128,6 +128,16 @@ fn the_first_instruction_of_a_facility_not_installed_is_noted() {
 /// `psw` (EC mode, at X'1000'); 0 when the instruction completes, which
 /// ends in the disabled wait of the LPSW after it.
 fn interruption_code(facilities: FacilitySet, psw: [u8; 8], insn: &[u8]) -> u16 {
+    code_with(facilities, psw, insn, |_| {})
+}
+
+/// [`interruption_code`] of a CPU that `prepare` changes first.
+fn code_with(
+    facilities: FacilitySet,
+    psw: [u8; 8],
+    insn: &[u8],
+    prepare: impl Fn(&mut Cpu),
+) -> u16 {
     let mem = MainStorage::new(64 * 1024);
     mem.write(0x1000, insn).unwrap();
     let after = 0x1000 + insn.len() as u64;
@@ -140,6 +150,7 @@ fn interruption_code(facilities: FacilitySet, psw: [u8; 8], insn: &[u8]) -> u16 
     cpu.facilities = facilities;
     cpu.state = RunState::Operating;
     cpu.psw = Psw::from_bytes(psw);
+    prepare(&mut cpu);
     for _ in 0..10 {
         match cpu.step(&mem) {
             Step::Wait => return mem.read_u16(142).unwrap(),
@@ -224,6 +235,153 @@ fn the_remote_tod_clock_rpq_is_not_installed() {
                     [0x00, 0x00, 0x00, 0x01, 0x80, 0, 0x02, 0x04],
                     "{op:04X}"
                 );
+            }
+        }
+    }
+}
+
+fn without_dual_address_space() -> FacilitySet {
+    let mut set = S370_STANDARD_FACILITIES;
+    set.remove(index("dual-address-space"));
+    set
+}
+
+/// Without the dual-address-space facility its twelve instructions are
+/// operation exceptions, in the supervisor and the problem state, whatever
+/// its controls in the control registers are: before the special-operation
+/// and the privileged-operation exception (GA22-7000-10, pp. 10-7 to 10-43).
+#[test]
+fn without_dual_address_space_its_instructions_are_operation_exceptions() {
+    let twelve: Vec<_> = ferrite_isa::S370_TABLES
+        .instructions()
+        .iter()
+        .filter(|i| i.facility.id == "dual-address-space")
+        .collect();
+    assert_eq!(twelve.len(), 12);
+    for i in twelve {
+        let [b0, b1] = i.opcode.to_be_bytes();
+        let mut insn = if i.opcode_bytes == 2 {
+            vec![b0, b1]
+        } else {
+            vec![b1, 0]
+        };
+        insn.resize(ferrite_isa::length(insn[0]), 0);
+        for state in [0x08, 0x09] {
+            for controls in [0, 0xFFFF_FFFF] {
+                let psw = [0x00, state, 0, 0, 0, 0, 0x10, 0x00];
+                let code = |facilities| {
+                    code_with(facilities, psw, &insn, |cpu| {
+                        cpu.cr[0] |= controls & 0x0C00_0000;
+                        cpu.cr[3] = controls;
+                        cpu.cr[5] = controls & 0x8000_0000;
+                        cpu.cr[14] |= controls & 0x0008_0000;
+                    })
+                };
+                let what = format!("{} {state:02X} {controls:08X}", i.mnemonic);
+                assert_eq!(code(without_dual_address_space()), 1, "{what}");
+                assert_ne!(code(S370_STANDARD_FACILITIES), 1, "{what}");
+            }
+        }
+    }
+}
+
+/// INSERT PSW KEY and SET PSW KEY FROM ADDRESS in the problem state are
+/// subject to the extraction-authority control and the PSW-key mask with
+/// dual address space, and privileged whatever these are without it
+/// (GA22-7000-10, pp. 10-8, 10-41).
+#[test]
+fn without_dual_address_space_ipk_and_spka_are_privileged() {
+    for insn in [[0xB2, 0x0B, 0, 0], [0xB2, 0x0A, 0, 0x90]] {
+        for (state, allowed, with, without) in [
+            (0x08, true, 0, 0),
+            (0x08, false, 0, 0),
+            (0x09, true, 0, 2),
+            (0x09, false, 2, 2),
+        ] {
+            for (facilities, expected) in [
+                (S370_STANDARD_FACILITIES, with),
+                (without_dual_address_space(), without),
+            ] {
+                // One step: the LPSW of `code_with` is privileged.
+                let psw = [0x00, state, 0, 0, 0, 0, 0x10, 0x00];
+                let mem = MainStorage::new(64 * 1024);
+                mem.write(0x1000, &insn).unwrap();
+                mem.write(104, &[0x00, 0x0A, 0, 0, 0, 0, 0x20, 0x00])
+                    .unwrap();
+                let mut cpu = Cpu::new();
+                cpu.reset(Reset::InitialCpu);
+                cpu.facilities = facilities;
+                cpu.state = RunState::Operating;
+                cpu.psw = Psw::from_bytes(psw);
+                if allowed {
+                    cpu.cr[0] |= 0x0800_0000;
+                    cpu.cr[3] = 0xFFFF_0000;
+                }
+                cpu.gpr[2] = 0xFF;
+                cpu.step(&mem);
+                assert_eq!(
+                    mem.read_u16(142).unwrap(),
+                    expected,
+                    "{insn:02X?} {state:02X} {allowed}"
+                );
+                if expected == 2 {
+                    // Suppressed: the old PSW has the old key.
+                    assert_eq!(cpu.gpr[2], 0xFF);
+                    assert_eq!(mem.read_u32(40).unwrap() >> 16, 0x0009);
+                }
+            }
+        }
+    }
+}
+
+/// Bit 16 of an EC-mode PSW must be zero without dual address space: an
+/// early specification exception with ILC 0, the PSW stored unchanged
+/// (GA22-7000-10, pp. 6-7, 6-9), when LOAD PSW or an interruption loads it
+/// or the operator's PSW is started; not in the BC mode, where the bit
+/// belongs to the interruption code.
+#[test]
+fn without_dual_address_space_psw_bit_16_must_be_zero() {
+    const SECONDARY: u64 = 0x000A_8000_0000_3000;
+    const BC: u64 = 0x0002_8000_0000_3000;
+    for (facilities, psw, invalid) in [
+        (S370_STANDARD_FACILITIES, SECONDARY, false),
+        (without_dual_address_space(), SECONDARY, true),
+        (without_dual_address_space(), BC, false),
+    ] {
+        for by in ["LPSW", "SVC", "operator"] {
+            let mem = MainStorage::new(64 * 1024);
+            mem.write(0x800, &psw.to_be_bytes()).unwrap();
+            mem.write(96, &psw.to_be_bytes()).unwrap();
+            mem.write(104, &[0x00, 0x0A, 0, 0, 0, 0, 0x20, 0x00])
+                .unwrap();
+            let insn: &[u8] = if by == "SVC" {
+                &[0x0A, 0x01]
+            } else {
+                &[0x82, 0x00, 0x08, 0x00]
+            };
+            mem.write(0x1000, insn).unwrap();
+            let mut cpu = Cpu::new();
+            cpu.reset(Reset::InitialCpu);
+            cpu.facilities = facilities;
+            if by == "operator" {
+                cpu.alter_registers(&mem, ferrite_arch_s370::RegisterSet::Psw, 0, &[psw])
+                    .unwrap();
+                cpu.start();
+            } else {
+                cpu.state = RunState::Operating;
+                cpu.psw = Psw::from_bytes([0x00, 0x08, 0, 0, 0, 0, 0x10, 0x00]);
+            }
+            for _ in 0..3 {
+                cpu.step(&mem);
+            }
+            assert_eq!(cpu.step(&mem), Step::Wait, "{by}");
+            if invalid {
+                assert_eq!(cpu.psw.address, 0x2000, "{by}");
+                assert_eq!(mem.read_u32(140).unwrap(), 0x0000_0006, "{by}");
+                assert_eq!(mem.read_u64(40).unwrap(), psw, "{by}");
+            } else {
+                assert_eq!(cpu.psw.address, 0x3000, "{by} {psw:016X}");
+                assert_eq!(mem.read_u32(140).unwrap(), 0, "{by} {psw:016X}");
             }
         }
     }

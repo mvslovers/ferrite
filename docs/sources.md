@@ -86,6 +86,8 @@ facility counts.
 | SA22-7121 | IBM 3090 Processor Complex Functional Characteristics | -6 |
 | GA24-3763 | IBM 4341 Processor Model Group 2 Functional Characteristics (model profiles) | -1 |
 | GA22-7088 | IBM 3084 Functional Characteristics (model profiles) | -4 |
+| GC20-2021 | A Guide to the IBM 4381 Processor (its features beside the 4341's) | -2 (Apr 1986) |
+| GC28-1025 | MVS/System Product Version 1 General Information Manual (which processors have the 3033 extension) | -12 (Mar 1985) |
 | GG22-9387 | Introduction to the IBM 3084 Processor Complex | -00 |
 
 ## Channels

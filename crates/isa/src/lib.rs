@@ -234,6 +234,9 @@ pub struct Facility {
     pub state: FacilityState,
     /// The configuration may remove it: Ferrite models a machine without it.
     pub removable: bool,
+    /// The processor models, by their number, that all had the facility:
+    /// for them the configuration may not remove it.
+    pub fixed_on: &'static [&'static str],
     /// The facilities it needs installed.
     pub requires: &'static [&'static str],
     /// The facilities it stands for: installing it installs those of
@@ -273,7 +276,17 @@ pub struct Installed {
 /// id, an absent facility, a removal that the catalogue does not allow, a
 /// facility that requires one removed or not modelled, and two facilities
 /// that exclude each other are errors.
-pub fn facilities(catalogue: &[&Facility], changes: &[String]) -> Result<Installed, String> {
+///
+/// `model` is the configuration's processor model, as `cpc.toml` has it
+/// (`3033`), or empty: it installs and removes nothing, but a facility
+/// that every machine of the model had ([`Facility::fixed_on`]) cannot be
+/// removed.
+pub fn facilities(
+    catalogue: &[&Facility],
+    model: &str,
+    changes: &[String],
+) -> Result<Installed, String> {
+    let number = model_number(model);
     let find = |id: &str| {
         catalogue
             .iter()
@@ -289,6 +302,11 @@ pub fn facilities(catalogue: &[&Facility], changes: &[String]) -> Result<Install
         if let Some(id) = change.strip_prefix('-') {
             let f = find(id)?;
             match f.state {
+                FacilityState::Standard if f.fixed_on.contains(&number) => {
+                    return Err(format!(
+                        "facility {id:?} cannot be removed from a {number}, which has it as standard"
+                    ));
+                }
                 FacilityState::Standard if f.removable => set.remove(f.index),
                 FacilityState::Standard => {
                     return Err(format!(
@@ -377,6 +395,15 @@ pub fn facilities(catalogue: &[&Facility], changes: &[String]) -> Result<Install
         }
     }
     Ok(Installed { set, with, missing })
+}
+
+/// The number in a processor model: `4381` of `4381`, `4381-13` and `IBM
+/// 4381`; empty without one.
+fn model_number(model: &str) -> &str {
+    model
+        .split(|c: char| !c.is_ascii_digit())
+        .find(|n| !n.is_empty())
+        .unwrap_or("")
 }
 
 /// The standard facilities of `catalogue`.
@@ -1056,13 +1083,59 @@ mod tests {
             let f = S370_FACILITIES.iter().find(|f| f.id == id);
             assert_eq!(f.map(|f| f.state), Some(state), "{id}");
         }
-        // Of those, only the two of D137 can be removed.
+        // Of those, the two of D137 and dual address space can be removed.
         let removable: Vec<&str> = appendix_d
             .iter()
             .map(|(id, _)| *id)
             .filter(|id| S370_FACILITIES.iter().any(|f| f.id == *id && f.removable))
             .collect();
-        assert_eq!(removable, ["extended-real-addressing", "31-bit-idaws"]);
+        assert_eq!(
+            removable,
+            [
+                "dual-address-space",
+                "extended-real-addressing",
+                "31-bit-idaws"
+            ]
+        );
+    }
+
+    /// Dual address space was an option of the 3033 and of the 3031, and
+    /// older models did not have it; the models that all had it keep it.
+    #[test]
+    fn a_model_that_always_had_a_facility_keeps_it() {
+        let without = ["-dual-address-space".to_string()];
+        let das = S370_FACILITIES
+            .iter()
+            .find(|f| f.id == "dual-address-space")
+            .unwrap()
+            .index;
+        for model in [
+            "", "3031", "3032", "3033", "3033-U16", "168", "4341", "4341-12", "4361", "9081", "X",
+        ] {
+            let i = facilities(S370_FACILITIES, model, &without).unwrap();
+            assert!(!i.set.contains(das), "{model}");
+        }
+        for model in [
+            "3081", "3083", "3084", "3090", "4381", "4381-13", "IBM 4381",
+        ] {
+            let e = facilities(S370_FACILITIES, model, &without).unwrap_err();
+            let number = model_number(model);
+            assert_eq!(
+                e,
+                format!(
+                    "facility \"dual-address-space\" cannot be removed from a {number}, \
+                     which has it as standard"
+                )
+            );
+        }
+        // Without the removal no model changes the standard set.
+        for model in ["", "3033", "4381"] {
+            let i = facilities(S370_FACILITIES, model, &[]).unwrap();
+            assert_eq!(i.set, S370_STANDARD_FACILITIES, "{model}");
+        }
+        // The other removable facilities are fixed on no model.
+        let era = ["-extended-real-addressing".to_string()];
+        assert!(facilities(S370_FACILITIES, "4381", &era).is_ok());
     }
 
     #[test]
@@ -1094,7 +1167,7 @@ mod tests {
         }
         // Without `facilities` in cpc.toml, the standard set.
         assert_eq!(
-            facilities(S370_FACILITIES, &[]).map(|i| i.set),
+            facilities(S370_FACILITIES, "", &[]).map(|i| i.set),
             Ok(S370_STANDARD_FACILITIES)
         );
     }
@@ -1107,6 +1180,7 @@ mod tests {
             name: "",
             state,
             removable,
+            fixed_on: &[],
             requires,
             members: &[],
             excludes: &[],
@@ -1122,7 +1196,7 @@ mod tests {
         let cat = [&base, &fp, &assist, &ext, &old, &needs_old];
         let installed = |changes: &[&str]| {
             let changes: Vec<String> = changes.iter().map(|c| c.to_string()).collect();
-            facilities(&cat, &changes)
+            facilities(&cat, "", &changes)
         };
         let s = |changes: &[&str]| installed(changes).map(|i| i.set);
         let set = |indices: &[u8]| {
@@ -1162,14 +1236,19 @@ mod tests {
         );
         // The real catalogue: the assists are optional, the extension
         // only with the twelve.
-        let real = |c: &str| facilities(S370_FACILITIES, &[c.to_string()]);
+        let real = |c: &str| facilities(S370_FACILITIES, "", &[c.to_string()]);
         assert!(real("mvs-assists").is_ok());
         assert_eq!(
             real("mvs-assists-3033x").unwrap().with,
             vec![("mvs-assists", "mvs-assists-3033x")]
         );
         let both = ["mvs-assists".to_string(), "mvs-assists-3033x".to_string()];
-        assert!(facilities(S370_FACILITIES, &both).unwrap().with.is_empty());
+        assert!(
+            facilities(S370_FACILITIES, "", &both)
+                .unwrap()
+                .with
+                .is_empty()
+        );
         assert!(
             real("-floating-point")
                 .unwrap_err()
@@ -1193,6 +1272,7 @@ mod tests {
             name: "",
             state,
             removable: false,
+            fixed_on: &[],
             requires: &[],
             members,
             excludes,
@@ -1208,7 +1288,7 @@ mod tests {
         let cat = [&base, &one, &two, &later, &all, &old];
         let installed = |changes: &[&str]| {
             let changes: Vec<String> = changes.iter().map(|c| c.to_string()).collect();
-            facilities(&cat, &changes)
+            facilities(&cat, "", &changes)
         };
         let set = |indices: &[u8]| {
             let mut t = FacilitySet::default();

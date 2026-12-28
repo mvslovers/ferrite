@@ -252,7 +252,7 @@ impl Cpu {
                 self.psw = Psw::from_bytes(b);
                 // Model choice: the ILC field keeps the last instruction's.
                 self.psw.ilc = ilc;
-                if !self.psw.is_valid() {
+                if !self.accepts(&self.psw) {
                     return Err(Stop::Exception(P::Specification, 0));
                 }
             }

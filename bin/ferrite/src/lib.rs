@@ -1675,7 +1675,7 @@ const FACILITIES_PAGE: &str = "docs/reference/facilities.md";
 pub fn facilities_report(dir: Option<&CpcDirectory>) -> Result<String, String> {
     let installed = match dir {
         Some(d) => Some(
-            ferrite_arch_s370::facilities(&d.cpc.facilities)
+            ferrite_arch_s370::facilities_of_model(&d.cpc.model, &d.cpc.facilities)
                 .map_err(|e| format!("cpc.toml: facilities: {e}"))?,
         ),
         None => None,
@@ -4495,7 +4495,7 @@ pub fn power_on_reset_with(
     };
 
     // The facilities (D56): the standard ones, changed by `facilities`.
-    let installed = ferrite_arch_s370::facilities(&dir.cpc.facilities)
+    let installed = ferrite_arch_s370::facilities_of_model(&dir.cpc.model, &dir.cpc.facilities)
         .map_err(|e| format!("cpc.toml: facilities: {e}"))?;
     let facilities = installed.set;
     // S/370 addresses 16 MiB of real storage, 64 MiB with extended real

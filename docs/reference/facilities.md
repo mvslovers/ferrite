@@ -21,7 +21,7 @@ exception.
 
 ## Standard facilities
 
-Every CPC has these. Two of them can be removed.
+Every CPC has these. Three of them can be removed.
 
 ### `base`
 
@@ -102,14 +102,33 @@ the time-of-day clock. Both interrupt the CPU.
 
 ### `dual-address-space`
 
-**Dual address space**, standard.
+**Dual address space**, standard; `-dual-address-space` removes it, but
+not from every model.
 
 A program can work in two address spaces at once: move data between
 them, and call a program in another one.
 
+It was an option of the 3033, as part of the 3033 extension, and of the
+3031. `facilities = ["-dual-address-space"]` makes a machine that was
+ordered without it: its instructions are then operation exceptions, bit 16
+of an EC-mode PSW must be zero, and IPK and SPKA are privileged.
+
+- The 3081, 3084, 3090 and 4381 had it as standard, and the 3083 is taken
+  to have had it, as it belongs to the 3081's family. With one of these as
+  `model` in `cpc.toml` the power-on reset refuses to remove it.
+- Models before the 3031 and the 3033, the 3032, the 4331 and the early
+  4341s never had it. In Ferrite they have it too, unless you remove it.
+- The later 4341 Model Group 12 had it as standard. Only the number of the
+  model is compared, so it can be removed from a `4341-12` as well.
+- No manual of the 3083 or the 4361 that settles it was found. It can be
+  removed from a 4361, and from every model that is not named here.
+
 - Instructions: EPAR, ESAR, IAC, IVSK, LASP, MVCP, MVCS, MVCK, PC, PT,
   SAC, SSAR.
-- Manual: GA22-7000-10, Appendix D, pp. D-2, D-3.
+- Needed by: `mvs-assists-3033x`, which cannot be installed without it.
+- Manual: GA22-7000-10, Appendix D, pp. D-2, D-3; for the models
+  GA22-7000-7, pp. D-5, D-6, GC28-1025-12, p. 2-5, GC20-2021-2, pp. 6,
+  128, GA22-7088-4, p. 5-2, SA22-7121-6, p. 7-4.
 
 ### `extended-facility`
 

@@ -1504,7 +1504,7 @@ impl Cpu {
         // which the CPU is enabled, whose new PSW would have replaced it.
         if self.psw_altered {
             self.psw_altered = false;
-            if !self.psw.is_valid() {
+            if !self.accepts(&self.psw) {
                 let code = ProgramException::Specification;
                 self.interrupt(mem, Class::Program, code as u16, 0)?;
                 return Ok(Some(Step::FetchException(code)));
@@ -3449,7 +3449,7 @@ impl Cpu {
             // A new PSW in the problem state or the wait state ends a
             // hold of I/O interruptions, as an instruction's does (D97).
             self.io_hold_passes(0);
-            if self.psw.is_valid() {
+            if self.accepts(&self.psw) {
                 return Ok(());
             }
             // Early exception on the new PSW: ILC 0 (p. 6-7).

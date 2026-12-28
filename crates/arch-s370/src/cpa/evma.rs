@@ -393,7 +393,7 @@ impl Cpu {
         p.fetch(PRNPSW, &mut b)?;
         b[5..].copy_from_slice(&to.to_be_bytes()[1..]);
         let psw = Psw::from_bytes(b);
-        if !psw.is_valid() {
+        if !self.accepts(&psw) {
             return None;
         }
         p.psw = Some(psw);
