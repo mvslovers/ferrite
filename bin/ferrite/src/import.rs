@@ -90,7 +90,14 @@ fn run_as(dir: &Path) -> String {
     if arg.chars().all(plain) {
         arg
     } else {
-        format!("\"{arg}\"")
+        // Between these a Unix shell takes `$` as it is; Windows knows
+        // only the others.
+        let quote = if cfg!(windows) || arg.contains('\'') {
+            '"'
+        } else {
+            '\''
+        };
+        format!("{quote}{arg}{quote}")
     }
 }
 
@@ -112,11 +119,14 @@ fn ending(cpc: &Cpc, directory: &Path, run: &str, messages: &[Message]) -> Messa
     let attached = cpc.devices.values().filter(|d| d.backend.is_some()).count();
     let mut text = format!(
         "the import succeeded, {with}: CPC {} is in {}\n\
-         {} devices in the IOCP, {attached} of them with their host side in emio.toml; \
+         {} in the IOCP, {attached} of them with their host side in emio.toml; \
          relative paths from {}",
         cpc.name,
         directory.display(),
-        cpc.devices.len(),
+        match cpc.devices.len() {
+            1 => "1 device".to_string(),
+            n => format!("{n} devices"),
+        },
         cpc.base.display()
     );
     if count > 0 {
@@ -152,8 +162,8 @@ fn ending(cpc: &Cpc, directory: &Path, run: &str, messages: &[Message]) -> Messa
         Some(_) => cpc.load_at_power_on,
         None => {
             first.push(
-                "name the device to load from in profiles/load/default.toml, as \
-                 `address = \"150\"`"
+                "make the file profiles/load/default.toml in the CPC directory, with the line \
+                 `address = \"150\"` for the device to load from"
                     .into(),
             );
             false
