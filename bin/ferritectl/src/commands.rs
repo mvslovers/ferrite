@@ -52,7 +52,11 @@ fn at(client: &Client, args: &Args, se: &Reached, cpc: Option<&str>) -> Result<E
     let only = cpc;
     let cpc = cpc.unwrap_or_default();
     match &args.command {
-        Command::Help | Command::Build | Command::Login { .. } | Command::Logout { .. } => {
+        Command::Help
+        | Command::Build
+        | Command::DoHelp(_)
+        | Command::Login { .. }
+        | Command::Logout { .. } => {
             unreachable!("answered before an SE is looked up")
         }
         Command::List => list(client, &se.address),

@@ -15,102 +15,10 @@ use std::path::{Component, Path};
 use ferrite_control::{LoadFrom, OrderKind, ReplyKind, State};
 use ferrite_se::config::{CpcDirectory, LoadProfile};
 
+use crate::help;
 use crate::message::{Message, number};
 use crate::script::Script;
 use crate::short;
-
-/// The commands, for `help`.
-pub const HELP: &str = "\
-/<text>                    type a line at the integrated console (a 3215)
-                           and press END; / alone: END without text
-cancel                     press CANCEL at the integrated console: the
-                           read that waits ends with unit exception
-start [cpu]                start the CPU; without an address, the CPUs
-                           the operator stopped (else CPU 0)
-stop [cpu]                 stop the CPU; without an address, all CPUs
-restart [cpu]              PSW restart (CPU 0 without an address)
-interrupt [cpu]            the interrupt key: an external interruption
-                           (CPU 0 without an address)
-checkstop [cpu]            the CPU enters the check-stop state, as by a
-                           machine malfunction (CPU 0 without an address);
-                           a CPU reset (reset normal) leaves it
-load [profile] [clear|normal] [stop] [noscript]
-                           load (IPL) by a load profile; clear or normal
-                           for this load instead of the profile's type;
-                           stop: CPU 0 stops after the PSW is loaded;
-                           noscript: without the profile's script
-reset normal|clear         system reset, normal or clear
-mount <device> <file> [binary] [noeof] | [ro]
-                           place a deck in a reader (text, or binary) and
-                           press End of File (noeof: more decks follow),
-                           or mount a tape (ro: without write ring)
-unmount <device>           unload a tape
-offload <device>           the disk's usage counts owe an offload on that
-                           path, as if a count had reached its width: a
-                           simulation, not an operator action of the
-                           3830 or 3880; the next Start I/O there meets
-                           unit check
-fault <device> [clear [PLACE]]
-                           list the disk's errors of the medium, or clear
-                           them: all, or at a PLACE as below
-fault <device> <cyl> <head> ha|<record> count|key|data KIND [times N]
-      [at D] [pattern HEX]
-fault <device> block <n> id|data KIND [times N] [at D] [pattern HEX]
-                           an error of the medium there (record 0 is R0,
-                           1 the first after it): KIND correctable,
-                           temporary or permanent; times N: it acts N
-                           times, else until cleared; at, pattern: a
-                           correctable one's first byte and bits in error
-status [cpu]               each CPU's state, PSW and rate control, the test
-                           indicator, and the steps
-compare instruction|store|fetch|any|io ADDR [logical|real|absolute]
-      [stop [all]|trace] [cpu N]
-                           an address compare: stop the CPU (all: every
-                           CPU) when a reference of that type is made at
-                           ADDR, or trace it and go on; cpu N: only that
-                           CPU's references (io: the CPU it stops)
-compare off [N|all]        end the compare N, or all of them
-compare                    list the compares, numbered, with their matches
-rate step|process [cpu N]  the rate control: step, each start executes one
-                           instruction; process, it runs
-display storage absolute|real|virtual ADDR[.LEN] [cpu N]
-                           storage in hex and EBCDIC (real: the CPU's
-                           prefix; virtual: its CR0 and CR1); LEN in
-                           hex, 40 without one; also ADDR LEN
-da|dr|dv ADDR[.LEN] [cpu N]
-                           display storage absolute, real, virtual
-display key ADDR[.LEN]     the storage keys of the 2K blocks
-display psw|gpr|cr|fpr|prefix|timer|ckc [cpu N]
-                           a CPU's register (CPU 0 without an address)
-display cpu [N]            all of a CPU, or of each CPU
-display trace [N]          the last N entries of the compares' trace (20)
-alter storage absolute|real|virtual ADDR HEX [cpu N]
-                           store the bytes HEX from ADDR, every CPU
-                           stopped (real: the CPU's prefix; virtual:
-                           its CR0 and CR1)
-aa|ar|av ADDR HEX [cpu N]  alter storage absolute, real, virtual
-alter psw|gpr|cr|fpr|prefix|timer|ckc [R] HEX ... [cpu N]
-                           a stopped CPU's registers, from register R
-                           (0 without): 8 hex digits for each GPR, CR
-                           and the prefix, 16 for the PSW, each FPR,
-                           the CPU timer and the clock comparator
-store status [cpu N]       store a stopped CPU's status at X'D8'-X'1FF'
-dump FILE                  all of storage to FILE, the keys to FILE.keys,
-                           the CPUs' states to FILE.txt, the compares'
-                           trace to FILE.trace
-script FILE                run the steps of FILE in the background: commands,
-                           /text, pause N, wait TEXT [SECONDS],
-                           reply TEXT ANSWER, # comments
-sh COMMAND                 a host shell command in the CPC directory, with
-                           [diag8] shell = true in cpc.toml
-quit [force]               end, closing all media; while a system is up
-                           a quit typed asks once, quit force does not
-
-  Short forms: d display, a alter, c compare, s start, h help;
-  dk display key, dp psw, dg gpr, dc cr, df fpr. Operands in their
-  place: s storage, then a absolute, r real, v virtual; for compare
-  i instruction, s store, f fetch, and a absolute, r real, l logical.
-  dr 412ac.20 is d s r 412ac.20; c i 201f08, compare instruction.";
 
 /// Who gives a command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -586,7 +494,7 @@ fn run(
         )))),
         // CANCEL at the integrated console (N73).
         ("cancel", []) => ordered(cpc, "cancel", OrderKind::Cancel),
-        ("help", []) => done(number::HELP, HELP),
+        ("help", _) => done(number::HELP, &help::text(args)?),
         ("quit", []) => Ok(Action::Quit { force: false }),
         ("quit", [f]) if f.eq_ignore_ascii_case("force") => Ok(Action::Quit { force: true }),
         _ => Err(format!("unknown command {line:?}; help lists the commands")),
@@ -674,7 +582,7 @@ pub fn plan(line: &str, cpus: u16) -> Result<Planned, String> {
         (Some("quit"), [f]) if f.eq_ignore_ascii_case("force") => {
             return Ok(Planned::Quit { force: true });
         }
-        (Some("help"), []) => {
+        (Some("help"), _) => {
             return Err(
                 "help is not an operation of the SE API; ferritectl --help, \
                  and docs/reference/commands.md for the commands"
@@ -810,26 +718,83 @@ mod tests {
         }
         assert_eq!(
             given("h", Origin::Operator).1,
-            Ok(Action::Continue(Some(Message::info(number::HELP, HELP))))
+            Ok(Action::Continue(Some(Message::info(
+                number::HELP,
+                help::text(&[]).unwrap()
+            ))))
         );
     }
 
-    /// No short form is a command's own name, and `help` has each.
-    #[test]
-    fn a_short_form_is_no_command() {
-        // The commands of the dispatch, `("name", ...) =>`.
-        let source = include_str!("console.rs");
-        let names: Vec<&str> = source
+    /// The commands of the dispatch, `("name", ...) =>`.
+    fn commands() -> Vec<&'static str> {
+        let names: Vec<&str> = include_str!("console.rs")
             .lines()
             .take_while(|l| *l != "mod tests {")
             .filter_map(|l| l.strip_prefix("        (\""))
             .filter_map(|l| l.split_once('"').map(|(name, _)| name))
             .collect();
         assert!(names.contains(&"start") && names.contains(&"quit"));
+        names
+    }
+
+    /// No short form is a command's own name.
+    #[test]
+    fn a_short_form_is_no_command() {
         for (command, _) in short::COMMANDS {
-            assert!(!names.contains(&command), "{command}");
-            let shown = HELP.split(|c: char| !c.is_ascii_alphanumeric());
-            assert!(shown.clone().any(|w| w == command), "{command}");
+            assert!(!commands().contains(&command), "{command}");
+        }
+    }
+
+    /// `help` has each command, and none that is not there.
+    #[test]
+    fn every_command_has_its_help() {
+        for command in commands().into_iter().chain(["/"]) {
+            assert!(help::text(&[command]).is_ok(), "{command}");
+        }
+        for topic in help::TOPICS {
+            let command = topic.words[0];
+            assert!(command == "/" || commands().contains(&command), "{command}");
+        }
+    }
+
+    /// The examples of `help` as they stand: each is a command, and gives
+    /// its order, unless it is one that gives none.
+    #[test]
+    fn the_examples_of_help_are_commands() {
+        for (line, _) in help::TOPICS.iter().flat_map(|t| t.examples) {
+            match short::words(line)[0] {
+                "help" | "sh" => {
+                    let (order, reply) = given(line, Origin::Operator);
+                    assert!(order.is_none() && reply.is_ok(), "{line}: {reply:?}");
+                }
+                _ => assert!(plan(line, 2).is_ok(), "{line}: {:?}", plan(line, 2)),
+            }
+        }
+    }
+
+    /// `help COMMAND` for the operator and for a program: the same text,
+    /// also of a command that a program may not give; and its refusal.
+    #[test]
+    fn help_of_a_command() {
+        for origin in [Origin::Operator, Origin::Program] {
+            for (line, topic) in [
+                ("help", ""),
+                ("help dr", "display storage"),
+                ("H Compare", "compare"),
+                ("help quit", "quit"),
+            ] {
+                let words: Vec<&str> = topic.split_whitespace().collect();
+                let text = help::text(&words).unwrap();
+                let shown = Action::Continue(Some(Message::info(number::HELP, text)));
+                assert_eq!(given(line, origin), (None, Ok(shown)), "{line}");
+            }
+            assert_eq!(
+                given("help frobnicate", origin),
+                (
+                    None,
+                    Err("\"frobnicate\" is no command; help lists the commands".into())
+                )
+            );
         }
     }
 
@@ -1022,6 +987,7 @@ mod tests {
             ("", "no command"),
             ("   ", "no command"),
             ("help", "not an operation of the SE API"),
+            ("help stop", "not an operation of the SE API"),
             ("sh ls", "no host shell"),
             ("start 2", "not a CPU address"),
             ("load a b", "the load type is clear or normal"),

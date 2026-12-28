@@ -295,18 +295,10 @@ fn operator_commands() {
         .filter_map(|l| l.strip_prefix("        (\""))
         .filter_map(|l| l.split_once('"').map(|(n, _)| n.to_string()))
         .collect();
-    // The lines of `help`: each command's leading words.
-    let help = console
-        .split("pub const HELP: &str = \"\\\n")
-        .nth(1)
-        .and_then(|h| h.split("\";").next())
-        .expect("HELP");
-    for line in help
-        .lines()
-        .filter(|l| !l.is_empty() && !l.starts_with(' '))
-    {
-        // The command, before the two blanks of its description.
-        let mut words = line.split("  ").next().unwrap().split_whitespace();
+    // The syntax that `help` shows: each command's leading words.
+    let forms = ferrite_command::help::TOPICS.iter().flat_map(|t| t.forms);
+    for (syntax, _) in forms {
+        let mut words = syntax.split_whitespace();
         let mut command = words.next().unwrap().to_string();
         for w in words {
             if !w.chars().all(|c| c.is_ascii_lowercase() || c == '|') {

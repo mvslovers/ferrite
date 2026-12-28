@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use ferrite_command::console::{Planned, plan};
-use ferrite_command::short;
+use ferrite_command::{help, short};
 use ferrite_hmc::inventory::se_address;
 use ferrite_se_api::{
     ActivateRequest, AddImage, Compression, DasdCheck, DasdCopy, DasdFormat, DasdInit, DasdType,
@@ -82,6 +82,8 @@ pub enum Command {
         /// for this long at most (D251 Q6).
         show: Option<Duration>,
     },
+    /// `do [<cpc>] help [<command>]`: the text, which needs no CPC.
+    DoHelp(String),
     /// `console [<cpc> [<device>]]`.
     Console {
         /// The console; `None`: the CPC's only one, or of several the
@@ -252,6 +254,7 @@ impl Command {
             Self::Config { .. } | Self::Media { .. } => false,
             Self::Help
             | Self::Build
+            | Self::DoHelp(_)
             | Self::List
             | Self::Status
             | Self::Console { .. }
@@ -656,16 +659,18 @@ pub fn parse(args: &[String], env_se: Option<&str>) -> Result<Args, String> {
             given.only("do", &["--no-wait", "--timeout", "--show"])?;
             let mut command;
             (cpc, command) = do_words(&words[1..])?;
-            if given.has("--show")
-                && let Command::Do { planned, show, .. } = &mut command
-            {
-                if !orders::typed(planned) {
-                    return Err("--show goes with /text: it shows what the console writes \
-                                after it"
-                        .into());
+            if given.has("--show") {
+                match &mut command {
+                    Command::Do { planned, show, .. } if orders::typed(planned) => {
+                        let limit = given.value("--show");
+                        *show = Some(limit.map_or(Ok(SHOW), |v| seconds("--show", v))?);
+                    }
+                    _ => {
+                        return Err("--show goes with /text: it shows what the console \
+                                    writes after it"
+                            .into());
+                    }
                 }
-                let limit = given.value("--show");
-                *show = Some(limit.map_or(Ok(SHOW), |v| seconds("--show", v))?);
             }
             command
         }
@@ -1235,6 +1240,26 @@ fn do_words(words: &[String]) -> Result<(Option<String>, Command), String> {
     let Some((first, rest)) = words.split_first() else {
         return Err(DO_USAGE.into());
     };
+    // `help` is never a CPC, so that `do help stop` stops nothing; `h` is
+    // one where a command follows, as the other short forms are.
+    let help = |w: &str| w.eq_ignore_ascii_case("help");
+    let h = |w: &str| w.eq_ignore_ascii_case("h");
+    let text = |words: &[String]| {
+        let line = words.join(" ");
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let text = help::text(&words).map_err(|e| format!("do: {e}"))?;
+        Ok::<_, String>(Command::DoHelp(text))
+    };
+    if help(first) || h(first) && read(rest).is_err() {
+        return Ok((None, text(rest)?));
+    }
+    if let [second, about @ ..] = rest
+        && (help(second) || h(second))
+        && !first.starts_with('/')
+        && !full_command(first)
+    {
+        return Ok((Some(first.clone()), text(about)?));
+    }
     let after = match rest {
         _ if first.starts_with('/') => None,
         [] => None,
@@ -2150,7 +2175,6 @@ mod tests {
             ("d", "display storage|key|psw"),
             ("a strage 0 00", "alter storage absolute|real|virtual"),
             ("s 10", "not a CPU address"),
-            ("h", "help is not an operation"),
             // The full name of a command before a short form is no CPC.
             ("status s", "not a CPU address"),
             ("store s", "unknown command \"store s\""),
@@ -2162,11 +2186,64 @@ mod tests {
             ("A start 1 2", "unknown command \"start 1 2\""),
             ("MVS1 stpo", "unknown command \"stpo\""),
             ("mount", "unknown command \"mount\""),
-            ("help", "help is not an operation"),
+            ("help frobnicate", "do: \"frobnicate\" is no command"),
+            ("MVS1 help d t", "do: \"display t\" is no command"),
+            ("start help", "not a CPU address"),
             ("sh ls", "sh is not an operation"),
         ] {
             let e = args(&format!("do {words}")).unwrap_err();
             assert!(e.contains(why), "{words}: {e}");
+        }
+    }
+
+    /// `do help`: the console's text, with and without a CPC; no line with
+    /// the word `help` is another command, and `h` before one is a CPC.
+    #[test]
+    fn the_help_of_do() {
+        for (words, cpc, about) in [
+            ("help", None, &[][..]),
+            ("h", None, &[]),
+            ("HELP dr", None, &["display", "storage"]),
+            ("help stop", None, &["stop"]),
+            ("h dr", None, &["display", "storage"]),
+            ("h help", None, &["help"]),
+            ("help /", None, &["/"]),
+            ("A help", Some("A"), &[]),
+            ("MVS1 help stop", Some("MVS1"), &["stop"]),
+            ("MVS1 h c", Some("MVS1"), &["compare"]),
+            ("d help", Some("d"), &[]),
+        ] {
+            let a = args(&format!("do {words}")).unwrap();
+            assert_eq!(a.cpc.as_deref(), cpc, "{words}");
+            assert!(!a.command.changes(), "{words}");
+            let text = help::text(about).unwrap();
+            assert_eq!(a.command, Command::DoHelp(text), "{words}");
+        }
+        let a = args("do h stop").unwrap();
+        assert_eq!(a.cpc.as_deref(), Some("h"));
+        assert!(matches!(a.command, Command::Do { ref line, .. } if line == "stop"));
+        // The console's text and a file's name.
+        for line in ["do /help stop", "do A /D help", "do script help"] {
+            let command = args(line).unwrap().command;
+            assert!(matches!(command, Command::Do { .. }), "{line}");
+        }
+    }
+
+    /// `help` has each command of the SE API, and its examples are commands
+    /// of `do`, but for `sh`.
+    #[test]
+    fn help_and_the_operations() {
+        for o in OPERATIONS {
+            // The others are commands of `ferrite` itself.
+            let Some(command) = o.command.filter(|c| !c.starts_with("ferrite ")) else {
+                continue;
+            };
+            let words: Vec<&str> = command.split_whitespace().collect();
+            assert!(help::text(&words).is_ok(), "{command}");
+        }
+        for (line, _) in help::TOPICS.iter().flat_map(|t| t.examples) {
+            let read = args(&format!("do MVS1 {line}"));
+            assert_eq!(read.is_ok(), !line.starts_with("sh "), "{line}: {read:?}");
         }
     }
 
@@ -2192,6 +2269,7 @@ mod tests {
             ("do A /D T --show=x", "--show takes seconds"),
             ("do A stop --show", "--show goes with /text"),
             ("do A cancel --show", "--show goes with /text"),
+            ("do help --show", "--show goes with /text"),
             ("console A --show", "--show is not an option of console"),
         ] {
             let e = args(line).unwrap_err();

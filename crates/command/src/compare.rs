@@ -10,6 +10,7 @@ use ferrite_control as control;
 use ferrite_control::{CompareAction, CompareSpace, Compared, OrderKind, Rate, ReplyKind};
 
 use crate::console::Orders;
+use crate::help::{COMPARE, COMPARE_OFF, DISPLAY_TRACE, RATE};
 
 /// The compares a configuration can have at once (D218 Q1), as the
 /// CPC's configuration has them: `compare off N` checks N before the CPC
@@ -36,7 +37,10 @@ const SPACES: [(&str, CompareSpace); 3] = [
     ("absolute", CompareSpace::Absolute),
 ];
 
-const GRAMMAR: &str = "compare instruction|store|fetch|any|io ADDR [logical|real|absolute] [stop [all]|trace] [cpu N], compare off [N|all], or compare";
+/// The usage of `compare`, in its three forms.
+fn usage() -> String {
+    format!("{COMPARE}, {COMPARE_OFF}, or compare")
+}
 
 fn reference_word(r: control::Reference) -> &'static str {
     REFERENCES
@@ -149,7 +153,7 @@ pub fn compare(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
                 other => Err(format!("compare: the CPC replied {other:?}")),
             }
         }
-        _ => Err(GRAMMAR.into()),
+        _ => Err(usage()),
     }
 }
 
@@ -160,7 +164,7 @@ fn parse(cpus: u16, kind: &str, address: &str, rest: &[&str]) -> Result<control:
         .iter()
         .find(|(w, _)| *w == kind)
         .map(|(_, r)| *r)
-        .ok_or_else(|| format!("compare {kind}: {GRAMMAR}"))?;
+        .ok_or_else(|| format!("compare {kind}: {}", usage()))?;
     let address = u32::from_str_radix(address, 16)
         .map_err(|_| format!("compare: the address {address:?} is not hexadecimal"))?;
     let mut rest = rest;
@@ -194,7 +198,7 @@ fn parse(cpus: u16, kind: &str, address: &str, rest: &[&str]) -> Result<control:
                     format!("compare: {n:?} is not a CPU address (0 to {:X})", cpus - 1)
                 })?,
         ),
-        _ => return Err(GRAMMAR.into()),
+        _ => return Err(usage()),
     };
     // A channel's addresses are absolute (D218 Q3).
     let space = space.unwrap_or(if reference == control::Reference::Io {
@@ -235,14 +239,13 @@ fn list(compares: &[Compared]) -> String {
 /// of each.
 pub fn rate(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
     let cpus = cpc.cpus();
-    let grammar = "rate step|process [cpu N]";
-    let (position, rest) = args.split_first().ok_or(grammar)?;
+    let (position, rest) = args.split_first().ok_or(RATE)?;
     let rate = if position.eq_ignore_ascii_case("step") {
         Rate::Step
     } else if position.eq_ignore_ascii_case("process") {
         Rate::Process
     } else {
-        return Err(grammar.into());
+        return Err(RATE.into());
     };
     let cpu = match rest {
         [] => None,
@@ -252,7 +255,7 @@ pub fn rate(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
                 .filter(|c| *c < cpus)
                 .ok_or_else(|| format!("rate: {n:?} is not a CPU address (0 to {:X})", cpus - 1))?,
         ),
-        _ => return Err(grammar.into()),
+        _ => return Err(RATE.into()),
     };
     match cpc.order(OrderKind::Rate { cpu, rate })? {
         ReplyKind::Done { messages, .. } => Ok(messages
@@ -317,7 +320,7 @@ pub fn display_trace(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, Stri
             .ok()
             .filter(|n| *n > 0)
             .ok_or_else(|| format!("display trace {n}: the number is decimal, at least 1"))?,
-        _ => return Err("display trace [N]".into()),
+        _ => return Err(DISPLAY_TRACE.into()),
     };
     let entries = match cpc.order(OrderKind::Trace { last: n })? {
         ReplyKind::Trace(entries) => entries,

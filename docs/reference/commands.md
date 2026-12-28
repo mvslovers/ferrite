@@ -1308,7 +1308,7 @@ checkout, as from a source archive, the hash is `commit unknown`.
 ## Operator commands of `ferrite run`
 
 Typed at the input line, or on standard input with `--plain`; `help`
-lists them. A CPU address is hexadecimal; without one a command acts as
+lists them, and `help COMMAND` shows one with examples. A CPU address is hexadecimal; without one a command acts as
 its line says. What is typed most has [short forms](#short-forms).
 
 | Command | Meaning |
@@ -1347,7 +1347,7 @@ its line says. What is typed most has [short forms](#short-forms).
 | `dump FILE` | All of storage to FILE, the keys to FILE.keys, the CPUs' states to FILE.txt (`FERRITE DUMP 1`), and the compares' trace, when it has entries, to FILE.trace (`FERRITE TRACE 1`, a comment line, then `display trace`'s lines); FILE relative to the CPC directory |
 | `script FILE` | Run the steps of FILE in the background (below) |
 | `sh COMMAND` | A host shell command, `sh -c` in the CPC directory, with `[diag8] shell = true` in `cpc.toml`: its output and exit status when it ends (FE0313I); `ferrite run` goes on meanwhile |
-| `help` | The commands |
+| `help [COMMAND]` | The commands, a line each with its short forms; with COMMAND that command's syntax, its operands with what holds without them, its short forms and examples to copy: `help compare`, `help display storage`, `help dr`. A first word that several commands have shows each of them (`help display`). What follows the command is ignored, so that `help` can be put before a line that was refused. A word that is no command is refused (FE0300E). A program may give it too, also for the commands that DIAGNOSE X'008' refuses |
 | `quit` | End, closing all media; typed by a person while a system is up, it asks once (FE0221W): `quit` again ends (above) |
 | `quit force` | End at once, closing all media, without the question |
 
@@ -1758,6 +1758,14 @@ The console's [short forms](#short-forms) are taken as well: `do MVS1 dp`,
   above: `compare` of a CPC `s` or `start c`, `start 1` of a CPC `c` or
   `compare store 1`. The same rule holds, and `do MVS1 s c` is
   `start c` in any case.
+- With a CPC named like a short form, a mistyped command can be read as
+  that short form's: with a CPC `A`, `do A strage 0 00` shows the usage of
+  `alter`. Nothing is sent.
+- Where a line can be read both ways and `--se` or `FERRITE_SE` names the
+  SE, the CPC is taken only as its name is written, with its case. For a CPC
+  `C`, `do C s 1` starts CPU 1, but `do c s 1` is `compare store 1`: it sets
+  a compare, which later stops the CPU that stores at the address 1.
+  `do C start 1` can be read in one way only.
 - After the full name of a command a short form is its operand:
   `do stop c` stops the CPU X'C', `do script s` runs the file `s`, and
   `do status s` is refused. For a CPC named `stop` or `script`, give
@@ -1765,12 +1773,19 @@ The console's [short forms](#short-forms) are taken as well: `do MVS1 dp`,
 
 The command's words are joined by single blanks and read by the console's
 grammar, which checks them before anything is sent: a line it refuses, and
-`help` and `sh`, which are no operation of the SE API (it has no host
-shell), are exit code 2 with nothing sent. A CPU address is checked
+`sh`, which is no operation of the SE API (it has no host shell), are exit
+code 2 with nothing sent. A CPU address is checked
 against the API's 0 to F; the SE refuses one its image does not have, and
 `status N` refuses it as well (exit 1). A device is named by its device
 number (`00C`); an I/O address that is no device number of the CPC's IOCDS
 is the SE's 404 (exit 1).
+
+`do help` and `do help <command>` show the console's `help`, on standard
+output (`--json`: the text in `result`), and ask no SE; with a CPC before
+it, `do MVS1 help dr`, it is the same. `help` is never a CPC here, so that
+`do help stop` stops nothing; a CPC of that name is reached by `--se`
+without its name. `do h stop` is `stop` of a CPC `h`, as with the other
+short forms, while `do h dr` and `do MVS1 h stop` are `help`.
 
 With `/text`, `--show` shows the lines the console writes from then on:
 `ferritectl do MVS1 /D A,L --show`. It ends when the console, having
@@ -1811,9 +1826,9 @@ basic mode. Where the CPC cannot be read, the command is not sent.
 | `display cpu [N]` | `getCpu` of the CPU N, or of each CPU of the image (`getImage` first) | The console's lines but for the TOD clock and the CPU id, which the SE does not give: the state, the PSW and the prefix, the general, control and floating-point registers, the CPU timer and the clock comparator. With `--plain` a record a register: `cpu set number value` (the number hex for `gpr` and `cr`, decimal for `fpr`, `-` for a set of one) |
 | `display psw\|gpr\|cr\|fpr\|prefix\|timer\|ckc [cpu N]` | `displayRegisters` of the set | The console's lines; the records as above |
 | `alter psw\|gpr\|cr\|fpr\|prefix\|timer\|ckc [R] HEX ... [cpu N]` | `displayRegisters`, then `alterRegisters` with the whole set, its registers from R replaced by the values (the API alters a set); the CPU stopped | FE0322I's text: the registers altered, as they hold after it. A register R the set does not have, or more values than registers from R, is exit code 1 with nothing altered |
-| `display storage absolute\|real\|virtual ADDR [LEN] [cpu N]` | `displayStorage` | The console's lines of sixteen bytes, in hex and EBCDIC, but for the real and absolute addresses, which the SE does not give; a line `beyond storage` (`, or without a real address` for a virtual one) where the SE's bytes end before LEN. With `--plain` a record a line: `address hex` |
+| `display storage absolute\|real\|virtual ADDR[.LEN] [cpu N]` | `displayStorage` | The console's lines of sixteen bytes, in hex and EBCDIC, but for the real and absolute addresses, which the SE does not give; a line `beyond storage` (`, or without a real address` for a virtual one) where the SE's bytes end before LEN. With `--plain` a record a line: `address hex` |
 | `alter storage absolute\|real\|virtual ADDR HEX [cpu N]` | `alterStorage`; every CPU stopped | `ADDR  n bytes altered` |
-| `display key ADDR [LEN]` | `displayKeys` | The console's lines, one a 2K block; `beyond storage` where the keys end before LEN. With `--plain`: `address key` |
+| `display key ADDR[.LEN]` | `displayKeys` | The console's lines, one a 2K block; `beyond storage` where the keys end before LEN. With `--plain`: `address key` |
 | `compare` | `listCompares` | FE0317I's lines: each compare with its matches, or `no compare is set` |
 | `compare instruction\|store\|fetch\|any\|io ADDR [logical\|real\|absolute] [stop [all]\|trace] [cpu N]` | `setCompare`, the console's defaults applied | FE0317I's text: `compare N: ...` |
 | `compare off all`, `compare off N` | `clearCompares`, `clearCompare` | FE0317I's text |
