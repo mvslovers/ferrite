@@ -114,17 +114,21 @@ pub fn without_file(iocds: &Iocds, backends: &BTreeMap<u16, Backend>) -> Vec<Mes
                     Some(Backend::PunchFile { .. } | Backend::SocketPunch { .. })
                 ) =>
             {
-                ("no punch-file or socket-punch", "punches")
+                ("punch-file or socket-punch", "punches")
             }
             "1403" | "3211" | "3287" if !matches!(backend, Some(Backend::PrintFile { .. })) => {
-                ("no print-file", "prints")
+                ("print-file", "prints")
             }
             _ => continue,
+        };
+        let why = match backend {
+            None => format!("no {kind} in emio.toml"),
+            Some(b) => format!("its backend in emio.toml is {}, not {kind}", b.name()),
         };
         messages.push(Message::warning(
             number::NO_BACKEND,
             format!(
-                "device {:03X}: {kind} in emio.toml: attached, what it {what} is lost",
+                "device {:03X}: {why}: attached, what it {what} is lost",
                 d.number
             ),
         ));

@@ -162,9 +162,10 @@ fn a_punch_or_printer_with_another_backend_loses_its_output_too() {
     assert_eq!(
         warnings(&dir, false),
         [
-            "FE0104W device 00D: no punch-file or socket-punch in emio.toml: attached, what it \
-             punches is lost",
-            "FE0104W device 00E: no print-file in emio.toml: attached, what it prints is lost",
+            "FE0104W device 00D: its backend in emio.toml is print-file, not punch-file or \
+             socket-punch: attached, what it punches is lost",
+            "FE0104W device 00E: its backend in emio.toml is punch-file, not print-file: attached, \
+             what it prints is lost",
         ]
     );
 }
