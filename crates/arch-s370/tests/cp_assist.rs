@@ -4536,6 +4536,37 @@ fn dsp2_dispatches_the_first_runnable_user() {
     assert_eq!([word(&mem, 0x50), word(&mem, 0x54)], [0x3C00, 0x3C00]);
 }
 
+/// The PSW that DSP2 loads for an EC machine has the machine's bit 16: on
+/// a CPU without dual address space DSP2 leaves such a PSW to CP's own LPSW,
+/// which meets the specification exception (GA22-7000-10, p. 6-9).
+#[test]
+fn dsp2_leaves_psw_bit_16_to_cp_without_dual_address_space() {
+    let das = S370_FACILITIES
+        .iter()
+        .find(|f| f.id == "dual-address-space")
+        .unwrap()
+        .index;
+    let machine = |byte_2: u8| {
+        move |cpu: &mut Cpu, mem: &MainStorage| {
+            ecmode(cpu, mem);
+            put(mem, USER2 + 0x5D, &[0x08]);
+            let psw = [0x07, 0xE1, byte_2, 0, 0, 0x01, 0x23, 0x46];
+            put(mem, USER2 + 0xA8, &psw);
+        }
+    };
+    let (cpu, _) = dispatch(&DSP2, machine(0xA0));
+    assert!(cpu.psw.space_control);
+    let without = |byte_2: u8| {
+        move |cpu: &mut Cpu, mem: &MainStorage| {
+            machine(byte_2)(cpu, mem);
+            cpu.facilities.remove(das);
+        }
+    };
+    dispatch_declines(&DSP2, without(0xA0));
+    let (cpu, _) = dispatch(&DSP2, without(0x20));
+    assert_eq!(cpu.psw.address, 0x01_2346);
+}
+
 #[test]
 fn dsp2_gives_the_running_user_the_rest_of_its_quantum() {
     // USER2 ran last: its QUANTUM, not DMKDSPQS; no other user's VMDSP

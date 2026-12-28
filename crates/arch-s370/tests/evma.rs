@@ -938,6 +938,33 @@ fn the_partial_instructions_leave_all_else_to_cp() {
     );
 }
 
+/// CP's program new PSW with bit 16 one can be loaded only with dual
+/// address space (GA22-7000-10, p. 6-9): without it the exit is not taken,
+/// and the CPU does as without EVMA.
+#[test]
+fn an_exit_with_psw_bit_16_needs_dual_address_space() {
+    let das = facility("dual-address-space");
+    let setup = |cpu: &mut Cpu, mem: &MainStorage| {
+        partial(cpu, mem);
+        new_psw(mem, [0x47, 0x58, 0x20, 0, 0, 0, 0x30, 0]);
+        put(mem, 0x68, &[0x00, 0x0C, 0x80, 0, 0, 0, 0x20, 0]);
+    };
+    let (mut cpu, mem) = machine(&LPSW, true, setup);
+    assert_eq!(cpu.step(&mem), Step::Executed);
+    assert!(cpu.psw.space_control);
+    assert_eq!(cpu.psw.address, DSPCH);
+    let (mut with, mem_with) = machine(&LPSW, true, setup);
+    let (mut without, mem_without) = machine(&LPSW, false, setup);
+    with.facilities.remove(das);
+    without.facilities.remove(das);
+    assert_eq!(with.step(&mem_with), without.step(&mem_without));
+    assert_eq!((with.psw, with.gpr), (without.psw, without.gpr));
+    assert_eq!(
+        read(&mem_with, 0, 64 * 1024),
+        read(&mem_without, 0, 64 * 1024)
+    );
+}
+
 #[test]
 fn lpsw_and_ssm_on_a_system_360_machine() {
     // CR6 bit 3: LPSW and SSM are EVMA's still.
