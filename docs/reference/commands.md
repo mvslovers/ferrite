@@ -1178,9 +1178,18 @@ they are, and a `.gitignore` that holds `se.token`, the SE's token, and `logs/`.
 `~/.local/share/ferrite/cpcs/tk5`, is then known by its name, as the CPCs of
 `ferrite cpc new` are. Each statement that is not mapped as it is, and each
 device Ferrite does not model or cannot attach, is told with its file and
-line (FE0602W to FE0609I, [messages](../messages.md#06-the-import)); exit
-code 0 without warnings, 4 with them. The files written are checked as
-`ferrite run` reads them, without opening a volume.
+line (FE0602W to FE0609I, [messages](../messages.md#06-the-import)): first
+what is for information, its numbers ending in I, then the warnings, W.
+The files written are checked as `ferrite run` reads them, without opening
+a volume.
+
+The last message says whether the import succeeded. FE0601I: it did, and
+with how many warnings, counted by their numbers; its last line is the next
+step, the `ferrite run` command for this CPC, and before it what may keep the
+CPC or its system from coming up: a port that is taken, a file that is missing,
+a device to load from that is missing or was not named. FE0001E: it failed, no
+CPC directory was written, and why. The exit code is 0 without warnings, 4 with
+them, 1 for a failure.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -1268,8 +1277,8 @@ one taken by another device of the import, or not free on this host, is told
 `--port-offset` or `--free-ports` the ports are tried where they are moved
 to: FE0839I lists them, from and to, the SE's own too, and FE0838W names
 those that are another CPC's of `$FERRITE_HOME/cpcs/` or not free, and each
-moved `lport` whose partner is elsewhere and is to follow. The messages
-before these name the configuration's ports. A listener binds the address
+moved `lport` whose partner is elsewhere and is to follow. The other
+messages name the configuration's ports. A listener binds the address
 the configuration names, else `localhost`, which is 127.0.0.1 and `::1`, or
 127.0.0.1 alone for a `ctce`, `ctct` or `tcpnje` (Hercules listens on all of
 the host's): `[tn3270] bind` in `cpc.toml` and the `bind` of a `socket-reader`,

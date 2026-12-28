@@ -61,7 +61,7 @@ What is different:
 
 + Import the configuration file:
 
-  #shot("ug-hercules/import", ("$ ferrite", "Hercules' panel"), ("FE0606W", "3880"), ("FE0606W conf/tk5.cnf:84", "FE0103W"), "FE0601I")
+  #shot("ug-hercules/import", ("$ ferrite", "Hercules' panel"), ("FE0606W", "3880"), ("FE0606W conf/tk5.cnf:84", "FE0103W"), ("FE0601I", "next:"))
 
   The last argument is the directory to write, which must be new or empty. The
   name of the directory becomes the name of the CPC, here #cmd("MYTK5"). Below
@@ -99,9 +99,14 @@ them for the import as well.
 
 #idx("Hercules", "report of the import")
 The import tells you about each statement that it did not take over as it
-stands, with the file and the line. The list is long, and most of it is for
-your information only. The letter at the end of the message identifier sorts
-it: I is for information, W for a warning. Read the warnings first:
+stands, with the file and the line. The list is long, so begin at its end. The
+last message, #cmd("FE0601I"), says that the import succeeded, how many
+warnings there are of each kind, and what to do next. If there is a file to
+correct or a port to free before the first run, it says that too.
+
+The letter at the end of a message identifier tells what a message is: I is
+for information, W for a warning. What is for information comes first, and you
+need not read it now. The warnings follow, right above the last message:
 
 #tab(caption: [The warnings of an import])[
   #table(columns: (0.85in, 1fr, 1.75in),
@@ -133,9 +138,12 @@ its 3705 communications controllers, which Ferrite does not have, for an option
 of its 2741 lines, for a control unit type, and because Ferrite adds to a print
 file where Hercules starts it anew. None of them keeps TK5 from running.
 
-The last message counts the devices: how many the IOCDS has, and how many of
-them have an entry in #cmd("emio.toml"). The second number is smaller even if
+The last message also counts the devices: how many the IOCDS has, and how many
+of them have an entry in #cmd("emio.toml"). The second number is smaller even if
 nothing is missing, because a display without a group needs no entry.
+
+If the import fails, the last message is #cmd("FE0001E"). It says that no CPC was
+written, and why. The return code is then 1.
 
 #idx("Hercules", "TCP/IP of an import")
 *If your configuration had the TCP/IP instruction*, as those of TK5 and MVS/CE do, the CPC has

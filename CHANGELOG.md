@@ -43,6 +43,16 @@ What is new in each version of Ferrite, the latest first. Versions follow
   version 1.1.0 of its document. ([The lines in the
   reference](docs/reference/commands.md#what-an-instruction-step-shows))
 
+### Changed
+
+- `ferrite import hercules` ends with a message that says whether the import
+  succeeded, how many warnings there are to look at and what they tell of,
+  and what to do next, with the `ferrite run` command for the new CPC. The
+  messages that are for information only come first, and the warnings right
+  above the end. A failure says that no CPC was written. The exit codes are
+  the same. ([The import in the
+  reference](docs/reference/commands.md#ferrite-import-hercules-configuration-directory))
+
 ### Fixed
 
 - A step whose instruction is the operator command of DIAGNOSE X'008' ends
