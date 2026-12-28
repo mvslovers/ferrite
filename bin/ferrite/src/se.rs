@@ -167,7 +167,7 @@ impl Se {
     }
 
     /// Whether the SE of `ferrite run --api` has powered the CPC off.
-    fn powered_off(&self) -> bool {
+    pub fn powered_off(&self) -> bool {
         self.off
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

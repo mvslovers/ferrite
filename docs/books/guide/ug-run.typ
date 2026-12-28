@@ -280,11 +280,17 @@ Other ways in which a run ends:
   breaks. The run ends as with #cmd("quit force"), system or not. If you work
   over SSH, start the run in #cmd("tmux") or #cmd("screen"), or use a Support
   Element.
-- *Your host shuts down.* The run ends in the same way. Shut your systems down
-  before the host.
+- *Your host shuts down*, or a service manager or a container stops the run
+  with SIGTERM. The run ends in the same way. Shut your systems down first.
 - *The process is killed*, or your host loses its power. The images then stay as
   they were at that moment. Ferrite puts them in order at the next run, and
   #cmd("ferrite dasd check") tells you what each one needs (@ug-media-volumes).
+
+#idx("exit code of ferrite run")
+A script can tell by the exit code of #cmd("ferrite run") that a system was cut
+off: it is 4 when your terminal, your host or a SIGTERM ended the run while a
+system was still up, and 0 after a #cmd("quit"). The message FE0240W says the
+same.
 
 Closing a large image can take some seconds. Wait until your shell's prompt is
 back. If you press Ctrl-C meanwhile, Ferrite first names the images that are

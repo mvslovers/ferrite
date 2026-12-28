@@ -50,8 +50,11 @@ fn sigterm_ends_the_run_as_quit_does() {
     sigterm(&child);
     let status = ended(&mut child, &seen);
     seen.extend(received.iter());
-    assert!(status.success(), "{status:?}: {seen:?}");
-    assert!(seen.iter().any(|l| l.contains("FE0220I")), "{seen:?}");
+    // The system was up: the exit code of its own and its warning (D266).
+    assert_eq!(status.code(), Some(4), "{seen:?}");
+    let at = |text: &str| seen.iter().position(|l| l.contains(text));
+    let warned = at("FE0240W a system was still up (operating) when the run was ended");
+    assert!(warned.is_some() && warned < at("FE0220I"), "{seen:?}");
     // The record in the file, the image closed.
     assert_eq!(state(&vol), (true, false), "{seen:?}");
     let _ = std::fs::remove_dir_all(&dir);
@@ -129,7 +132,7 @@ fn a_run_synchronizes_its_images() {
         let status = ended(&mut child, &seen);
         seen.extend(received.iter());
         assert!(written, "{fsync} {format}: {seen:?}");
-        assert!(status.success(), "{fsync} {format}: {status:?}: {seen:?}");
+        assert_eq!(status.code(), Some(4), "{fsync} {format}: {seen:?}");
         assert!(record(), "{fsync} {format}");
         if let Some(names) = names {
             assert_eq!(
@@ -293,7 +296,7 @@ fn sighup_and_sigquit_end_as_sigterm() {
         signal(&child, name);
         let status = ended(&mut child, &seen);
         seen.extend(received.iter());
-        assert!(status.success(), "{name}: {status:?}: {seen:?}");
+        assert_eq!(status.code(), Some(4), "{name}: {seen:?}");
         assert!(
             seen.iter()
                 .any(|l| l.starts_with(&format!("FE0223I {shown}: the run ends"))),
@@ -381,7 +384,7 @@ fn sigint_ends_a_run_whose_commands_do_not_answer() {
     );
     let status = ended(&mut child, &seen);
     seen.extend(received.iter());
-    assert!(status.success(), "{status:?}: {seen:?}");
+    assert_eq!(status.code(), Some(4), "{seen:?}");
     assert!(!seen.iter().any(|l| l.contains("FE0222W")), "{seen:?}");
     assert_eq!(
         seen.iter().filter(|l| l.contains("FE0223I")).count(),
@@ -393,7 +396,54 @@ fn sigint_ends_a_run_whose_commands_do_not_answer() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `quit force` ends a run whose system is up at once.
+/// What began the end decides the exit code, not the input at which the
+/// loop of the commands ends (D266): held after the load, it finds a
+/// Ctrl-C, or a `quit` of a pipe, that came before the signal.
+#[test]
+fn sigterm_after_an_input_that_waits_has_its_exit_code() {
+    for before in ["ctrl-c", "quit"] {
+        let dir = directory(&format!("sigterm-after-{before}"));
+        cpc(&dir);
+        let vol = dir.join("vol.cckd");
+        let (mut child, received) = start_env(&dir, &[], &[("FERRITE_TEST_LOOP_PAUSE", "2000")]);
+        let mut seen = Vec::new();
+        printed(&dir, &received, &mut seen);
+        if before == "quit" {
+            writeln!(child.stdin.as_mut().unwrap(), "quit").unwrap();
+        } else {
+            signal(&child, "INT");
+        }
+        thread_sleep(300);
+        sigterm(&child);
+        let status = ended(&mut child, &seen);
+        seen.extend(received.iter());
+        assert_eq!(status.code(), Some(4), "{before}: {seen:?}");
+        for m in ["FE0223I SIGTERM: ", "FE0240W "] {
+            assert!(seen.iter().any(|l| l.starts_with(m)), "{before}: {seen:?}");
+        }
+        assert_eq!(state(&vol), (true, false), "{before}: {seen:?}");
+    }
+}
+
+/// SIGTERM to a run without a system that is up, as it is not loaded:
+/// exit code 0 as before, and no warning (D266).
+#[test]
+fn sigterm_ends_a_run_not_loaded_with_success() {
+    let dir = directory("sigterm-not-loaded");
+    cpc(&dir);
+    let (mut child, received) = start_with(&dir, &["--no-load"]);
+    let mut seen = Vec::new();
+    line_with(&received, &mut seen, "FE0204I");
+    sigterm(&child);
+    let status = ended(&mut child, &seen);
+    seen.extend(received.iter());
+    assert!(status.success(), "{status:?}: {seen:?}");
+    assert!(seen.iter().any(|l| l.contains("FE0223I")), "{seen:?}");
+    assert!(!seen.iter().any(|l| l.contains("FE0240W")), "{seen:?}");
+}
+
+/// `quit force` ends a run whose system is up at once, with exit code 0:
+/// the operator ordered it (D266).
 #[test]
 fn quit_force_ends_at_once() {
     let dir = directory("quit-force");
@@ -407,6 +457,7 @@ fn quit_force_ends_at_once() {
     let status = ended(&mut child, &seen);
     seen.extend(received.iter());
     assert!(status.success(), "{status:?}: {seen:?}");
+    assert!(!seen.iter().any(|l| l.contains("FE0240W")), "{seen:?}");
     assert_eq!(state(&vol), (true, false), "{seen:?}");
 }
 

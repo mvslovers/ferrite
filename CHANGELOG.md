@@ -43,6 +43,17 @@ What is new in each version of Ferrite, the latest first. Versions follow
   version 1.1.0 of its document. ([The lines in the
   reference](docs/reference/commands.md#what-an-instruction-step-shows))
 
+### Changed
+
+- `ferrite run` ends with exit code 4, no longer 0, when SIGTERM, SIGHUP or
+  SIGQUIT ends it while a system is still up, and says so with FE0240W. The
+  disk images are written and closed as before, but the system may have to
+  recover at its next IPL. A script, a service manager or a container can
+  tell this end from the others now. **If yours expects 0 there**, let it
+  accept 4 as well, or shut the system down first; for `systemd`, that is
+  `SuccessExitStatus=4`. `quit` and `quit force` still end with 0. ([The
+  exit codes in the reference](docs/reference/commands.md#its-exit-code))
+
 ### Fixed
 
 - A step whose instruction is the operator command of DIAGNOSE X'008' ends

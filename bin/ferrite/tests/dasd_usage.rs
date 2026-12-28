@@ -32,7 +32,7 @@ fn a_run_reports_the_usage_counts_at_its_end() {
     let status = ended(&mut child, &seen);
     // All of standard error, to its end.
     seen.extend(received.iter());
-    assert!(status.success(), "{status:?}: {seen:?}");
+    assert_eq!(status.code(), Some(4), "{seen:?}");
     // The 3350 counts the program's Seek; Search ID Equal compares no key
     // or data area.
     let report =

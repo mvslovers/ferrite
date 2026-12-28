@@ -25,7 +25,8 @@
 //! `quit`, which asks once while a system is up if a person typed it, or
 //! `quit force`; Ctrl-C ends it only while no system is up, SIGTERM,
 //! SIGHUP and SIGQUIT as `quit force` does, each closing the media
-//! ([`ferrite::ending`], D183). Its messages have identifiers `FEnnnnS`
+//! ([`ferrite::ending`], D183), but with exit code 4 if a system is up
+//! (D266). Its messages have identifiers `FEnnnnS`
 //! ([`ferrite::message`]); the first names the build (FE0004I), as
 //! `ferrite --version` does ([`ferrite::version`]). With `--api` it serves
 //! the SE API for its CPC as well ([`ferrite::api`], D229 step 3e), with
@@ -607,6 +608,16 @@ fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, St
     service.end_load_script("the run ends");
     // Ctrl-C and the signals during the end name what is not closed yet.
     end.begin();
+    // Begun by a signal while a system is up: it is warned of, and the
+    // exit code says so (D266). A CPC that the SE has powered off has none.
+    let still_up = if end.interrupted() && !se.powered_off() {
+        se.up()
+    } else {
+        None
+    };
+    if let Some(state) = &still_up {
+        screen.message(ending::still_up(state));
+    }
     let seconds = started.elapsed().as_secs_f64();
     let steps = up.progress.load(std::sync::atomic::Ordering::Relaxed);
     screen.message(Message::info(
@@ -624,6 +635,8 @@ fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, St
     drop(se);
     Ok(if failed || unwritten {
         ExitCode::FAILURE
+    } else if still_up.is_some() {
+        ExitCode::from(ending::STILL_UP)
     } else {
         ExitCode::SUCCESS
     })

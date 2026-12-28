@@ -209,7 +209,7 @@ mod signals {
             let mut seen = Vec::new();
             printed(&d, &said, &mut seen);
             signal(&child, name);
-            assert!(ended(&mut child, &seen).success());
+            assert_eq!(ended(&mut child, &seen).code(), Some(4));
             assert!(log(&d).contains(&format!("  FE0223I SIG{name}")));
             assert!(texts(&log(&d)).last().unwrap().starts_with("FE0220I "));
             all_logged(&d, &said, seen);
