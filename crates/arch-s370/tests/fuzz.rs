@@ -5342,14 +5342,7 @@ fn stctl_past_the_first_byte(case: &Case, t: &[u8; 6]) -> bool {
     if cpu.settle(&mem).is_err() || mem.read_u8(150).unwrap_or(0) & 0x20 == 0 {
         return false;
     }
-    let (start, end) = (case.per[1] & 0x00FF_FFFF, case.per[2] & 0x00FF_FFFF);
-    let in_area = |a: u32| {
-        if start <= end {
-            (start..=end).contains(&a)
-        } else {
-            a >= start || a <= end
-        }
-    };
+    let in_area = |a: u32| in_per_area(case, a);
     let (first, _) = operand_windows(t, &case.gpr)[0];
     let registers = u32::from((t[1] & 0xF).wrapping_sub(t[1] >> 4) & 0xF) + 1;
     let block = (first + 4 * registers - 1) & 0x00FF_F800;
@@ -6405,14 +6398,67 @@ fn mask_ilc(psw: &mut [u8]) {
     psw[4] &= 0x3F;
 }
 
-/// Whether the oracle ended a case, whose results differ, with another of
-/// the access exceptions that its operands have than Ferrite: of two it is
-/// unpredictable which is indicated (GA22-7000-10, p. 6-30). For the
-/// instructions of the SS format that move, combine, compare or pack
-/// bytes, and the decimal ones. The exceptions are those that Ferrite has
-/// for each operand alone, in each block of 2K.
-fn other_access_exception(oracle: &mut Client, case: &Case) -> bool {
+/// How a case ended, by its low core.
+struct Ended {
+    /// The access exception, if there was one: its interruption code, and
+    /// the address of a translation exception.
+    access: Option<(u16, u32)>,
+    /// Whether PER's storage-alteration event was indicated.
+    stored: bool,
+    /// Whether there was a program interruption.
+    interrupted: bool,
+}
+
+impl Ended {
+    /// By the first X'98' bytes of storage, which were zero there before.
+    fn from_low_core(case: &Case, low: &[u8]) -> Self {
+        let at = if case.psw[1] & 0x08 != 0 { 0x8E } else { 0x2A };
+        let code = u16::from_be_bytes([low[at], low[at + 1]]);
+        let address = u32::from_be_bytes([low[0x90], low[0x91], low[0x92], low[0x93]]);
+        Ended {
+            access: match code & 0x7F {
+                c @ (0x04 | 0x05 | 0x12) => Some((c, 0)),
+                c @ (0x10 | 0x11) => Some((c, address)),
+                _ => None,
+            },
+            stored: low[0x96] & 0x20 != 0,
+            interrupted: code != 0,
+        }
+    }
+
+    fn on_ferrite(case: &Case) -> Self {
+        let (mut cpu, mem) = setup(case);
+        cpu.step(&mem);
+        let _ = cpu.settle(&mem);
+        let mut low = [0u8; 0x98];
+        mem.read(0, &mut low).unwrap();
+        Self::from_low_core(case, &low)
+    }
+}
+
+/// Whether a difference that [`compare`] found is one that the manuals
+/// allow, or a known one of Hercules, which is seen by how it ended the
+/// case. Asked after the difference, so that all other cases are compared.
+fn explained_difference(oracle: &mut Client, case: &Case) -> bool {
     let Some(t) = executed(case) else {
+        return false;
+    };
+    let ours = Ended::on_ferrite(case);
+    let theirs = Ended::from_low_core(case, &oracle.read_storage(0, 0x98).unwrap());
+    other_access_exception(case, &t, &ours, &theirs)
+        || clm_decided_before_the_exception(case, &t, &ours, &theirs)
+        || conversion_past_the_first_byte(case, &t, &ours, &theirs)
+        || xts_block_too_long(case, &t, &ours, &theirs)
+}
+
+/// Hercules ended the case with another of the access exceptions that its
+/// operands have than Ferrite: of two it is unpredictable which is
+/// indicated (GA22-7000-10, p. 6-30). For the instructions of the SS format
+/// that move, combine, compare or pack bytes, and the decimal ones. The
+/// exceptions are those that Ferrite has for each operand alone, in each
+/// block of 2K.
+fn other_access_exception(case: &Case, t: &[u8; 6], ours: &Ended, theirs: &Ended) -> bool {
+    let (Some(ours), Some(theirs)) = (ours.access, theirs.access) else {
         return false;
     };
     let (n1, n2) = match t[0] {
@@ -6420,34 +6466,7 @@ fn other_access_exception(oracle: &mut Client, case: &Case) -> bool {
         0xF1..=0xF3 | 0xF8..=0xFD => (u32::from(t[1] >> 4) + 1, u32::from(t[1] & 0xF) + 1),
         _ => return false,
     };
-    // The interruption code, and the address of a translation exception.
-    let exception = |code: u16, address: u32| match code & 0x7F {
-        c @ (0x04 | 0x05 | 0x12) => Some((c, 0)),
-        c @ (0x10 | 0x11) => Some((c, address)),
-        _ => None,
-    };
-    let ec = case.psw[1] & 0x08 != 0;
-    let code_at = if ec { 0x8E } else { 0x2A };
-    let mut low = [0u8; 0x94];
-    low.copy_from_slice(&oracle.read_storage(0, 0x94).unwrap());
-    let word = |a: usize| u32::from_be_bytes(low[a..a + 4].try_into().unwrap());
-    let code = u16::from_be_bytes([low[code_at], low[code_at + 1]]);
-    let Some(theirs) = exception(code, word(0x90)) else {
-        return false;
-    };
-    // What a case gives on Ferrite.
-    let ends = |case: &Case| {
-        let (mut cpu, mem) = setup(case);
-        let Step::ProgramInterruption(e) = cpu.step(&mem) else {
-            return None;
-        };
-        cpu.settle(&mem).ok()?;
-        exception(e as u16, mem.read_u32(0x90).unwrap())
-    };
-    let Some(ours) = ends(case) else {
-        return false;
-    };
-    let windows = operand_windows(&t, &case.gpr);
+    let windows = operand_windows(t, &case.gpr);
     let mut found = Vec::new();
     for (i, n) in [n1, n2].into_iter().enumerate() {
         let (mut at, mut left) = (windows[i].0, n);
@@ -6459,15 +6478,86 @@ fn other_access_exception(oracle: &mut Client, case: &Case) -> bool {
             let op = if stores { 0xD2 } else { 0xD5 };
             alone.insn = [op, (part - 1) as u8, 0x10, 0, 0x10, 0];
             alone.gpr[1] = at;
-            if ec {
-                alone.psw[0] &= !0x40;
-            }
-            found.extend(ends(&alone));
+            found.extend(Ended::on_ferrite(&alone).access);
             at = (at + part) & 0x00FF_FFFF;
             left -= part;
         }
     }
     ours != theirs && found.contains(&ours) && found.contains(&theirs)
+}
+
+/// COMPARE LOGICAL CHARACTERS UNDER MASK whose operand crosses a block of
+/// 2K, with an access exception for the bytes after it and unequal bytes
+/// before: "it is unpredictable whether access exceptions are indicated for
+/// those portions of a fetch-type operand which are not required for
+/// completing the operation" (GA22-7000-10, p. 6-30). Hercules completes it.
+fn clm_decided_before_the_exception(
+    case: &Case,
+    t: &[u8; 6],
+    ours: &Ended,
+    theirs: &Ended,
+) -> bool {
+    if t[0] != 0xBD || ours.access.is_none() || theirs.interrupted {
+        return false;
+    }
+    let (address, _) = operand_windows(t, &case.gpr)[0];
+    let mask = t[1] & 0xF;
+    let before = 0x800 - (address & 0x7FF);
+    if before >= mask.count_ones() {
+        return false;
+    }
+    // The first bytes of the mask, as many as there are in the block.
+    let mut first = 0u8;
+    for bit in [8, 4, 2, 1] {
+        if mask & bit != 0 && first.count_ones() < before {
+            first |= bit;
+        }
+    }
+    let mut alone = case.clone();
+    alone.insn = *t;
+    alone.insn[1] = t[1] & 0xF0 | first;
+    let (mut cpu, mem) = setup(&alone);
+    cpu.step(&mem) == Step::Executed && cpu.psw.cc != 0
+}
+
+/// CU14 or CUTFU that stores into PER's storage area, but not with the
+/// first byte of its first operand: the storage-alteration event is for
+/// any byte stored (GA22-7000-10, p. 4-19). Hercules reports it for the
+/// first byte and a few others at a boundary of 2K (H230).
+fn conversion_past_the_first_byte(case: &Case, t: &[u8; 6], ours: &Ended, theirs: &Ended) -> bool {
+    if !matches!((t[0], t[1]), (0xB9, 0xB0) | (0xB2, 0xA7)) || !ours.stored || theirs.stored {
+        return false;
+    }
+    let first = case.gpr[usize::from(t[3] >> 4)] & 0x00FF_FFFF;
+    !in_per_area(case, first)
+}
+
+/// PCC's Compute XTS Parameter: Hercules accesses 16 bytes after the
+/// parameter block, and has their access exception (H231).
+fn xts_block_too_long(case: &Case, t: &[u8; 6], ours: &Ended, theirs: &Ended) -> bool {
+    let code = case.gpr[0] & 0x7F;
+    if (t[0], t[1]) != (0xB9, PCC)
+        || !matches!(code, 50 | 52 | 58 | 60)
+        || ours.interrupted && !ours.stored
+        || theirs.access.is_none()
+    {
+        return false;
+    }
+    // The key, with its verification pattern for 58 and 60, and four
+    // fields of 16 bytes.
+    let length = msa_key_bytes(code) + 4 * 16;
+    let end = case.gpr[1].wrapping_add(length);
+    (end.wrapping_sub(1) ^ end.wrapping_add(15)) & 0x00FF_F800 != 0
+}
+
+/// Whether an address is in the area of PER's control registers 10 and 11.
+fn in_per_area(case: &Case, address: u32) -> bool {
+    let (start, end) = (case.per[1] & 0x00FF_FFFF, case.per[2] & 0x00FF_FFFF);
+    if start <= end {
+        (start..=end).contains(&address)
+    } else {
+        address >= start || address <= end
+    }
 }
 
 /// Compares one case; returns a description of the first difference.
@@ -7650,7 +7740,7 @@ fn fuzz(suite: &str, addr: &str, generate: fn(&mut Rng) -> Case, share: usize) {
         }
         oracle.case(n);
         if let Some(what) = compare(&mut oracle, &case) {
-            if other_access_exception(&mut oracle, &case) {
+            if explained_difference(&mut oracle, &case) {
                 skipped += 1;
                 continue;
             }
