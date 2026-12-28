@@ -296,6 +296,33 @@ fn a_failed_load_and_stop_stays_in_the_load_state() {
     let _ = std::fs::remove_dir_all(d);
 }
 
+/// A list-directed load checks the PSW at location 0 as a load from a
+/// device does: one that is not valid leaves the CPU in the load state
+/// (GA22-7000-10 p. 6-9), and the next load has a valid one again.
+#[test]
+fn a_list_directed_load_of_an_invalid_psw_stays_in_the_load_state() {
+    let (d, dir) = cpc("invalid");
+    let mut on = power_on_reset(&dir, "default", channel().0).unwrap();
+    let valid = std::fs::read(d.join("psw.bin")).unwrap();
+    // EC mode, X'200', with a one in the unassigned bit 24, and in 17.
+    for byte in [3, 2] {
+        let mut psw = [0x00, 0x08, 0, 0, 0, 0, 0x02, 0x00];
+        psw[byte] = if byte == 3 { 0x80 } else { 0x40 };
+        std::fs::write(d.join("psw.bin"), psw).unwrap();
+        for line in ["load", "load stop", "load clear"] {
+            let e = command(&mut on, &dir, line).unwrap_err();
+            assert_eq!(e, "IPL by prog.txt failed: InvalidPsw", "{line}");
+            assert_eq!(cpu0(&on).0, RunState::Load, "{line}");
+            assert_eq!(on.machine.mem.read_u8(MARK).unwrap(), 0, "{line}");
+        }
+    }
+    std::fs::write(d.join("psw.bin"), valid).unwrap();
+    command(&mut on, &dir, "load stop").unwrap();
+    assert_eq!(cpu0(&on).0, RunState::Stopped);
+    drop(on);
+    let _ = std::fs::remove_dir_all(d);
+}
+
 #[test]
 fn stop_is_the_last_word_of_load() {
     let (d, dir) = cpc("prompt");

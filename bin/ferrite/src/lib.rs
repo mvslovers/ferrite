@@ -6068,9 +6068,10 @@ fn clear_rest(config: &Configuration, mem: &MainStorage) {
 /// control at the instruction-step position, at the process position
 /// again afterwards. When the PSW has been loaded, CPU 0 enters the
 /// stopped state instead of the operating state (GA22-7000-10, pp. 4-3,
-/// 4-36; `Cpu::end_load`), so that it executes no instruction and takes
+/// 4-36; `Cpu::end_load_checked`), so that it executes no instruction and takes
 /// no interruption before the operator starts it. A load that fails
-/// leaves the CPU in the load state, with or without `stop`.
+/// leaves the CPU in the load state, with or without `stop`; so does a
+/// list-directed one whose PSW at location 0 is not valid (p. 6-9).
 pub fn load(on: &mut PoweredOn, dir: &CpcDirectory, profile: &LoadProfile) -> Result<(), String> {
     // The rate control's position, read before the load begins (p. 12-4:
     // a change during the load is unpredictable).
@@ -6099,7 +6100,7 @@ pub fn load(on: &mut PoweredOn, dir: &CpcDirectory, profile: &LoadProfile) -> Re
                     device.set
                 ));
             }
-            reset_and_load(&on.machine, profile.clear, move |c, mem| {
+            reset_and_load(on, profile.clear, move |c, mem| {
                 c.ipl_at(mem, address, rate)
             })
             .map_err(|e| format!("IPL from {n:03X} failed: {e:?}"))
@@ -6116,7 +6117,7 @@ pub fn load(on: &mut PoweredOn, dir: &CpcDirectory, profile: &LoadProfile) -> Re
                 return Err(format!("{control}: beyond storage"));
             }
             let config = on.machine.configuration().clone();
-            reset_and_load(&on.machine, profile.clear, move |c, mem| {
+            reset_and_load(on, profile.clear, move |c, mem| {
                 // Any load is an I/O-system reset too (GA22-7000-10, pp.
                 // 4-31, 4-34), as `ipl_at` does it.
                 config.io().reset();
@@ -6126,9 +6127,9 @@ pub fn load(on: &mut PoweredOn, dir: &CpcDirectory, profile: &LoadProfile) -> Re
                     mem.write(r.address, &r.bytes).expect("within storage");
                 }
                 let psw = mem.read_u64(0).unwrap().to_be_bytes();
-                c.end_load(Psw::from_bytes(psw), rate);
-            });
-            Ok(())
+                c.end_load_checked(Psw::from_bytes(psw), rate)
+            })
+            .map_err(|e| format!("IPL by {control} failed: {e:?}"))
         }
         _ => Err("load profile: give either address or ldipl".into()),
     }
@@ -6137,14 +6138,17 @@ pub fn load(on: &mut PoweredOn, dir: &CpcDirectory, profile: &LoadProfile) -> Re
 /// The resets of a load, and `load` on CPU 0 when they are done: with
 /// `clear` a clear reset of the configuration ([`clear_reset`]), otherwise
 /// an initial CPU reset of CPU 0 and a CPU reset of the others (p. 4-36).
-/// The I/O-system reset is `load`'s.
+/// The I/O-system reset is `load`'s. Who stopped a CPU before is forgotten,
+/// as after a system reset, whether the load succeeds or not: every CPU
+/// has been reset.
 fn reset_and_load<R: Send + 'static>(
-    machine: &Machine,
+    on: &mut PoweredOn,
     clear: bool,
     load: impl FnOnce(&mut Cpu, &MainStorage) -> R + Send + 'static,
 ) -> R {
-    let config = machine.configuration().clone();
-    machine.with_all_cpus_then(
+    on.stopped_by.fill(None);
+    let config = on.machine.configuration().clone();
+    on.machine.with_all_cpus_then(
         move |c, mem| {
             if clear {
                 clear_cpu(c, mem);
