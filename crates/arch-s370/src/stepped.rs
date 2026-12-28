@@ -18,7 +18,7 @@
 
 use std::cell::Cell;
 
-use crate::cpu::{Cpu, Step};
+use crate::cpu::{Cpu, RunState, Step};
 use crate::psw::Psw;
 use crate::x370::bfpe;
 
@@ -236,6 +236,12 @@ impl Cpu {
             && self.config.rate(self.cpu_address) == crate::RateControl::InstructionStep
     }
 
+    /// Whether the CPU is in a step: it has left the stopped state for one,
+    /// by a start or a restart, and not yet stopped again.
+    pub fn in_step(&self) -> bool {
+        self.state == RunState::Operating && self.tests.record.recording.is_some()
+    }
+
     /// The CPU comes to the instruction of a step that is recorded.
     #[cold]
     #[inline(never)]
@@ -350,7 +356,7 @@ mod tests {
 
     use super::*;
     use crate::compare::{Action, Compare, Reference, Space};
-    use crate::{Configuration, RateControl, Reset, RunState};
+    use crate::{Configuration, RateControl, Reset};
 
     /// A CPU stopped at instruction step before `program` at X'1000', in
     /// the BC mode; the new PSWs for restart, external, SVC, program and

@@ -1578,8 +1578,9 @@ fn run_cpu(s: Setup) {
         // A job that leaves a stop, a restart or a step pending ends this
         // round's jobs: the CPU performs it at its interruption point
         // below, and the jobs after it find it done, a status after a stop
-        // the CPU stopped, one after a start the step taken. They wait for
-        // the next round, which comes at once.
+        // the CPU stopped, one after a start or a restart at instruction
+        // step the step taken. They wait for the next round, which comes at
+        // once.
         let mut cut = false;
         while let Ok(job) = s.jobs.try_recv() {
             let pending = cpu.stop_or_restart_pending() || cpu.step_pending();
@@ -1601,38 +1602,58 @@ fn run_cpu(s: Setup) {
             // DIAGNOSE X'008' waits for the service element: the jobs
             // above bring its answer, and the CPU's commands.
             Some(Pause::Park(IDLE))
-        } else if cpu.state == RunState::Operating {
-            if !(cpu.psw.wait && disabled_wait(&cpu.psw)) {
-                report(&mut last, Report::Running);
-            }
-            let began = Instant::now();
-            let (_, step) = cpu.run_on(&s.mem, SLICE);
-            // A slice in which the CPU executed an instruction is busy, all
-            // of it; one it spent waiting is not.
-            if cpu.instructions() != known {
-                busy = busy.saturating_add(nanos(began.elapsed()));
-                s.busy[usize::from(s.address)].store(busy, Ordering::Relaxed);
-            }
-            // Known before what the slice ended with is reported.
-            publish(&s, &cpu, &mut known);
-            // Between two slices the thread carries out the service
-            // element's requests, sends the displays' records, sleeps or
-            // ends: its CPU is not running for the others, none of which
-            // waits for it (D96).
-            cpu.rests();
-            media(&s, s.config.io().write_back_due());
-            if let Some(note) = cpu.not_installed.take() {
-                let _ = s.reports.send(Input::NotInstalled {
-                    cpu: s.address,
-                    note,
-                });
-            }
+        } else {
+            // Stopped: a restart, or an order of SIGNAL PROCESSOR (start,
+            // restart), may let it run; in the check-stop state only a
+            // reset ends it.
+            let left = (cpu.state != RunState::Operating).then(|| cpu.step(&s.mem));
+            let step = match left {
+                Some(Step::Stopped) => Some(Step::Stopped),
+                // A CPU that another one started may ask the service element
+                // with its first instruction.
+                Some(step @ Step::Service(_)) => {
+                    report(&mut last, Report::Running);
+                    Some(step)
+                }
+                Some(_) if !cpu.in_step() => None,
+                // It operates, or is in a step that a restart or a start
+                // began: the step goes on before the next jobs, which find
+                // it ended, as after the start key.
+                _ => {
+                    if !(cpu.psw.wait && disabled_wait(&cpu.psw)) {
+                        report(&mut last, Report::Running);
+                    }
+                    let began = Instant::now();
+                    let (_, step) = cpu.run_on(&s.mem, SLICE);
+                    // A slice in which the CPU executed an instruction is
+                    // busy, all of it; one it spent waiting is not.
+                    if cpu.instructions() != known {
+                        busy = busy.saturating_add(nanos(began.elapsed()));
+                        s.busy[usize::from(s.address)].store(busy, Ordering::Relaxed);
+                    }
+                    // Known before what the slice ended with is reported.
+                    publish(&s, &cpu, &mut known);
+                    // Between two slices the thread carries out the service
+                    // element's requests, sends the displays' records,
+                    // sleeps or ends: its CPU is not running for the others,
+                    // none of which waits for it (D96).
+                    cpu.rests();
+                    media(&s, s.config.io().write_back_due());
+                    if let Some(note) = cpu.not_installed.take() {
+                        let _ = s.reports.send(Input::NotInstalled {
+                            cpu: s.address,
+                            note,
+                        });
+                    }
+                    Some(step)
+                }
+            };
             match step {
-                Step::Wait if disabled_wait(&cpu.psw) => {
+                Some(Step::Wait) if disabled_wait(&cpu.psw) => {
                     report(&mut last, Report::Ended(Ended::DisabledWait(cpu.psw)));
                     Some(Pause::Park(IDLE))
                 }
-                Step::Wait => {
+                Some(Step::Wait) => {
                     s.looks.fetch_add(1, Ordering::Relaxed);
                     let event = cpu.next_event(&s.mem);
                     let pause = wait_pause(event);
@@ -1645,30 +1666,20 @@ fn run_cpu(s: Setup) {
                     }
                     Some(pause)
                 }
-                Step::Stopped => {
+                Some(Step::Stopped) => {
                     stopped(&mut last, &cpu);
                     Some(Pause::Park(IDLE))
                 }
-                Step::Unimplemented(what) => {
+                Some(Step::Unimplemented(what)) => {
                     report(&mut last, Report::Ended(Ended::Unimplemented(what)));
                     halted = true;
                     Some(Pause::Park(IDLE))
                 }
-                Step::Service(request) => {
+                Some(Step::Service(request)) => {
                     let _ = s.reports.send(Input::Diagnose {
                         cpu: s.address,
                         request,
                     });
-                    Some(Pause::Park(IDLE))
-                }
-                _ => None,
-            }
-        } else {
-            // Stopped: an order of SIGNAL PROCESSOR (start, restart) may
-            // let it run; in the check-stop state only a reset ends it.
-            match cpu.step(&s.mem) {
-                Step::Stopped => {
-                    stopped(&mut last, &cpu);
                     Some(Pause::Park(IDLE))
                 }
                 _ => None,
