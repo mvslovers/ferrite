@@ -419,7 +419,11 @@ takes is in [devices](devices.md).
 
 An entry for a device that is not in the IOCDS is passed over. The
 power-on reset says so (FE0121W) if no other IOCDS slot of the CPC has the
-device either, as one `emio.toml` serves them all.
+device either, as one `emio.toml` serves them all. The
+backends of adapters and lines (`ctca`, `ctce`, `ctci`, `ctct`,
+`telnet-line`, `bsc-line`, `tcpnje`) are an exception: without their device,
+a `CTCA` or `3088` or a line of a `2703`, in the IOCDS that the CPC uses,
+the power-on reset is refused (FE0001E).
 
 An entry may name the image it belongs to, beside its backend:
 `image = "MVS1"`, an image's name (1 to 8 letters A to Z and digits, the

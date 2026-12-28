@@ -158,3 +158,45 @@ fn a_punch_or_printer_with_another_backend_loses_its_output_too() {
         ]
     );
 }
+
+#[test]
+fn an_adapter_or_line_that_is_not_in_the_iocds_refuses_the_start() {
+    for (name, keys) in [
+        ("ctca", "connect = \"127.0.0.1:47001\""),
+        (
+            "ctce",
+            "lport = 47002\nrhost = \"127.0.0.1\"\nrport = 47003",
+        ),
+        (
+            "ctct",
+            "lport = 47004\nrhost = \"127.0.0.1\"\nrport = 47005",
+        ),
+        ("telnet-line", "port = 47006"),
+        ("bsc-line", "port = 47007"),
+        (
+            "tcpnje",
+            "lnode = \"A\"\nrnode = \"B\"\nlport = 47008\nrhost = \"127.0.0.1\"\nrport = 47009",
+        ),
+    ] {
+        let dir = Scratch::new(&format!("entries-{name}"));
+        let entry = |n: &str| format!("[device.\"{n}\"]\nbackend = \"{name}\"\n{keys}\n");
+        // A CTCT pair has two addresses.
+        let second = if name == "ctct" {
+            entry("021")
+                .replace("47004", "47010")
+                .replace("47005", "47011")
+        } else {
+            String::new()
+        };
+        cpc(&dir, &(entry("020") + &second));
+        let (reports, _received) = channel();
+        let opened = CpcDirectory::open(&dir).unwrap();
+        let refused = ferrite::power_on_reset(&opened, "default", reports)
+            .err()
+            .unwrap_or_else(|| panic!("{name}: not refused"));
+        assert!(
+            refused.contains(&format!("device 020: backend {name}, but no")),
+            "{name}: {refused}"
+        );
+    }
+}

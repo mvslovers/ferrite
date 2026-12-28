@@ -55,7 +55,7 @@ standard output. The numbers are defined in
 | FE0118E | The slot's IOCDS was edited by hand (its own checksum differs from its header's): not used; put the change into the source and build it again |
 | FE0119E | The slot's IOCDS cannot be read, or is of a format newer than this Ferrite's: not used; build it again |
 | FE0120I | The slot's IOCDS has no source beside it: used as it is, with the time it was built |
-| FE0121W | Entries of `emio.toml` for devices that no IOCDS of the CPC has, neither a slot's source nor its IOCDS as built: passed over, their devices are not there. Most often the number is mistyped, there or in the IOCP source. An IOCDS that could not be read is named, as it may have them. Nothing is said of an entry whose device another slot's IOCDS has. Also, with a Support Element, entries for devices that the slot's source has and its IOCDS, built before, has not: build it again |
+| FE0121W | Entries of `emio.toml` for devices that no IOCDS of the CPC has, neither a slot's source nor its IOCDS as built: passed over, their devices are not there. Most often the number is mistyped, there or in the IOCP source. An IOCDS that could not be read is named, as it may have them. Nothing is said of an entry whose device another slot's IOCDS has. An entry of an adapter or a line (`ctca`, `ctce`, `ctci`, `ctct`, `telnet-line`, `bsc-line`, `tcpnje`) whose device the IOCDS in use has not refuses the power-on reset instead (FE0001E). Also, with a Support Element, entries for devices that the slot's source has and its IOCDS, built before, has not: build it again |
 
 ## 02: the run
 
