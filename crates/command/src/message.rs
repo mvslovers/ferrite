@@ -184,7 +184,8 @@ pub mod number {
     pub const IO_COMPARE_STOP: u16 = 237;
     /// The file of the run's log (I).
     pub const RUN_LOG: u16 = 238;
-    /// The run goes on without its log, whose file cannot be written (W).
+    /// The run has no log, or goes on without it from here: its file cannot
+    /// be written, or another run writes it (W).
     pub const NO_RUN_LOG: u16 = 239;
 
     /// A command that failed (E).

@@ -791,6 +791,22 @@ impl Ui {
 mod tests {
     use super::*;
 
+    /// An end at once gives the log a moment, and waits no longer for a
+    /// disk that hangs.
+    #[test]
+    fn an_end_at_once_waits_only_a_moment_for_the_log() {
+        let (log, _held) = RunLog::stuck();
+        let screen = Screen {
+            log: Some(log),
+            ..Screen::plain()
+        };
+        let start = Instant::now();
+        screen.close_at_once();
+        let waited = start.elapsed();
+        assert!(waited >= run_log::FLUSHING_AT_ONCE, "{waited:?}");
+        assert!(waited < run_log::FLUSHING, "{waited:?}");
+    }
+
     fn keys(e: &mut Editor, text: &str) {
         for c in text.chars() {
             e.key(KeyCode::Char(c), KeyModifiers::NONE);

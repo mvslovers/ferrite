@@ -10,6 +10,10 @@
 
 use crate::short;
 
+/// The operands that a syntax names in lowercase, as the commands' own
+/// words: a value stands in their place.
+const VALUES: [&str; 2] = ["[cpu]", "[profile]"];
+
 /// `display storage`.
 pub const DISPLAY_STORAGE: &str = "display storage absolute|real|virtual ADDR[.LEN] [cpu N]";
 /// `display key`.
@@ -552,12 +556,13 @@ pub const TOPICS: &[Topic] = &[
 
 impl Topic {
     /// Whether `word` is written in the command's syntax as it is typed,
-    /// not in place of a value: `real`, but not `ADDR` or `<file>`.
+    /// not in place of a value: `real`, but not `ADDR`, `<file>` or the
+    /// `[cpu]` of `start`.
     fn has_literal(&self, word: &str) -> bool {
         self.forms
             .iter()
             .flat_map(|(syntax, _)| syntax.split_whitespace())
-            .filter(|part| !part.contains('<'))
+            .filter(|part| !part.contains('<') && !VALUES.contains(part))
             .flat_map(|part| part.split(['[', ']', '|', '.']))
             .filter(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase()))
             .any(|w| w.eq_ignore_ascii_case(word))
@@ -851,11 +856,16 @@ mod tests {
             ("d s", true),
             ("display psw", true),
             ("start 99", false),
+            ("start cpu", false),
+            ("load profile", false),
+            ("load clear stop", true),
+            ("display gpr cpu", true),
             ("dr 0", false),
             ("compare off", true),
             ("d s r", true),
             ("Display Storage REAL", true),
             ("d s r 0", false),
+            ("d s eal", false),
             ("d s ADDR", false),
             ("display frobnicate", false),
             ("mount 480 file", false),

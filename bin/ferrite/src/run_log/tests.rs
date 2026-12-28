@@ -223,6 +223,25 @@ fn one_run_at_a_time_writes_the_log() {
     Writer::new(&d.0, "CPC T", LIMIT).begin(&t).unwrap();
 }
 
+/// Also while one run changes the file: its lock is kept until the file has
+/// its new name.
+#[cfg(unix)]
+#[test]
+fn no_other_run_takes_the_file_during_its_change() {
+    let d = Scratch::new("change-lock");
+    let t = at("2026-12-28", "10:00:00", "+01:00");
+    let mut w = Writer::new(&d.0, "CPC T", LIMIT);
+    w.begin(&t).unwrap();
+    let changed = w.change_by(|file, before| {
+        let other = Writer::new(&d.0, "CPC T", LIMIT).begin(&t);
+        assert_eq!(other.unwrap_err().to_string(), "another run writes it");
+        fs::rename(file, before)
+    });
+    assert!(changed.unwrap());
+    // And the new file is this run's as well.
+    assert!(Writer::new(&d.0, "CPC T", LIMIT).begin(&t).is_err());
+}
+
 #[test]
 fn the_token_is_never_in_the_log() {
     let d = Scratch::new("token");
@@ -302,11 +321,18 @@ fn a_file_renamed_after_its_opening_is_told_apart() {
     let (path, before) = (d.0.join(FILE), d.0.join(BEFORE));
     fs::write(&path, "old").unwrap();
     let file = File::open(&path).unwrap();
-    assert!(is_at(&file, &path).unwrap());
+    let renamed = || was_renamed(&file, &path, &before).unwrap();
+    assert!(!renamed());
     fs::rename(&path, &before).unwrap();
-    assert!(!is_at(&file, &path).unwrap());
+    assert!(renamed());
     fs::write(&path, "new").unwrap();
-    assert!(!is_at(&file, &path).unwrap());
+    assert!(renamed());
+    // Other numbers alone, as some mounts give them, are no renaming.
+    fs::write(d.0.join("other"), "other").unwrap();
+    fs::rename(d.0.join("other"), &before).unwrap();
+    assert!(!renamed());
+    fs::remove_file(&before).unwrap();
+    assert!(!renamed());
 }
 
 /// A file that another program has for a moment is opened when it is free.
