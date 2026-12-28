@@ -413,8 +413,13 @@ lu = "TSO"
 
 A device without an entry is attached where its type allows that
 (displays, readers, punches, printers, tapes without a tape mounted) and
-reported otherwise (FE0104W). Which backend a device type takes is in
-[devices](devices.md).
+reported otherwise (FE0104W); of a punch or a printer without its file the
+same message says that its output is lost. Which backend a device type
+takes is in [devices](devices.md).
+
+An entry for a device that is not in the IOCDS is passed over. The
+power-on reset says so (FE0121W) if no other IOCDS slot of the CPC has the
+device either, as one `emio.toml` serves them all.
 
 An entry may name the image it belongs to, beside its backend:
 `image = "MVS1"`, an image's name (1 to 8 letters A to Z and digits, the

@@ -45,8 +45,8 @@ file.
 
 "Required" backends: without one the device is not attached (FE0104W).
 Other devices without a backend are attached: a display waits for a
-session, a reader is empty, a printer's or punch's output is dropped, a
-tape unit has no tape, a 2703 line gets no call (FE0104W). The control unit's `UNIT` in the IOCP is checked
+session, a reader is empty, a printer's or punch's output is dropped
+(FE0104W), a tape unit has no tape, a 2703 line gets no call (FE0104W). The control unit's `UNIT` in the IOCP is checked
 only where the table says "required" or names a choice; the devices are
 otherwise attached to any control unit of the IOCP.
 

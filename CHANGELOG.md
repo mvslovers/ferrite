@@ -47,6 +47,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
   `model` 3081, 3083, 3084, 3090 or 4381 it cannot be removed. Without the
   entry nothing changes. ([The facility in the
   reference](docs/reference/facilities.md#dual-address-space))
+- FE0121W, when a CPC starts, names the entries of `emio.toml` whose device
+  no IOCDS of the CPC has, as after a mistyped number. They were passed over
+  without a word.
+- FE0104W, when a CPC starts, names each card punch and printer that has no
+  file in `emio.toml`: what it punches or prints is lost, as before.
 
 ### Changed
 

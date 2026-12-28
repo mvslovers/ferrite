@@ -38,7 +38,7 @@ standard output. The numbers are defined in
 | FE0101W, FE0101E | A message of the IOCP compiler, with its own identifier (`ICPnnnI`) |
 | FE0102W | A device without an S/370 path (no path with a channel number), not attached |
 | FE0103W | A device of a type not modelled yet, not attached |
-| FE0104W | A device without its volume or backend in `emio.toml`, not attached; a 2703 line without its terminal (a BSC line without its other end) is attached, and no call comes |
+| FE0104W | A device without its volume or backend in `emio.toml`, not attached; a 2703 line without its terminal (a BSC line without its other end) is attached, and no call comes; a card punch or a printer (2540P, 3525, 1403, 3211, 3287) without its `punch-file` or `print-file` is attached and works, and what it punches or prints is lost |
 | FE0105W | A device with paths in channel sets 0 and 1: attached in set 0 only |
 | FE0106W | Devices in a channel set that has no CPU (`cpus` in `cpc.toml`): attached, reachable once a CPU connects the set (CONNECT CHANNEL SET) |
 | FE0107I | An installed facility (`facilities` in `cpc.toml`) that Ferrite does not do completely by its manual, by decision: what, in short. [Facilities](reference/facilities.md) has more of it under the facility's name |
@@ -55,6 +55,7 @@ standard output. The numbers are defined in
 | FE0118E | The slot's IOCDS was edited by hand (its own checksum differs from its header's): not used; put the change into the source and build it again |
 | FE0119E | The slot's IOCDS cannot be read, or is of a format newer than this Ferrite's: not used; build it again |
 | FE0120I | The slot's IOCDS has no source beside it: used as it is, with the time it was built |
+| FE0121W | Entries of `emio.toml` for devices that no IOCDS of the CPC has, neither a slot's source nor its IOCDS as built: passed over, their devices are not there. Most often the number is mistyped, there or in the IOCP source. An IOCDS that could not be read is named, as it may have them. Nothing is said of an entry whose device another slot's IOCDS has. Also, with a Support Element, entries for devices that the slot's source has and its IOCDS, built before, has not: build it again |
 
 ## 02: the run
 

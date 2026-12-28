@@ -1,0 +1,160 @@
+//! `emio.toml` against the IOCDSs at the power-on reset: an entry for a
+//! device that no IOCDS of the CPC has (FE0121W), and a punch or a printer
+//! without its file (FE0104W).
+
+#[path = "common/scratch.rs"]
+mod scratch;
+
+use scratch::Scratch;
+use std::path::Path;
+use std::sync::mpsc::channel;
+
+use ferrite::{SlotChoice, power_on_reset_with};
+use ferrite_se::config::CpcDirectory;
+
+/// An IOCP source with a reader at 00C and the 1403s `printers`.
+fn source(printers: &[&str]) -> String {
+    let mut s = String::from(concat!(
+        "         ID    MSG1='ENTRIES'\n",
+        "         CHPID PATH=((00,0,0)),TYPE=BY\n",
+        "         CNTLUNIT CUNUMBR=000,PATH=00,SHARED=N,UNIT=2821,              X\n",
+        "               UNITADD=((00,64))\n",
+        "         IODEVICE ADDRESS=00C,UNIT=3505,CUNUMBR=000\n",
+    ));
+    for p in printers {
+        s += &format!("         IODEVICE ADDRESS={p},UNIT=1403,CUNUMBR=000\n");
+    }
+    s
+}
+
+/// A CPC whose slot A0 has the printer 00E, and `emio` as its `emio.toml`.
+fn cpc(dir: &Path, emio: &str) {
+    std::fs::create_dir_all(dir.join("iocds")).unwrap();
+    std::fs::write(dir.join("cpc.toml"), "name = \"ENTRIES\"\nstorage = 1\n").unwrap();
+    slot(dir, "A0", &source(&["00E"]));
+    std::fs::write(dir.join("emio.toml"), emio).unwrap();
+}
+
+fn slot(dir: &Path, slot: &str, source: &str) {
+    std::fs::write(dir.join(format!("iocds/{slot}.iocp")), source).unwrap();
+}
+
+/// An entry that gives the printer `device` a file.
+fn print_file(device: &str) -> String {
+    format!("[device.\"{device}\"]\nbackend = \"print-file\"\npath = \"prt{device}.txt\"\n")
+}
+
+/// The warnings FE0104W and FE0121W of a power-on reset.
+fn warnings(dir: &Path, as_built: bool) -> Vec<String> {
+    let dir = CpcDirectory::open(dir).unwrap();
+    let (reports, _received) = channel();
+    let choice = SlotChoice {
+        slot: None,
+        as_built,
+    };
+    let on = power_on_reset_with(&dir, "default", &choice, reports).unwrap();
+    on.notes
+        .iter()
+        .map(ToString::to_string)
+        .filter(|n| n.starts_with("FE0104W") || n.starts_with("FE0121W"))
+        .collect()
+}
+
+#[test]
+fn a_mistyped_number_is_told_with_the_printer_it_leaves_without_a_file() {
+    let dir = Scratch::new("entries-mistyped");
+    cpc(&dir, &print_file("01E"));
+    assert_eq!(
+        warnings(&dir, false),
+        [
+            "FE0104W device 00E: no file in emio.toml (print-file): attached, what it prints is \
+             lost",
+            "FE0121W emio.toml: device 01E: in no IOCDS of the CPC: passed over; compare with \
+             the IOCP source",
+        ]
+    );
+    assert!(!dir.join("prt01E.txt").exists());
+}
+
+#[test]
+fn entries_that_fit_are_not_told() {
+    let dir = Scratch::new("entries-fit");
+    // The reader needs none.
+    cpc(&dir, &print_file("00E"));
+    assert_eq!(warnings(&dir, false), [""; 0]);
+}
+
+#[test]
+fn an_entry_for_another_iocds_of_the_cpc_is_not_told() {
+    let dir = Scratch::new("entries-other");
+    let emio: String = ["00E", "01A", "01B", "01C"].map(print_file).concat();
+    cpc(&dir, &emio);
+    slot(&dir, "A1", &source(&["01B"]));
+    // No slot: its name has a blank.
+    slot(&dir, "A0 old", &source(&["01A", "01C"]));
+    let told = "FE0121W emio.toml: devices 01A, 01C: in no IOCDS of the CPC: passed over; compare \
+                with the IOCP source";
+    assert_eq!(warnings(&dir, false), [told]);
+    // An IOCDS built from a source that is gone counts too.
+    let on = CpcDirectory::open(&dir).unwrap();
+    slot(&dir, "B0", &source(&["01A", "01C"]));
+    ferrite::slot_for_power_on(&on, "B0").unwrap();
+    std::fs::remove_file(dir.join("iocds/B0.iocp")).unwrap();
+    assert_eq!(warnings(&dir, false), [""; 0]);
+}
+
+#[test]
+fn an_iocds_that_cannot_be_read_is_named() {
+    let dir = Scratch::new("entries-unread");
+    cpc(&dir, &[print_file("00E"), print_file("01A")].concat());
+    slot(&dir, "A1", "         IODEVICE ADDRESS=XYZ\n");
+    assert_eq!(
+        warnings(&dir, false),
+        [
+            "FE0121W emio.toml: device 01A: in no IOCDS of the CPC (IOCDS A1 could not be read): \
+             passed over; compare with the IOCP source"
+        ]
+    );
+}
+
+#[test]
+fn a_device_of_the_source_alone_asks_for_a_build() {
+    let dir = Scratch::new("entries-unbuilt");
+    cpc(&dir, &[print_file("00E"), print_file("01A")].concat());
+    ferrite::slot_for_power_on(&CpcDirectory::open(&dir).unwrap(), "A0").unwrap();
+    slot(&dir, "A0", &source(&["00E", "01A"]));
+    // As the SE's CPC process takes the slot.
+    assert_eq!(
+        warnings(&dir, true),
+        [
+            "FE0121W emio.toml: device 01A: in A0.iocp, but not in the IOCDS A0, which was built \
+             before: not attached; build the IOCDS again"
+        ]
+    );
+    // `ferrite run` builds it first.
+    assert_eq!(warnings(&dir, false), [""; 0]);
+}
+
+#[test]
+fn a_punch_or_printer_with_another_backend_loses_its_output_too() {
+    let dir = Scratch::new("entries-backend");
+    cpc(
+        &dir,
+        concat!(
+            "[device.\"00D\"]\nbackend = \"print-file\"\npath = \"pch.txt\"\n",
+            "[device.\"00E\"]\nbackend = \"punch-file\"\npath = \"prt.txt\"\n",
+        ),
+    );
+    let mut iocp = source(&["00E"]);
+    iocp += "         IODEVICE ADDRESS=00D,UNIT=2540P,CUNUMBR=000\n";
+    slot(&dir, "A0", &iocp);
+    assert_eq!(
+        warnings(&dir, false),
+        [
+            "FE0104W device 00D: no file in emio.toml (punch-file): attached, what it punches is \
+             lost",
+            "FE0104W device 00E: no file in emio.toml (print-file): attached, what it prints is \
+             lost",
+        ]
+    );
+}

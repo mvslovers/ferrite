@@ -114,7 +114,8 @@ entry of the device in #cmd("emio.toml").
 #idx("not attached")
 Look at the warnings of a start that succeeds too. #cmd("FE0104W") names each device that has nothing
 behind it, and #cmd("FE0103W") each one of a type that Ferrite does not know, perhaps because of a typing
-error. If you need the device, you know now why the system does not find it.
+error. #cmd("FE0121W") names an entry of #cmd("emio.toml") whose device is in no IOCDS, most often
+because its number is mistyped. If you need the device, you know now why the system does not find it.
 
 == The System Does Not Come Up <ug-trouble-ipl>
 

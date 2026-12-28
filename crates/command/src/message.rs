@@ -50,7 +50,8 @@ pub mod number {
     pub const NO_PATH: u16 = 102;
     /// A device of a type that is not modelled yet (W).
     pub const NOT_MODELLED: u16 = 103;
-    /// A device without its backend in `emio.toml` (W).
+    /// A device without its backend in `emio.toml` (W): not attached, or a
+    /// punch, a printer or a 2703 line that is attached all the same.
     pub const NO_BACKEND: u16 = 104;
     /// A device with paths in channel sets 0 and 1, attached in set 0 (W).
     pub const BOTH_SETS: u16 = 105;
@@ -95,6 +96,9 @@ pub mod number {
     pub const IOCDS_UNREADABLE: u16 = 119;
     /// A slot's IOCDS without its source: used as it is (I, D223).
     pub const IOCDS_NO_SOURCE: u16 = 120;
+    /// Entries of `emio.toml` for devices that no IOCDS of the CPC has, or
+    /// that the IOCDS as built lacks and its source has (W).
+    pub const ENTRY_LEFT_OVER: u16 = 121;
 
     /// The CPC is up, with its TN3270 port and displays (I).
     pub const UP: u16 = 201;
