@@ -173,6 +173,11 @@ fn an_adapter_or_line_that_is_not_in_the_iocds_refuses_the_start() {
             "ctct",
             "lport = 47004\nrhost = \"127.0.0.1\"\nrport = 47005",
         ),
+        // The keys of the next table are the network's.
+        (
+            "ctci",
+            "network = \"N\"\n[network.N]\nguest = \"10.1.1.2\"\nhost = \"10.1.1.1\"",
+        ),
         ("telnet-line", "port = 47006"),
         ("bsc-line", "port = 47007"),
         (
