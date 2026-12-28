@@ -1770,12 +1770,14 @@ fn a_directory_from_outside_is_read_strictly() {
         std::fs::write(&path, text).unwrap();
     }
     // What a CPC directory holds and no copy carries (D248) is left out:
-    // the tokens, run/, dot-files.
+    // the tokens, run/, logs/, dot-files.
     for p in [
         "se.token",
         "run/cpc.token",
         "run/cpc.port",
         "x/cpc.token",
+        "logs/run.log",
+        "logs/run.log.1",
         ".git/config",
         ".hidden",
     ] {
@@ -1783,6 +1785,12 @@ fn a_directory_from_outside_is_read_strictly() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "secret").unwrap();
     }
+    // A log is larger than a template's file may be.
+    std::fs::write(
+        t.join("logs/run.log.1"),
+        "secret".repeat(files::MAX_SIZE as usize / 6 + 1),
+    )
+    .unwrap();
     let read = files::read_dir(&t).unwrap();
     let paths: Vec<&str> = read.iter().map(|(p, _)| p.as_str()).collect();
     assert_eq!(

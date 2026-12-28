@@ -8,7 +8,8 @@
 //! directories, each file UTF-8 text, and limits on their number and
 //! size. What a CPC directory holds of its own and no copy may carry is
 //! left out (D248): the SE's token `se.token`, the CPC's control token
-//! `cpc.token`, the running CPC's `run/`, and dot-files.
+//! `cpc.token`, the running CPC's `run/`, the logs of its runs in
+//! `logs/`, and dot-files.
 
 use std::path::Path;
 
@@ -30,13 +31,16 @@ pub const TOKENS: [&str; 2] = ["se.token", "cpc.token"];
 /// control token, its settings. Never copied.
 pub const RUN: &str = "run";
 
+/// The directory of the logs of a CPC's runs (D264), which hold what was
+/// typed, passwords too. Never copied.
+pub const LOGS: &str = "logs";
+
 /// Whether the path `path` (relative, with `/`) is one that is left out:
-/// a token, anything in `run/` at the top, a dot-file or a file in a
-/// dot-directory.
+/// a token, anything in `run/` or `logs/` at the top, a dot-file or a file
+/// in a dot-directory.
 pub fn left_out(path: &str) -> bool {
-    let mut parts = path.split('/');
-    let first = parts.next().unwrap_or("");
-    first == RUN && path.len() > RUN.len()
+    path.split_once('/')
+        .is_some_and(|(first, _)| [RUN, LOGS].contains(&first))
         || path.split('/').any(|c| c.starts_with('.'))
         || path.rsplit('/').next().is_some_and(|f| TOKENS.contains(&f))
 }
@@ -121,7 +125,7 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<(String, String)>) -> Result<(),
             return Err(format!("{}: a name that is not UTF-8", path.display()));
         };
         let rel = format!("{prefix}{name}");
-        if left_out(&rel) || prefix.is_empty() && name == RUN {
+        if left_out(&rel) || prefix.is_empty() && [RUN, LOGS].contains(&name.as_str()) {
             continue;
         }
         relative(&rel).map_err(|e| format!("{}: {e}", path.display()))?;

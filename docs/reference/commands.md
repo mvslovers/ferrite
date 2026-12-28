@@ -250,8 +250,8 @@ digits, `.`, `_`, `+` and `-`, not a dot at its end; and no text of
 `system.toml` or `template.toml` has a control character. Such a directory
 is read strictly: at most 256 files, each UTF-8 text of at most 1 MiB, 16
 MiB in all, no symbolic link at any level, every path relative; dot-files,
-`run/`, `se.token` and `cpc.token` are left out. A system never carries a
-file of the hardware (`cpc.toml`, `emio.toml`, `template.toml`, `iocds/`,
+`run/`, `logs/`, `se.token` and `cpc.token` are left out. A system never
+carries a file of the hardware (`cpc.toml`, `emio.toml`, `template.toml`, `iocds/`,
 `profiles/reset/`), so that it cannot set a facility, the CPU ID or the host
 shell of DIAGNOSE X'008'; and a template from outside the binary cannot set
 `[diag8] shell = true`.
