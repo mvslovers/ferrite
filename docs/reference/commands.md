@@ -38,6 +38,57 @@ On a terminal without `--plain`, `ferrite run` opens a window: messages
 and the integrated console's output above, the state and the input line
 below. The messages are in [`docs/messages.md`](../messages.md).
 
+### The log of a run
+
+`ferrite run` writes what it shows to `logs/run.log` of the CPC directory,
+with and without a window: its messages, what the integrated console
+prints, and each line as it is carried out, marked with `==> `, whether it
+was typed, came from standard input or was given by a script. FE0238I names
+the file at the start. `[diagnostics] run_log = false` in
+[`cpc.toml`](configuration.md#diagnostics) switches the log off.
+
+The file is written as the run goes on, so that another program can show it
+meanwhile: `tail -F logs/run.log` (with `-f` it goes silent at the change of
+files, below), or on Windows `Get-Content logs\run.log -Wait` in PowerShell.
+Notepad opens it too, and shows it as it was then.
+
+- The text is UTF-8, with a line feed at the end of each line. A line has
+  the host's local time at which it began, `HH:MM:SS`, two blanks, and the
+  line as shown; a control character other than a tab is a point. A line of
+  the console that has not ended, such as a prompt, is in the file already.
+- Lines that begin with `*** ` are the log's own. A run begins with the
+  date, the time, the offset from UTC, the CPC and the version, and with a
+  warning of passwords; a line with the date and the offset follows when
+  either changes.
+- A `/` line is in the log twice: as it was given, and as the console
+  printed it. A line given to the console through the SE API of `--api` is
+  there as the console printed it, without the mark; what the API does
+  otherwise is there as far as the run shows it. The output of `sh` is in
+  the log as well.
+- Runs are appended. At 8 MiB `run.log` becomes `run.log.1`, replacing the
+  one before, also during a run; the new file begins with the same head. On
+  Windows, where a program that follows the file can keep it from being
+  renamed, its text is copied to `run.log.1` instead.
+
+**Passwords are in the log** where the system shows them on its console or
+where they are typed there, as at the logon of VM/370's operator. Ferrite
+cannot tell what a password is, and hides none. So look through the log
+before you give it to somebody. On Linux and macOS both files can be read
+by their owner alone (mode 0600, which a file that is there already gets as
+well); on Windows the rights of the directory hold. The SE API's token is
+never in it, with or without `--api`: FE0840I is there with the name of the
+token's file only, and elsewhere `(the SE API's token)` stands for it.
+
+The log does not hold up the system: a thread of its own writes it. If the
+disk is so slow that more than 16 MiB wait for it, lines are left out, and a
+line of the log says how many entries. If the file cannot be written, as on
+a full disk, if its file system refuses it the mode 0600, or if another run
+writes it, FE0239W says so once and the run goes on without the log, up to
+its end: also when the disk has room again. The next run logs again.
+
+`ferrite cpc` writes no such log; the SE has [one of its
+own](#ferrite-se-namecpc-directory).
+
 ### The end of a run
 
 Every end below writes what the devices keep in storage to their media and
@@ -328,7 +379,7 @@ directories of its print and punch files, `images/<IMAGE>/` with the
 image's record `image.toml` (the system, its release and version, the
 release archive's SHA-256, the template it was accepted on, the version of
 Ferrite, and the system's files at the CPC's level), the system's README
-and `dasd/`, and a `.gitignore` that holds `se.token`, the SE's token.
+and `dasd/`, and a `.gitignore` that holds `se.token`, the SE's token, and `logs/`.
 Each drive reads its base read-only and writes shadow files of the image's
 own in `images/<IMAGE>/dasd/` (`shadow`), so that a base is never written:
 two CPCs of a release share its bases, and removing an image's shadow
@@ -695,8 +746,9 @@ token that leaked stays valid until then. A CPC directory copied by hand
 carries its token, so two SEs would share it: start the copy with
 `--new-token`. Nothing in Ferrite copies a CPC directory: `ferrite cpc
 new` and `ferrite import hercules` write a `.gitignore` that holds
-`se.token` (a `.gitignore` among the files gets the line appended), so
-that the token does not go into a repository with the directory.
+`se.token` and `logs/` (a `.gitignore` among the files gets the lines
+appended), so that neither the token nor the logs go into a repository with
+the directory.
 
 `ferritectl` reads the token of an SE of the user's own that runs on
 this host by itself ([above](#the-record-of-an-se-that-runs)); for
@@ -1113,7 +1165,7 @@ image again.
 
 Writes a CPC directory from a Hercules configuration: `cpc.toml`,
 `emio.toml`, `iocds/A0.iocp` and a profile, which `ferrite run` takes as
-they are, and a `.gitignore` that holds `se.token`, the SE's token. Without
+they are, and a `.gitignore` that holds `se.token`, the SE's token, and `logs/`. Without
 `<directory>`, the configuration's name in the current directory (`tk5.cnf`:
 `tk5`); the directory must be new or empty. One in `$FERRITE_HOME/cpcs/`, as
 `~/.local/share/ferrite/cpcs/tk5`, is then known by its name, as the CPCs of

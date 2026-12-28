@@ -290,7 +290,7 @@ fn the_commands() {
     assert_eq!(out.status.code(), Some(1));
     // A hand edit: `ferrite iocp report` and `ferrite run` refuse it with
     // FE0118E as it is, not as FE0001E's text; the run names its build
-    // first (FE0004I). It has no load profile, which would end it before.
+    // first (FE0004I), then its log (FE0238I). It has no load profile, which would end it before.
     std::fs::write(&source, SOURCE).unwrap();
     std::fs::write(
         dir.join("iocds/A0.iocds"),
@@ -304,9 +304,10 @@ fn the_commands() {
         let out = ferrite(&args);
         assert_eq!(out.status.code(), Some(1), "{out:?}");
         let stderr = text(&out.stderr);
-        let stderr = match stderr.split_once('\n') {
-            Some((build, rest)) if args[0] == "run" => {
+        let stderr = match stderr.splitn(3, '\n').collect::<Vec<_>>()[..] {
+            [build, log, rest] if args[0] == "run" => {
                 assert!(build.starts_with("FE0004I ferrite "), "{stderr}");
+                assert!(log.starts_with("FE0238I "), "{stderr}");
                 rest.to_string()
             }
             _ => stderr,

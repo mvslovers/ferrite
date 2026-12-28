@@ -39,6 +39,10 @@ ferrite-se-fake = { path = "crates/se-fake" }
 ferrite-se-server = { path = "crates/se-server" }
 ferrite-system = { path = "crates/system" }
 bzip2 = "0.6"
+# The local time in the log of `ferrite run` (MIT or the Unlicense): the
+# host's time zone from its own files, and on Windows, which has none, from
+# those that come with the crate.
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 serde = { version = "1", features = ["derive"] }
 # The JSON of the SE API and of the CPC's control connection (D227 (2),
 # D229).

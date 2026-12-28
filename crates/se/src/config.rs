@@ -166,7 +166,7 @@ pub struct Diag8 {
 }
 
 /// `[diagnostics]` of `cpc.toml` (D63).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Diagnostics {
     /// A directory, relative to the CPC directory: at each disabled wait
@@ -180,6 +180,25 @@ pub struct Diagnostics {
     /// one is refused: it would be the CPC directory itself.
     #[serde(default, deserialize_with = "dumps_dir")]
     pub dumps: Option<String>,
+    /// `ferrite run` writes its log, `logs/run.log` of the CPC directory:
+    /// its messages, what the integrated console prints and what is typed;
+    /// on by default.
+    #[serde(default = "default_run_log")]
+    pub run_log: bool,
+}
+
+impl Default for Diagnostics {
+    fn default() -> Self {
+        Self {
+            dump_on_disabled_wait: None,
+            dumps: None,
+            run_log: default_run_log(),
+        }
+    }
+}
+
+fn default_run_log() -> bool {
+    true
 }
 
 /// `[diagnostics] dumps`, which is not empty.
@@ -1975,6 +1994,10 @@ port = 3505
             Some("mine")
         );
         assert_eq!(diagnostics("").unwrap().dumps, None);
+        // The log of the run, unless it is switched off.
+        assert!(diagnostics("").unwrap().run_log);
+        assert!(Diagnostics::default().run_log);
+        assert!(!diagnostics("run_log = false\n").unwrap().run_log);
         let e = diagnostics("dumps = \"\"\n").unwrap_err().to_string();
         assert!(e.contains("dumps: empty"), "{e}");
         let _ = std::fs::remove_dir_all(&d);

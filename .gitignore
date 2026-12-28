@@ -21,6 +21,7 @@
 /examples/cpc/*/iocds/*.iocds
 /examples/cpc/*/iocds/*.report
 /examples/cpc/*/prt*.txt
+/examples/cpc/*/logs/
 
 # The manuals, as docs/books/Makefile builds them
 /docs/books/*.pdf

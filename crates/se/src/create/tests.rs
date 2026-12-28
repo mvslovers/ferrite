@@ -93,10 +93,10 @@ fn created_whole() {
     assert!(dir.join("iocds/A0.iocds").is_file());
     assert!(dir.join("iocds/A0.report").is_file());
     assert!(dir.join("printers").is_dir());
-    // The SE API's token never goes into a repository (D248).
+    // The SE API's token never goes into a repository (D248), nor the logs.
     assert_eq!(
         fs::read_to_string(dir.join(".gitignore")).unwrap(),
-        "se.token\n"
+        "se.token\nlogs/\n"
     );
     assert!(!dir.join("se.token").exists());
     // The directory reads as the power-on reset reads it.
@@ -106,12 +106,12 @@ fn created_whole() {
 }
 
 #[test]
-fn a_gitignore_among_the_files_gets_the_token_once() {
+fn a_gitignore_among_the_files_gets_the_token_and_the_logs_once() {
     for (given, wanted) in [
-        ("*.bak", "*.bak\nse.token\n"),
-        ("*.bak\n", "*.bak\nse.token\n"),
-        ("/se.token\n", "/se.token\n"),
-        ("dumps/\nse.token\n", "dumps/\nse.token\n"),
+        ("*.bak", "*.bak\nse.token\nlogs/\n"),
+        ("*.bak\n", "*.bak\nse.token\nlogs/\n"),
+        ("/se.token\n", "/se.token\nlogs/\n"),
+        ("/logs/\nse.token\n", "/logs/\nse.token\n"),
     ] {
         let s = Scratch::new("ignore");
         make(&s.cpc(), &files(&[(".gitignore", given)]), Warnings::Refuse).unwrap();

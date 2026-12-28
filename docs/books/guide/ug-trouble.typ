@@ -314,5 +314,7 @@ page where you got Ferrite. What helps most:
 - for a system that stands still: what #cmd("status") shows, and a dump;
 - how to make it happen again, if you know.
 
-Look through the files for passwords before you send them. The file #cmd("se.token") does not belong in
-a report.
+Look through the files for passwords before you send them. This holds above all for #cmd("logs/run.log") in
+the CPC directory, where #cmd("ferrite run") writes its messages, what the console shows and what you type: a password that
+you typed at the console, or that the system showed there, is in it, and Ferrite cannot hide it.
+The file #cmd("se.token") does not belong in a report.

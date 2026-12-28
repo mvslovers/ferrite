@@ -17,6 +17,18 @@ What is new in each version of Ferrite, the latest first. Versions follow
   the reference](docs/reference/commands.md#short-forms))
 - `display storage` and `display key` take the length after a point,
   `dr 412ac.20`, as well as after a blank.
+- `ferrite run` writes a log, `logs/run.log` in the CPC directory: its
+  messages, what the integrated console prints and what is typed, each line
+  with its time, as the run goes on. `tail -F`, PowerShell's `Get-Content
+  -Wait` or Notepad can read it meanwhile. At 8 MiB `run.log` becomes
+  `run.log.1`, replacing the one before.
+  **A CPC that you have already** writes this log too, from its next start
+  on. Passwords are in it where the system shows them on its console or
+  where they are typed there: look through it before you give it to
+  somebody. On Linux and macOS only its owner can read it. To switch it off,
+  write `run_log = false` under `[diagnostics]` in `cpc.toml`. If you keep
+  the CPC directory in git, add `logs/` to its `.gitignore`, as new CPCs
+  have it. ([The log in the reference](docs/reference/commands.md#the-log-of-a-run))
 
 ## [1.1.0] - 2026-12-27
 

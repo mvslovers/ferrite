@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+jiff.workspace = true
 crossterm = "0.29"
 ferrite-arch-s370.workspace = true
 ferrite-ccw.workspace = true
@@ -24,6 +25,7 @@ ferrite-host.workspace = true
 ferrite-media.workspace = true
 ferrite-mem.workspace = true
 ferrite-se.workspace = true
+ferrite-se-api.workspace = true
 ferrite-se-server.workspace = true
 ferrite-system.workspace = true
 
@@ -37,11 +39,13 @@ signal-hook = "0.3"
 [target.'cfg(windows)'.dependencies]
 ctrlc = "3.5"
 
+[target.'cfg(unix)'.dev-dependencies]
+# A terminal for a run's standard error.
+rustix = { workspace = true, features = ["pty"] }
+
 [dev-dependencies]
 # The control interface's suite (D224 Q9).
 ferrite-control = { workspace = true, features = ["suite"] }
-# The SE's record (D251).
-ferrite-se-api.workspace = true
 # A TN3270 session through the SE's tunnel, negotiated by the client's
 # side of crates/tn3270 (D241).
 ferrite-se-client.workspace = true

@@ -20,9 +20,9 @@ key of `crates/se/src/config.rs` is in this file.
 | `profiles/load/<name>.toml` | A load profile | yes, for each load |
 | `connect-screen.txt` | The TN3270 connect screen | no |
 | `images/<IMAGE>/` | The CPC's image, a system put on it: its record `image.toml`, its README, `dasd/` with the shadow files of its volumes and, made with `--standalone`, `bases/`. Written by `ferrite cpc new --from` and `ferrite image new`, taken off by `ferrite image remove`; not edited by hand | no |
-| `run/`, `logs/`, `dumps/` | What Ferrite writes while the CPC runs: its ports, locks and the SE's settings (`run/settings.toml`); the logs; the dumps | no |
+| `run/`, `logs/`, `dumps/` | What Ferrite writes while the CPC runs: its ports, locks and the SE's settings (`run/settings.toml`); the logs, `run.log` of `ferrite run` ([commands](commands.md#the-log-of-a-run)) and those of the SE; the dumps | no |
 | `se.token` | The SE API's token, written by the SE ([below](#se)) | no |
-| `.gitignore` | `se.token`, so that the token does not go into a repository with the directory; written by `ferrite cpc new` and `ferrite import hercules` | no |
+| `.gitignore` | `se.token` and `logs/`, so that neither the token nor the logs, which can have passwords in them, go into a repository with the directory; written by `ferrite cpc new` and `ferrite import hercules` | no |
 
 Paths in the files are relative to the CPC directory, except where noted.
 On Windows a host path may use `/` or `\`.
@@ -281,6 +281,7 @@ Settings of the emulator, not of the machine.
 |---|---|---|---|
 | `dump_on_disabled_wait` | string | none | A directory: at each disabled wait `ferrite run` writes a dump there, `wait-NNN` with `.keys` and `.txt`, as the operator's `dump` does (FE0214I; FE0215E if it fails). `dumps` or a directory in `dumps/` lies in the directory of `dumps` below, where that names another, so that all of a CPC's dumps are in one place |
 | `dumps` | string | `dumps` | The directory of the dumps the CPC's SE takes, `dump-NNN` with their parts: relative to the CPC directory, or absolute, as `ferrite cpc new` writes it, `<dumps>/<cpc>`, where `ferrite.toml` sets the storage root `dumps` ([below](#ferritetoml)); the SE makes it at the first dump, and reads this key at each dump and listing. An empty one is refused. An absolute one ties the CPC directory to this host's storage; the SE API takes one only unchanged, as a client names no host path, and otherwise `dumps/`, a directory in it or one of the CPC's library |
+| `run_log` | boolean | `true` | `ferrite run` writes `logs/run.log`, the log of what it shows and of what is typed ([commands](commands.md#the-log-of-a-run)); `false`: no log, and FE0238I does not come. There is no key for its place or its size |
 
 ### `[tcpip]`
 
