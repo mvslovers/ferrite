@@ -345,7 +345,8 @@ remove it:
 #screen("FE0001E cpc.toml: facilities: facility \"dual-address-space\" cannot be removed from a 4381, which has it as standard")
 
 The CPC of MVS/CE is a 3033, so there it works. The CPC of VM/370 Community Edition is a 4381. If you want to try it there, make the machine
-a 3033 as well: #cmd("model = \"3033\"").
+a 3033 as well: #cmd("model = \"3033\"") at the top of the file, not in the entries of the control units. CP comes up on it as before.
+#cmd("ferrite image check") then also warns (#cmd("FE0832W")) that the system was accepted on a 4381.
 
 All the other standard facilities stay. A machine without virtual storage or without the CPU timer cannot be made.
 
