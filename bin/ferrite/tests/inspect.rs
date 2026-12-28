@@ -285,6 +285,12 @@ fn display_store_status_and_dump() {
         out.contains("005FF0  00000000 00000000 00000000 00000102"),
         "{out}"
     );
+    // The count is decimal.
+    let sixteen = format!("alter storage abs 9000 {}", "00".repeat(16));
+    let out = ask(c, r, s, &sixteen, "FE0315I");
+    assert!(out.contains("009000  16 bytes altered"), "{out}");
+    let out = ask(c, r, s, "alter storage abs 9000 00", "FE0315I");
+    assert!(out.contains("009000  1 byte altered"), "{out}");
     let out = ask(c, r, s, "display storage abs 8000 4", "FE0306I");
     assert!(out.contains("008000  0304"), "{out}");
     // A page that does not translate, or bytes beyond storage: nothing

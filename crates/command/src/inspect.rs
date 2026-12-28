@@ -1,5 +1,6 @@
 //! The operator's look into the machine (D63) as commands: `display` of
 //! storage, storage keys and a CPU's registers, `alter storage` (D75),
+//! `alter key` (D268),
 //! `alter` of a stopped CPU's registers (D244), `store status` and
 //! `dump`, each an order of the CPC's, whose replies they show. The
 //! CPC's side, which pauses the CPUs and reads storage, is `ferrite`'s.
@@ -13,7 +14,8 @@ use ferrite_mem::StorageKey;
 
 use crate::console::Orders;
 use crate::help::{
-    ALTER_REGISTERS, ALTER_STORAGE, DISPLAY_CPU, DISPLAY_KEY, DISPLAY_STORAGE, DUMP, STORE_STATUS,
+    ALTER_KEY, ALTER_REGISTERS, ALTER_STORAGE, DISPLAY_CPU, DISPLAY_KEY, DISPLAY_STORAGE, DUMP,
+    STORE_STATUS,
 };
 
 /// The bytes of `display storage` without a length.
@@ -256,15 +258,21 @@ fn alter_command(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> 
     }
 }
 
+/// How many bytes were altered, in decimal: `1 byte altered`.
+pub fn count_altered(count: usize) -> String {
+    let bytes = if count == 1 { "byte" } else { "bytes" };
+    format!("{count} {bytes} altered")
+}
+
 /// The lines of `alter storage`: each piece stored.
 pub fn altered_text(space: Space, pieces: &[Altered]) -> String {
     pieces
         .iter()
         .map(|p| {
             format!(
-                "{}  {:X} bytes altered",
+                "{}  {}",
                 shown(space, p.address, p.real, p.absolute),
-                p.count
+                count_altered(p.count as usize)
             )
         })
         .collect::<Vec<_>>()
@@ -275,7 +283,7 @@ pub fn altered_text(space: Space, pieces: &[Altered]) -> String {
 pub fn alter(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
     match args.split_first() {
         Some((what, rest)) if what.eq_ignore_ascii_case("storage") => alter_command(cpc, rest),
-        _ => Err(format!("{ALTER_STORAGE}; {ALTER_REGISTERS}")),
+        _ => Err(format!("{ALTER_STORAGE}; {ALTER_KEY}; {ALTER_REGISTERS}")),
     }
 }
 
@@ -403,8 +411,9 @@ pub fn alter_registers(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, St
     let Some((word, rest)) = args.split_first() else {
         return Err(ALTER_REGISTERS.into());
     };
-    let set = register_set(word)
-        .ok_or_else(|| format!("alter {word}: storage, psw, gpr, cr, fpr, prefix, timer or ckc"))?;
+    let set = register_set(word).ok_or_else(|| {
+        format!("alter {word}: storage, key, psw, gpr, cr, fpr, prefix, timer or ckc")
+    })?;
     let (first, words) = match (set, rest) {
         (RegisterSet::Gpr | RegisterSet::Cr | RegisterSet::Fpr, [r, words @ ..])
             if r.len() <= 2 =>
@@ -476,6 +485,44 @@ fn display_keys(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
     match cpc.order(OrderKind::Display(Shown::Keys { address, length }))? {
         ReplyKind::Keys(lines) => Ok(keys_text(&lines)),
         other => Err(unexpected("display key", &other)),
+    }
+}
+
+/// A key of `alter key`: two hex digits, as SET STORAGE KEY takes it.
+/// Bit 7 is no part of a key; on, it is more likely a typing error than
+/// meant.
+fn key(text: &str) -> Result<u8, String> {
+    if text.len() != 2 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("{text:?}: a key is two hex digits"));
+    }
+    match u8::from_str_radix(text, 16) {
+        Ok(key) if key & 1 == 0 => Ok(key),
+        _ => Err(format!(
+            "{text:?}: a key's second digit is even, the sum of 8 fetch protection, 4 reference and 2 change"
+        )),
+    }
+}
+
+/// `alter key ADDR KEY ...` (D268), the counterpart of `display key`: the
+/// key of the 2K block that holds ADDR, and with more than one KEY those
+/// of the blocks after it, as the CPC's `alter_keys` sets them. The whole
+/// key, as the 4341's console asks for it (GA24-3763-1, p. 16). FE0323I's
+/// text: the keys altered, as `display key` shows them.
+pub fn alter_keys(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
+    let [address, words @ ..] = args else {
+        return Err(ALTER_KEY.into());
+    };
+    if words.is_empty() {
+        return Err(ALTER_KEY.into());
+    }
+    let address = hex(address, "address")?;
+    let keys = words
+        .iter()
+        .map(|w| key(w))
+        .collect::<Result<Vec<_>, _>>()?;
+    match cpc.order(OrderKind::AlterKeys { address, keys })? {
+        ReplyKind::Keys(lines) => Ok(keys_text(&lines)),
+        other => Err(unexpected("alter key", &other)),
     }
 }
 

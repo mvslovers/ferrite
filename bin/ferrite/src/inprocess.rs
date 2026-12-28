@@ -807,6 +807,9 @@ pub fn carry_out(
             bytes,
             cpu,
         } => inspect::alter_storage(on, wait, space, address, &bytes, cpu).map(ReplyKind::Altered),
+        OrderKind::AlterKeys { address, keys } => {
+            inspect::alter_keys(on, wait, address, &keys).map(ReplyKind::Keys)
+        }
         OrderKind::AlterRegisters {
             cpu,
             set,

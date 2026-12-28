@@ -117,6 +117,8 @@ pub const STORAGE: usize = 0x1000;
 /// thousand more device starts.
 pub struct Fake {
     pub storage: Mutex<Vec<u8>>,
+    /// The keys of its two 2K blocks.
+    pub keys: Mutex<[u8; 2]>,
     pub compares: Mutex<[Option<control::Compare>; 8]>,
     pub cpu: Mutex<CpuStatus>,
     pub events: Mutex<Option<Sender<Event>>>,
@@ -284,6 +286,7 @@ impl Fake {
         let (tx, rx) = channel();
         let fake = Arc::new(Self {
             storage: Mutex::new(vec![0; STORAGE]),
+            keys: Mutex::new([0xE6, 0x10]),
             compares: Mutex::new([None; 8]),
             cpu: Mutex::new(CpuStatus {
                 cpu: 0,
@@ -582,7 +585,7 @@ impl control::Cpc for Fake {
                 let mut lines = Vec::new();
                 let mut at = u64::from(address & !2047);
                 while at < u64::from(address) + u64::from(length) {
-                    let key = [0xE6, 0x10].get(at as usize / 2048).copied();
+                    let key = self.keys.lock().unwrap().get(at as usize / 2048).copied();
                     lines.push(KeyLine { address: at, key });
                     if key.is_none() {
                         break;
@@ -612,6 +615,33 @@ impl control::Cpc for Fake {
                     absolute: u64::from(address),
                     count: bytes.len() as u32,
                 }])
+            }
+            OrderKind::AlterKeys { address, keys } => {
+                let first = address as usize / 2048;
+                let mut held = self.keys.lock().unwrap();
+                if first + keys.len() > held.len() {
+                    return Err(Refused {
+                        id: order.id,
+                        text: "001000: beyond storage; nothing altered".into(),
+                    });
+                }
+                // As with the storage-key 4K-byte block.
+                if keys.len() == 2 && (keys[0] ^ keys[1]) & 0xF8 != 0 {
+                    return Err(Refused {
+                        id: order.id,
+                        text: "for one 4K block, which has one key; nothing altered".into(),
+                    });
+                }
+                held[first..first + keys.len()].copy_from_slice(&keys);
+                ReplyKind::Keys(
+                    keys.iter()
+                        .enumerate()
+                        .map(|(n, k)| KeyLine {
+                            address: ((first + n) * 2048) as u64,
+                            key: Some(*k),
+                        })
+                        .collect(),
+                )
             }
             OrderKind::SetCompare(c) => {
                 let refused = |text: String| Err(Refused { id: order.id, text });

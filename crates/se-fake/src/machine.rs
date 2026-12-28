@@ -6,7 +6,7 @@
 //! where a client's test needs that. The fake has no prefixing and no
 //! translation: a real or virtual address is the absolute one. Each
 //! change is an event: a message for an alter, a compare ended and a
-//! fault set or cleared (FE0315I, FE0322I, FE0317I, FE0232I, FE0234I),
+//! fault set or cleared (FE0315I, FE0322I, FE0323I, FE0317I, FE0232I, FE0234I),
 //! the CPC's status for the rate control, and the dump's job.
 
 use std::collections::BTreeMap;
@@ -37,6 +37,8 @@ const KEY_BLOCK: usize = 2048;
 const LENGTH: u32 = 256;
 /// The most bytes one alter stores.
 const ALTER_MOST: usize = 0x1000;
+/// The most keys one alter sets.
+const KEYS_MOST: usize = 32;
 /// The compares a CPC holds at once.
 const COMPARES: u8 = 8;
 /// The trace entries `displayTrace` gives without `last`.
@@ -354,6 +356,7 @@ pub(crate) fn handle(
             | "displayStorage"
             | "alterStorage"
             | "displayKeys"
+            | "alterKeys"
             | "dump"
             | "getDumpPart"
             | "listCompares"
@@ -374,7 +377,7 @@ pub(crate) fn handle(
             "getCpu" | "displayRegisters" | "alterRegisters" => {
                 registers(world, op, params, raw, &cpc, &image, &states)
             }
-            "displayStorage" | "alterStorage" | "displayKeys" => {
+            "displayStorage" | "alterStorage" | "displayKeys" | "alterKeys" => {
                 storage(world, op, query_text, raw, &cpc, &states)
             }
             "dump" | "getDumpPart" => dump(world, op, params, head, &cpc, fails),
@@ -485,7 +488,19 @@ fn registers(
     }
 }
 
-/// `displayStorage`, `alterStorage` and `displayKeys`.
+/// 409 `not-stopped` unless every CPU is stopped, in the real SE's words.
+fn all_stopped(states: &[CpuStateName]) -> Result<(), Reply> {
+    match states.iter().position(|s| *s != CpuStateName::Stopped) {
+        None => Ok(()),
+        Some(n) => Err(refuse(
+            ProblemType::NotStopped,
+            409,
+            format!("CPU {n:X} is not stopped: alter needs every CPU stopped"),
+        )),
+    }
+}
+
+/// `displayStorage`, `alterStorage`, `displayKeys` and `alterKeys`.
 fn storage(
     world: &mut World,
     op: &Operation,
@@ -545,13 +560,7 @@ fn storage(
                 return Err(member(data, "1 to 4096 bytes"));
             }
             check_cpu(body.cpu, Some(Pointer::root().child("cpu")))?;
-            if let Some(n) = states.iter().position(|s| *s != CpuStateName::Stopped) {
-                return Err(refuse(
-                    ProblemType::NotStopped,
-                    409,
-                    format!("CPU {n:X} is not stopped: alter needs every CPU stopped"),
-                ));
-            }
+            all_stopped(states)?;
             let machine = world.machine(cpc).expect("checked as serving");
             let at = address(&body.address).unwrap_or(usize::MAX);
             if at.saturating_add(bytes.len()) > machine.storage.len() {
@@ -571,10 +580,69 @@ fn storage(
             world.say(
                 cpc,
                 "FE0315I",
-                format!("{piece}  {:X} bytes altered", bytes.len()),
+                match bytes.len() {
+                    1 => format!("{piece}  1 byte altered"),
+                    n => format!("{piece}  {n} bytes altered"),
+                },
                 None,
             );
             Ok(no_content())
+        }
+        "alterKeys" => {
+            let body: StorageKeys = required(raw)?;
+            let root = Pointer::root();
+            if body.block_size as usize != KEY_BLOCK {
+                return Err(member(
+                    root.child("block_size"),
+                    "2048: a key for each 2K block",
+                ));
+            }
+            if body.keys.is_empty() || body.keys.len() > KEYS_MOST {
+                return Err(member(root.child("keys"), format!("1 to {KEYS_MOST} keys")));
+            }
+            let mut keys = Vec::with_capacity(body.keys.len());
+            for (n, key) in body.keys.iter().enumerate() {
+                match key.to_bytes().as_deref() {
+                    Some(&[k]) if k & 1 == 0 => keys.push(k),
+                    _ => {
+                        return Err(member(
+                            root.child("keys").child(&n.to_string()),
+                            "a key: two hexadecimal digits, bit 7 off",
+                        ));
+                    }
+                }
+            }
+            all_stopped(states)?;
+            let machine = world.machine(cpc).expect("checked as serving");
+            let first = address(&body.address).unwrap_or(usize::MAX) / KEY_BLOCK;
+            let Some(held) = machine.keys.get_mut(first..first + keys.len()) else {
+                return Err(member(
+                    root.child("address"),
+                    format!(
+                        "{:06X}: beyond storage; nothing altered",
+                        first.max(machine.storage.len() / KEY_BLOCK) * KEY_BLOCK
+                    ),
+                ));
+            };
+            held.copy_from_slice(&keys);
+            for (n, key) in keys.iter().enumerate() {
+                let text = format!(
+                    "{:06X} key {:X}, fetch protection {}, reference {}, change {}",
+                    (first + n) * KEY_BLOCK,
+                    key >> 4,
+                    key >> 3 & 1,
+                    key >> 2 & 1,
+                    key >> 1 & 1
+                );
+                world.say(cpc, "FE0323I", text, None);
+            }
+            Ok(json(
+                200,
+                &StorageKeys {
+                    address: Hex::from_u64((first * KEY_BLOCK) as u64),
+                    ..body
+                },
+            ))
         }
         _ => {
             let q: KeysQuery = query(query_text)?;
@@ -599,6 +667,7 @@ fn storage(
                     address: Hex::from_u64((first * KEY_BLOCK) as u64),
                     block_size: KEY_BLOCK as u32,
                     keys,
+                    extra: Extra::default(),
                 },
             ))
         }

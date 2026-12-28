@@ -107,8 +107,8 @@ fn a_cpc_process_of_the_version_before() {
             .iter()
             .any(|o| matches!(o, control::OrderKind::Consoles))
     );
-    // It does not tell the count typed ahead (version 5): the console's
-    // `console-read` events have none.
+    // It tells the count typed ahead (version 5), which the console's
+    // `console-read` events have.
     let mut s = se.stream();
     s.send(&json!({"type": "subscribe", "topics": ["console"]}));
     assert!(matches!(s.frame(), ServerFrame::Subscribed(_)));
@@ -117,7 +117,7 @@ fn a_cpc_process_of_the_version_before() {
         output: ConsoleOutput::Proceed(true),
     });
     let read = s.event().console_read.unwrap();
-    assert_eq!((read.waiting, read.typed_ahead), (Some(true), None));
+    assert_eq!((read.waiting, read.typed_ahead), (Some(true), Some(0)));
     let g = se.upgrade(TUNNEL).err();
     assert_eq!(g, Some((409, Some("wrong-state".into()))));
     // Versions the SE does not speak: the next, and the first (D242 Q5).

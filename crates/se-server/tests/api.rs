@@ -1068,6 +1068,96 @@ fn the_displays_and_the_alter_of_storage() {
     assert_eq!(alters, 2);
 }
 
+/// `alterKeys` (D268): the keys as `displayKeys` gives them, FE0323I for
+/// each, and what is refused with nothing altered.
+#[test]
+fn the_alter_of_the_storage_keys() {
+    let se = se("alter-keys");
+    assert_eq!(se.reset()["state"], "succeeded");
+    let fake = se.fakes.last();
+    let path = format!("{IMAGE}/keys");
+    let keys = |address: &str, keys: &[&str]| json!({"address": address, "block_size": 2048, "keys": keys});
+    let mut s = se.stream();
+    s.send(&json!({"type": "subscribe", "topics": ["messages"]}));
+    assert!(matches!(s.frame(), ServerFrame::Subscribed(_)));
+
+    // The block that holds the address; the reply names its address.
+    let g = se.put(&path, &keys("900", &["36"]));
+    assert_eq!((g.status(), &g.body), (200, &keys("800", &["36"])));
+    // What displayKeys gives goes back as it is.
+    let shown = se.get(&format!("{path}?address=0&length=4096")).body;
+    assert_eq!(shown, keys("0", &["E6", "36"]));
+    let g = se.put(&path, &keys("0", &["34", "32"]));
+    assert_eq!((g.status(), &g.body), (200, &keys("0", &["34", "32"])));
+    assert!(fake.given().contains(&OrderKind::AlterKeys {
+        address: 0,
+        keys: vec![0x34, 0x32],
+    }));
+    let mut said = Vec::new();
+    while said.len() < 3 {
+        if let Some(m) = s.event().message {
+            said.push((m.id, m.text));
+        }
+    }
+    let line = |text: &str| ("FE0323I".to_string(), text.to_string());
+    assert_eq!(
+        said,
+        [
+            line("000800 key 3, fetch protection 0, reference 1, change 1"),
+            line("000000 key 3, fetch protection 0, reference 1, change 0"),
+            line("000800 key 3, fetch protection 0, reference 0, change 1"),
+        ]
+    );
+
+    let mut other_size = keys("0", &["00"]);
+    other_size["block_size"] = json!(4096);
+    for (body, pointer) in [
+        (other_size, "/block_size"),
+        (keys("0", &[]), "/keys"),
+        (keys("0", &["00"; 33]), "/keys"),
+        (keys("0", &["00", "F1"]), "/keys/1"),
+        (keys("0", &["F"]), "/keys/0"),
+        (keys("0", &["F0F0"]), "/keys/0"),
+        (keys("100000000", &["00"]), "/address"),
+        // The CPC's refusals.
+        (keys("800", &["00", "00"]), "/address"),
+        (keys("0", &["10", "20"]), "/keys"),
+    ] {
+        let g = se.put(&path, &body);
+        assert_eq!(
+            (g.status(), g.body["errors"][0]["pointer"].as_str()),
+            (422, Some(pointer)),
+            "{body}: {}",
+            g.body
+        );
+    }
+    let start = se.post(&format!("{IMAGE}/start"), &Value::Null);
+    assert_eq!(start.status(), 200);
+    let g = se.put(&path, &keys("0", &["00"]));
+    assert_eq!((g.status(), g.problem()), (409, Some("not-stopped")));
+    let shown = se.get(&format!("{path}?address=0&length=4096")).body;
+    assert_eq!(shown, keys("0", &["34", "32"]));
+}
+
+/// A CPC process of the version before, of Ferrite 1.0.0 or 1.1.0, has no
+/// alter of the keys: 409 `wrong-state`, no order given; the rest it has.
+#[test]
+fn no_alter_of_the_storage_keys_with_version_5() {
+    let se = se("alter-keys-v5");
+    se.fakes.protocol.store(5, Ordering::SeqCst);
+    assert_eq!(se.reset()["state"], "succeeded");
+    let g = se.put(
+        &format!("{IMAGE}/keys"),
+        &json!({"address": "0", "block_size": 2048, "keys": ["00"]}),
+    );
+    assert_eq!((g.status(), g.problem()), (409, Some("wrong-state")));
+    let given = se.fakes.last().given();
+    let altered = |o: &OrderKind| matches!(o, OrderKind::AlterKeys { .. });
+    assert!(!given.iter().any(altered), "{given:?}");
+    let g = se.get(&format!("{IMAGE}/keys?address=0"));
+    assert_eq!(g.body["keys"], json!(["E6"]));
+}
+
 #[test]
 fn the_rate_control_is_kept_across_a_power_on_reset() {
     let se = se("rate");

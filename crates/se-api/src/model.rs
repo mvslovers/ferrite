@@ -876,7 +876,8 @@ check_members!(StorageBlock {
     data => "data",
 });
 
-/// The storage keys of the 2K blocks (`displayKeys`).
+/// The storage keys of the 2K blocks, displayed or altered (`displayKeys`,
+/// `alterKeys`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct StorageKeys {
     /// The first block's address.
@@ -885,7 +886,16 @@ pub struct StorageKeys {
     pub block_size: u32,
     /// A key a block.
     pub keys: Vec<Hex>,
+    /// Members this version does not know.
+    #[serde(flatten)]
+    pub extra: Extra,
 }
+
+check_members!(StorageKeys {
+    address => "address",
+    block_size => "block_size",
+    keys => "keys",
+});
 
 /// A dump the SE keeps.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

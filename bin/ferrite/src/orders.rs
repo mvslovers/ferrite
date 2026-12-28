@@ -420,8 +420,8 @@ pub fn answer(
 /// function starts, the rate control at the process position again. It
 /// waits for the CPUs (D224 step 1).
 pub fn load(on: &mut PoweredOn, dir: &CpcDirectory, profile: &LoadProfile) -> Result<(), String> {
+    // It forgets who stopped the CPUs once it resets them.
     crate::load(on, dir, profile)?;
-    on.stopped_by.fill(None);
     on.stopped_by[0] = profile.stop.then_some(StoppedBy::Load);
     Ok(())
 }

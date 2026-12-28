@@ -439,6 +439,8 @@ You type the same few commands again and again when you debug, so these have sho
     [#cmd("dk 3f000")], [#cmd("display key")], [Shows storage keys.],
     [#cmd("ar"), #cmd("av"), #cmd("aa")], [#cmd("alter storage real"), #cmd("virtual"),
       #cmd("absolute")], [Changes storage.],
+    [#cmd("ak 3f000 F8")], [#cmd("alter key")], [Changes the storage key of a 2K block, here to key F
+      with fetch protection.],
     [#cmd("a gpr 0 00000011")], [#cmd("alter gpr")], [Changes registers, here register 0.],
     [#cmd("c i 3f750 real")], [#cmd("compare instruction")], [Stops the CPU at an address.],
     [#cmd("s")], [#cmd("start")], [Lets the CPU go on.],

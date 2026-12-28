@@ -49,6 +49,9 @@ pub struct Snapshot {
     /// The CPU has extended real addressing (D137): the page-table
     /// entries' bits 13 and 14 are real-address bits with 4K pages.
     pub extended_real_addressing: bool,
+    /// The CPU has the storage-key 4K-byte block (D189): one storage key
+    /// for each 4K block.
+    pub single_key: bool,
 }
 
 impl Cpu {
@@ -77,6 +80,7 @@ impl Cpu {
             tod: self.tod.value,
             cpu_id: self.cpu_id,
             extended_real_addressing: self.extended_real(),
+            single_key: self.single_key(),
         }
     }
 }

@@ -69,6 +69,7 @@ pub fn operation(planned: &Planned) -> Result<&'static str, String> {
             OrderKind::Display(Shown::Storage { .. }) => "displayStorage",
             OrderKind::Alter { .. } => "alterStorage",
             OrderKind::Display(Shown::Keys { .. }) => "displayKeys",
+            OrderKind::AlterKeys { .. } => "alterKeys",
             OrderKind::Dump { .. } => "dump",
             OrderKind::Compares => "listCompares",
             OrderKind::SetCompare(_) => "setCompare",
@@ -243,6 +244,9 @@ fn order(
         } => machine::alter_storage(c, cpc, image, *space, *address, bytes, *cpu),
         OrderKind::Display(Shown::Keys { address, length }) => {
             machine::display_keys(c, cpc, image, *address, *length)
+        }
+        OrderKind::AlterKeys { address, keys } => {
+            machine::alter_keys(c, cpc, image, *address, keys)
         }
         OrderKind::Dump { file } => machine::dump(c, args, cpc, image, file),
         OrderKind::Compares => machine::compares(c, cpc, image),
@@ -462,6 +466,7 @@ mod tests {
             "alter storage absolute 0 00",
         ),
         ("display key ADDR[.LEN]", "display key 0"),
+        ("alter key ADDR KEY ...", "alter key 0 00"),
         ("dump FILE", "dump core"),
         ("compare", "compare"),
         (

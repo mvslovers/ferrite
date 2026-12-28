@@ -169,8 +169,8 @@ class Messages(unittest.TestCase):
     def test_the_further_lines_of_another_message(self):
         words = ' '.join(['00000000'] * 4)
         for like, first, other in ((machine.STORAGE, '000000  ' + words, '000010  ' + words),
-                                   (machine.ALTERED, '0007FF  1 bytes altered',
-                                    '000800 (real 000000, absolute 000800)  F bytes altered')):
+                                   (machine.ALTERED, '0007FF  1 byte altered',
+                                    '000800 (real 000000, absolute 000800)  15 bytes altered')):
             m = Child('FE0306I ' + first, 'FE0219I a client', '        and more of it',
                       '        FACADE and more', '        ' + other)
             self.assertEqual(m.wait_for('FE0306I', 1, 2, like), [first, other])

@@ -543,7 +543,7 @@ fn every_schema_goes_through_serde_and_back() {
     round_trip::<api::CpuDisplay>(&doc, schema("CpuDisplay"), "CpuDisplay");
     request::<api::RegisterSet>(&doc, schema("RegisterSet"), "RegisterSet");
     request::<api::StorageBlock>(&doc, schema("StorageBlock"), "StorageBlock");
-    round_trip::<api::StorageKeys>(&doc, schema("StorageKeys"), "StorageKeys");
+    request::<api::StorageKeys>(&doc, schema("StorageKeys"), "StorageKeys");
     round_trip::<api::Dump>(&doc, schema("Dump"), "Dump");
     request::<api::Compare>(&doc, schema("Compare"), "Compare");
     round_trip::<api::ReferenceKind>(&doc, schema("ReferenceKind"), "ReferenceKind");
@@ -681,6 +681,7 @@ fn every_request_body_is_a_schema() {
         ("load", "LoadRequest"),
         ("alterRegisters", "RegisterSet"),
         ("alterStorage", "StorageBlock"),
+        ("alterKeys", "StorageKeys"),
         ("setCompare", "Compare"),
         ("mount", "Medium"),
         ("setFault", "Fault"),

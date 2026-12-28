@@ -17,7 +17,7 @@ T0 = time.monotonic()
 
 # The lines of Ferrite's replies to `display storage` and `alter storage`.
 STORAGE = r'([0-9A-F]{6})  ((?:[0-9A-F]{8} ?){4})'
-ALTERED = r'[0-9A-F]{6} .*bytes altered$'
+ALTERED = r'[0-9A-F]{6} .*bytes? altered$'
 
 
 def now():

@@ -43,11 +43,12 @@ pub use serve::{Events, Server, Stopper};
 /// [`OrderKind::Devices`] and [`OrderKind::Faults`] (D242 Q5, Q7) and
 /// [`Event::CompareHit`] (Q8); version 4 adds
 /// [`OrderKind::AlterRegisters`] (D244); version 5 adds
-/// [`ConsoleOutput::TypedAhead`] (draft.9). A service element speaks its
+/// [`ConsoleOutput::TypedAhead`] (draft.9); version 6 adds
+/// [`OrderKind::AlterKeys`] (D268). A service element speaks its
 /// version and the previous one, a CPC its own. Members that only grow a
 /// struct or a reply, left out where none, need no new version (D249 Q2's
 /// `busy_ns`, `host_ns`, `io_starts` and `starts`; D263's `step`).
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// How long an order waits for a CPU (D220 A2, D224 Q8): a CPU order
 /// replies with the CPUs not done as pending after it, and an order that
@@ -270,6 +271,23 @@ pub enum OrderKind {
         /// The values, a PSW's eight bytes as one; a register of 32 bits
         /// takes 32.
         values: Vec<u64>,
+    },
+    /// Alters storage keys, with every CPU stopped (D268, version 6): the
+    /// key of the 2K block that holds `address` and those of the blocks
+    /// after it, each to its value in turn, the reference and change bits
+    /// too. With the storage-key 4K-byte block a value is the key of its
+    /// whole 4K block, and two values for one block are its halves, whose
+    /// reference and change bits may differ. Refused, with nothing altered,
+    /// for a CPU not stopped, no value or too many, a value with bit 7 on,
+    /// a block beyond storage, and two values for one 4K block whose access
+    /// key or fetch protection differ; the reply is the keys altered, as
+    /// [`ReplyKind::Keys`] gives them.
+    AlterKeys {
+        /// An absolute address in the first block.
+        address: u32,
+        /// The keys, as SET STORAGE KEY takes them (access key, F, R, C in
+        /// bits 0-6).
+        keys: Vec<u8>,
     },
     /// Store status of a stopped CPU.
     StoreStatus {
