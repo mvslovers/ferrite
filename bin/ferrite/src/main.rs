@@ -611,9 +611,13 @@ fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, St
     // The load script ends with the run (D185 Q6).
     service.end_load_script("the run ends");
     // Begun by a signal while a system is up: it is warned of, and the
-    // exit code says so (D266). A CPC that the SE has powered off has none.
-    let still_up = if end.interrupted() && !se.powered_off() {
-        se.up()
+    // exit code says so (D266).
+    let still_up = if end.interrupted() {
+        se.still_up(|| {
+            if let Some(s) = &serving {
+                s.settle();
+            }
+        })
     } else {
         None
     };

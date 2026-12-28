@@ -167,7 +167,7 @@ impl Se {
     }
 
     /// Whether the SE of `ferrite run --api` has powered the CPC off.
-    pub fn powered_off(&self) -> bool {
+    fn powered_off(&self) -> bool {
         self.off
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -360,6 +360,17 @@ impl Se {
             _ => vec![true],
         };
         ending::up(self.loaded, &self.running, &held).then(|| state_line(&self.states))
+    }
+
+    /// [`Se::up`] at the end of the run (D266): none if the SE of `ferrite
+    /// run --api` has powered the CPC off, which somebody ordered. A CPC
+    /// that it powers off meanwhile refuses to say its state and counts as
+    /// up; so `settle`, which waits for the end of the SE's job, comes
+    /// before the look at who powered it off.
+    pub fn still_up(&mut self, settle: impl FnOnce()) -> Option<String> {
+        let state = self.up()?;
+        settle();
+        (!self.powered_off()).then_some(state)
     }
 
     /// An event of the CPC, as the operator sees it. A DIAGNOSE X'008' is

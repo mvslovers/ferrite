@@ -958,3 +958,27 @@ fn a_step_shows_what_it_executed() {
     let ended = common::ended(&mut child, &seen);
     assert!(ended.success(), "{ended:?}: {seen:?}");
 }
+
+/// A power-off by the SE of `ferrite run --api` that comes while the run
+/// asks whether a system is still up is an ordered end (D266): the CPC
+/// refuses to say its state, and the SE tells of its power-off only then.
+#[test]
+fn a_power_off_by_the_se_during_the_end_leaves_no_system_up() {
+    use ferrite::api::PoweredOff;
+    use ferrite::screen::Screen;
+    use ferrite::se::Se;
+
+    let d = directory("still-up-se-power-off");
+    common::cpc(&d);
+    let (cpc, _events) = InProcess::power_on(CpcDirectory::open(&d).unwrap(), "default").unwrap();
+    let cpc = Arc::new(cpc);
+    let (_inputs, received) = std::sync::mpsc::channel();
+    let mut se = Se::new(cpc.clone(), 1, received, Screen::plain());
+    se.loaded();
+    let off = se.off();
+    assert!(cpc.order(Order::new(1, OrderKind::PowerOff)).is_ok());
+    // Without a word of the SE's the system counts as up.
+    assert!(se.still_up(|| {}).is_some());
+    let told = || *off.lock().unwrap() = Some(PoweredOff::default());
+    assert_eq!(se.still_up(told), None);
+}
