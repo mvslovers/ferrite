@@ -1288,17 +1288,23 @@ fn do_words(words: &[String]) -> Result<(Option<String>, Command), String> {
             };
             Ok((None, command))
         }
-        // The error of the line that was meant: a short form before a
-        // command is taken for the CPC's name (`a start 10`).
+        Err(e) if first.starts_with('/') || full_command(first) => Err(e),
+        // A short form before a word that is no command (`a start 10` has
+        // one): it is itself the command, or a CPC's name before a mistyped
+        // one, and the error says both.
         Err(e)
-            if first.starts_with('/')
-                || full_command(first)
-                || short::is_command(first)
-                    && !rest
-                        .first()
-                        .is_some_and(|w| full_command(w) || short::is_command(w)) =>
+            if short::is_command(first)
+                && !rest
+                    .first()
+                    .is_some_and(|w| full_command(w) || short::is_command(w)) =>
         {
-            Err(e)
+            Err(match after {
+                Some(after) => {
+                    let after = after.trim_start_matches("do: ");
+                    format!("{e}; or, where {first} is a CPC: {after}")
+                }
+                None => e,
+            })
         }
         Err(_) => Err(after.unwrap_or_else(|| DO_USAGE.into())),
     }
@@ -2174,6 +2180,8 @@ mod tests {
             ("A", "alter storage absolute|real|virtual"),
             ("d", "display storage|key|psw"),
             ("a strage 0 00", "alter storage absolute|real|virtual"),
+            ("a strage 0 00", "; or, where a is a CPC: unknown command"),
+            ("A stpo", "; or, where A is a CPC: unknown command \"stpo\""),
             ("s 10", "not a CPU address"),
             // The full name of a command before a short form is no CPC.
             ("status s", "not a CPU address"),
@@ -2238,7 +2246,9 @@ mod tests {
             let Some(command) = o.command.filter(|c| !c.starts_with("ferrite ")) else {
                 continue;
             };
-            let words: Vec<&str> = command.split_whitespace().collect();
+            // Of `a|b`, the first.
+            let one = command.split('|').next().unwrap_or_default();
+            let words: Vec<&str> = one.split_whitespace().collect();
             assert!(help::text(&words).is_ok(), "{command}");
         }
         for (line, _) in help::TOPICS.iter().flat_map(|t| t.examples) {
