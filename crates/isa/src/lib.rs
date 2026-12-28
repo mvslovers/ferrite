@@ -523,8 +523,8 @@ fn long_disp(bytes: &[u8]) -> i32 {
 }
 
 /// Disassembles one instruction in assembler notation, or returns `None`
-/// for an opcode that is not in the catalogue. `bytes` must hold at least
-/// [`length`] bytes. Of two instructions with one operation code the first
+/// for an opcode that is not in the catalogue and for fewer bytes than its
+/// [`length`]. Of two instructions with one operation code the first
 /// is written, as by [`disassemble_for`] with neither installed.
 pub fn disassemble(tables: &Tables, bytes: &[u8]) -> Option<String> {
     disassemble_for(tables, bytes, &FacilitySet::default())
@@ -533,13 +533,14 @@ pub fn disassemble(tables: &Tables, bytes: &[u8]) -> Option<String> {
 /// [`disassemble`] for a CPU with the facilities `installed`
 /// ([`Tables::lookup_named`]).
 pub fn disassemble_for(tables: &Tables, bytes: &[u8], installed: &FacilitySet) -> Option<String> {
-    let second = if tables.second_in_sixth_byte(bytes[0]) {
+    let first = *bytes.first()?;
+    let second = if tables.second_in_sixth_byte(first) {
         *bytes.get(5)?
     } else {
         *bytes.get(1).unwrap_or(&0)
     };
-    let insn = tables.lookup_named(bytes[0], second, installed)?;
-    let len = length(bytes[0]);
+    let insn = tables.lookup_named(first, second, installed)?;
+    let len = length(first);
     if bytes.len() < len {
         return None;
     }
@@ -1425,6 +1426,21 @@ mod tests {
             (&[0x90, 0xEC, 0xD0, 0x0C], "STM   14,12,12(13)"),
         ] {
             assert_eq!(disassemble(&S370_TABLES, bytes).unwrap(), text);
+        }
+    }
+
+    /// Bytes that are no whole instruction, as from a damaged record: none.
+    #[test]
+    fn fewer_bytes_than_an_instruction_are_none() {
+        assert_eq!(disassemble(&S370_TABLES, &[]), None);
+        for first in 0..=0xFF {
+            for second in 0..=0xFF {
+                let bytes = [first, second, 0, 0, 0, second];
+                for short in 1..length(first) {
+                    assert_eq!(disassemble(&S370_TABLES, &bytes[..short]), None);
+                }
+                let _ = disassemble(&S370_TABLES, &bytes);
+            }
         }
     }
 

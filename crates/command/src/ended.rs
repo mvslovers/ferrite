@@ -242,6 +242,24 @@ mod tests {
         );
     }
 
+    /// A record without an instruction's bytes, or with too few, as from
+    /// another version: its line all the same.
+    #[test]
+    fn an_image_that_is_not_whole() {
+        let step = StepRecord {
+            executed: vec![at(0x1000, &[]), at(0x2000, &[0x58, 0x20])],
+            ..record()
+        };
+        let empty = " ".repeat(12);
+        assert_eq!(
+            step_lines(&step),
+            [
+                format!("001000  {empty}  ?"),
+                "002000  5820          ?".to_string()
+            ]
+        );
+    }
+
     /// EXECUTE and its target, images of two, four and six bytes, an
     /// operation code that is not in the tables; control and
     /// floating-point registers on lines of their own.
