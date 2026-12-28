@@ -113,7 +113,7 @@ pub enum Verdict {
 struct State {
     /// The Ctrl-Cs and signals since the end began; none before.
     ending: Option<u32>,
-    /// A Ctrl-C or a signal began the end, not an order.
+    /// A signal or an unanswered Ctrl-C began the end ([`End::interrupted`]).
     interrupted: bool,
     /// When each Ctrl-C passed to the loop of the commands and not taken
     /// by it yet came, the oldest first.
@@ -124,7 +124,7 @@ struct State {
 }
 
 impl State {
-    /// A Ctrl-C or a signal begins the end.
+    /// A signal or an unanswered Ctrl-C begins the end.
     fn interrupted_now(&mut self) {
         self.ending = Some(0);
         self.interrupted = true;
@@ -163,8 +163,10 @@ impl End {
         self.state().ending.is_some()
     }
 
-    /// Whether a Ctrl-C or a signal began the end (FE0223I), not an order
-    /// ([`Self::begin`]).
+    /// Whether a signal, or a Ctrl-C that the loop of the commands did not
+    /// answer, began the end, whether a system was up or not. Not an order
+    /// ([`Self::begin`]), nor a Ctrl-C that the loop took while no system
+    /// was up ([`Self::ctrl_c`]): what comes up after it changes nothing.
     pub fn interrupted(&self) -> bool {
         self.state().interrupted
     }
@@ -285,7 +287,7 @@ impl End {
                 ),
             )),
             (None, None) => {
-                s.interrupted_now();
+                s.ending = Some(0);
                 Verdict::Begin
             }
         }
@@ -391,7 +393,12 @@ mod tests {
             end.begin();
             assert!(end.interrupted(), "{i:?}");
         }
-        // A Ctrl-C that warned did not; one that is not answered did.
+        // A Ctrl-C while no system is up, as the loop found, did not.
+        let end = End::default();
+        assert_eq!(end.interrupt(Interrupt::CtrlC), Verdict::Pass);
+        assert_eq!(end.ctrl_c(None), Verdict::Begin);
+        assert!(!end.interrupted());
+        // One that warned did not; one that is not answered did.
         let end = End::default();
         let t = Instant::now();
         assert_eq!(end.interrupt_at(Interrupt::CtrlC, t), Verdict::Pass);
