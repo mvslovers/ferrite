@@ -551,6 +551,18 @@ pub const TOPICS: &[Topic] = &[
 ];
 
 impl Topic {
+    /// Whether `word` is written in the command's syntax as it is typed,
+    /// not in place of a value: `real`, but not `ADDR` or `<file>`.
+    fn has_literal(&self, word: &str) -> bool {
+        self.forms
+            .iter()
+            .flat_map(|(syntax, _)| syntax.split_whitespace())
+            .filter(|part| !part.contains('<'))
+            .flat_map(|part| part.split(['[', ']', '|', '.']))
+            .filter(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase()))
+            .any(|w| w.eq_ignore_ascii_case(word))
+    }
+
     /// Whether the command's word at `at` is `word`.
     fn has(&self, at: usize, word: &str) -> bool {
         self.words
@@ -678,17 +690,21 @@ fn group(topics: &[&Topic]) -> String {
     lines.join("\n")
 }
 
-/// Whether `args` are no more than one word or the two words of a command
-/// (`dr`, `display storage`): nothing that is meant as an operand.
+/// Whether the words of `args` name a command and no more: one word, or a
+/// command's own words and those of its syntax (`display storage real`,
+/// `d s r`), with nothing that stands for an operand's value.
 pub fn is_name(args: &[&str]) -> bool {
     let line = args.join(" ");
-    match short::words(&line)[..] {
-        _ if args.len() < 2 => true,
-        [first, second] => TOPICS
-            .iter()
-            .any(|t| t.words.len() == 2 && t.has(0, first) && t.has(1, second)),
-        _ => false,
+    if line.split_whitespace().count() < 2 {
+        return true;
     }
+    let words = short::words(&line);
+    TOPICS.iter().any(|t| {
+        let own = t.words.len();
+        words.len() >= own
+            && (0..own).all(|at| t.has(at, words[at]))
+            && words[own..].iter().all(|w| t.has_literal(w))
+    })
 }
 
 /// What `help` shows for the words after it: the commands without one, else
@@ -836,8 +852,15 @@ mod tests {
             ("display psw", true),
             ("start 99", false),
             ("dr 0", false),
-            ("compare off", false),
-            ("d s r", false),
+            ("compare off", true),
+            ("d s r", true),
+            ("Display Storage REAL", true),
+            ("d s r 0", false),
+            ("d s ADDR", false),
+            ("display frobnicate", false),
+            ("mount 480 file", false),
+            ("mount <device>", false),
+            ("sh ls", false),
         ] {
             let words: Vec<&str> = line.split_whitespace().collect();
             assert_eq!(is_name(&words), name, "{line:?}");

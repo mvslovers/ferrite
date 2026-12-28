@@ -2225,6 +2225,8 @@ mod tests {
             ("HELP dr", None, &["display", "storage"]),
             ("help stop", None, &["stop"]),
             ("h dr", None, &["display", "storage"]),
+            ("h d s r", None, &["display", "storage"]),
+            ("h display storage real", None, &["display", "storage"]),
             ("h help", None, &["help"]),
             ("help /", None, &["/"]),
             ("A help", Some("A"), &[]),
@@ -2239,6 +2241,10 @@ mod tests {
             let text = help::text(about).unwrap();
             assert_eq!(a.command, Command::DoHelp(text), "{words}");
         }
+        // Quoted, a line is the same line.
+        let quoted = ["do", "h", "start 99"].map(String::from);
+        let e = parse(&quoted, None).unwrap_err();
+        assert!(e.contains("\"99\" is not a CPU address"), "{e}");
         let a = args("do h stop").unwrap();
         assert_eq!(a.cpc.as_deref(), Some("h"));
         assert!(matches!(a.command, Command::Do { ref line, .. } if line == "stop"));

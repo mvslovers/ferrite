@@ -74,8 +74,10 @@ Notepad opens it too, and shows it as it was then.
 where they are typed there, as at the logon of VM/370's operator. Ferrite
 cannot tell what a password is, and hides none. So look through the log
 before you give it to somebody. With the log Ferrite makes a
-`logs/.gitignore` with `*`, unless there is one, so that git takes none of
-the logs into a repository. On Linux and macOS both can be read
+`logs/.gitignore` with `*`, unless there is one, so that git takes nothing
+in `logs/` into a repository. With `run_log = false` it makes none; the
+Support Element's logs have no line of the console. For them add `logs/` to
+the CPC directory's own `.gitignore`, as new CPCs have it. On Linux and macOS both can be read
 by their owner alone (mode 0600, which a file that is there already gets as
 well); on Windows the rights of the directory hold. The SE API's token is
 taken out, with or without `--api`: FE0840I is there with the name of the
@@ -1850,8 +1852,12 @@ is the SE's 404 (exit 1).
 output (`--json`: the text in `result`), and ask no SE; with a CPC before
 it, `do MVS1 help dr`, it is the same. `help` is never a CPC here, so that
 `do help stop` stops nothing; a CPC of that name is reached by `--se`
-without its name. `do h stop` is `stop` of a CPC `h`, as with the other
-short forms, while `do h dr` and `do MVS1 h stop` are `help`.
+without its name. `h` after a CPC, `do MVS1 h stop`, is `help`. As the first
+word it is a CPC where a whole command follows, as with the other short
+forms: `do h stop` is `stop` of a CPC `h`. It is `help` where what follows
+names a command and is not one yet, with nothing but words of its syntax:
+`do h dr`, `do h display storage real`. With a value among them, as in
+`do h start 99`, a line that is refused is an error (exit 2), not the help.
 
 With `/text`, `--show` shows the lines the console writes from then on:
 `ferritectl do MVS1 /D A,L --show`. It ends when the console, having
