@@ -455,6 +455,8 @@ mod tests {
     /// then prints, is not in the log.
     #[test]
     fn a_token_in_a_response_is_not_logged() {
+        use ferrite_se_api::token;
+
         struct Cpc;
         impl Orders for Cpc {
             fn cpus(&self) -> u16 {
@@ -486,11 +488,13 @@ mod tests {
             .insert(1, Waiter::Program(Task::new(0, &request)));
 
         let token = "0123456789abcdef".repeat(4);
-        std::fs::write(path.join("se.token"), format!("{token}\n")).unwrap();
+        let file = token::file(&path).unwrap();
+        token::write(&file, &token::ApiToken::parse(&token).unwrap()).unwrap();
         service.shell_ended(&mut Cpc, &dir, "", 1, &token, Some(0));
         screen.printed(format!("GOT {token}\n"), false);
         screen.close();
         let log = std::fs::read_to_string(path.join("logs/run.log")).unwrap();
+        let _ = std::fs::remove_file(&file);
         let _ = std::fs::remove_dir_all(&path);
         assert!(log.contains("GOT (the SE API's token)\n"), "{log}");
         assert!(!log.contains(&token), "{log}");
