@@ -3,7 +3,7 @@
 What is new in each version of Ferrite, the latest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.0] - DATE
 
 ### Added
 
@@ -11,10 +11,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
   of `ferrite run`, in scripts, with `ferritectl do` and through DIAGNOSE
   X'008', where those of the refused commands are refused too: `da`,
   `dr` and `dv` display absolute, real and virtual storage, `aa`, `ar` and
-  `av` alter it; `d`, `a`, `c`, `s` and `h` are `display`, `alter`, `compare`, `start` and
-  `help`; `dk`, `dp`, `dg`, `dc` and `df` display the storage keys, the PSW
-  and the general, control and floating-point registers. ([Short forms in
-  the reference](docs/reference/commands.md#short-forms))
+  `av` alter it; `d`, `a`, `c`, `s` and `h` are `display`, `alter`,
+  `compare`, `start` and `help`; `dk`, `dp`, `dg`, `dc` and `df` display the
+  storage keys, the PSW and the general, control and floating-point
+  registers. ([Short forms in the
+  reference](docs/reference/commands.md#short-forms))
 - `display storage` and `display key` take the length after a point,
   `dr 412ac.20`, as well as after a blank.
 - `ferrite run` writes a log, `logs/run.log` in the CPC directory: its
@@ -28,16 +29,15 @@ What is new in each version of Ferrite, the latest first. Versions follow
   somebody. On Linux and macOS only its owner can read it. To switch it off,
   write `run_log = false` under `[diagnostics]` in `cpc.toml`. If you keep
   the CPC directory in git: with this log Ferrite makes a `logs/.gitignore`,
-  so that nothing in `logs/` gets into the repository. ([The log in the reference](docs/reference/commands.md#the-log-of-a-run))
+  so that nothing in `logs/` gets into the repository. ([The log in the
+  reference](docs/reference/commands.md#the-log-of-a-run))
 - FE0405I tells when the system unloads a tape, with the drive and the file,
   as when VM/370 detaches a drive from a user or MVS is done with a volume.
   Until now only `unmount` was confirmed. The tape has to be mounted again
   before the drive can read it.
 - `help COMMAND` shows one command: its syntax, each operand, its short
-  forms and examples to copy, as `help compare` or `help dr`. `help` alone
-  is a shorter list now, about a line for each command. `ferritectl do help`
-  shows both without an SE; a CPC named `help` is no longer reached by
-  `ferritectl do help <command>`, only with `--se` and without its name.
+  forms and examples to copy, as `help compare` or `help dr`.
+  `ferritectl do help` shows the same without an SE.
 - An instruction step (`rate step`, then `start`) shows what the CPU did:
   FE0211I has, below the PSW, the instruction with its address, its bytes,
   its name and its operands, the general, control and floating-point
@@ -50,13 +50,8 @@ What is new in each version of Ferrite, the latest first. Versions follow
   stopped, as `display key` shows them: `ak 20000 F8` gives the 2K block at
   20000 the key F with fetch protection. A KEY has two hex digits, the
   reference and change bits among them; more of them go to the blocks after
-  it. `ferritectl do` has it too, and the SE API as `alterKeys`. For it the
-  control connection between a Support Element and its CPC has a new
-  version. If you use `ferrite se`: end it, update Ferrite, and start it
-  again. The Support Element of 1.2.0 can still control a CPC that 1.1.0
-  started, but not alter its keys; one of 1.0.0 or 1.1.0 cannot control a CPC
-  of 1.2.0. ([The commands in the
-  reference](docs/reference/commands.md#operator-commands-of-ferrite-run))
+  it. `ferritectl do` has it too, and the SE API as `alterKeys`. ([The
+  commands in the reference](docs/reference/commands.md#operator-commands-of-ferrite-run))
 - `facilities = ["-dual-address-space"]` in `cpc.toml` makes a CPC without
   dual address space, which was an option of the 3033 and the 3031. With
   `model` 3081, 3083, 3084, 3090 or 4381 it cannot be removed. Without the
@@ -80,9 +75,24 @@ What is new in each version of Ferrite, the latest first. Versions follow
   ([Cards over TCP in the
   reference](docs/reference/devices.md#cards-over-tcp-socket-punch))
   ([#131](https://github.com/mvslovers/ferrite/issues/131))
+- The User's Guide has a section for each kind of device, from its
+  statements in the IOCP source to its use: disks, tapes, card readers, card
+  punches and printers. New are also the I/O configuration explained from
+  the beginning, beside the same devices in Hercules and in VM; two paths to
+  a disk; a second CPC and what connects it to the first; the building of
+  VM/370's nucleus and its use with a 3274 D unit; a debugging session with
+  VM/370; and, for Windows, a CPC in a directory of your choice. A chapter
+  on the facilities of the CPU says which there are, how to see and change
+  what a CPC has, and what the known systems need.
 
 ### Changed
 
+- If you use `ferrite se`: end it, update Ferrite, and start it again before
+  you start a CPC. The control connection between the Support Element and its
+  CPC has a new version: a Support Element of 1.0.0 or 1.1.0 that still runs
+  reports a CPC of 1.2.0 as `incompatible`. One of 1.2.0 can still control a
+  CPC that 1.1.0 started, but not alter its keys. ([The versions in the
+  reference](docs/reference/commands.md#ferrite-se-namecpc-directory))
 - `ferrite run` ends with exit code 4, no longer 0, when SIGTERM, SIGHUP,
   SIGQUIT or a Ctrl-C that the commands did not answer ends it while a
   system is still up, and says so with FE0240W. The disk images are written
@@ -117,6 +127,15 @@ What is new in each version of Ferrite, the latest first. Versions follow
     for the system; a partner that sends faster has to wait, and no record is
     lost by that. A reset of the line, and 60 seconds without a program on it,
     close the connection also while the partner does not read.
+- `help` alone is a shorter list, about a line for each command. The
+  operands are in `help COMMAND`.
+- FE0211I has more than one line after an instruction step. A program that
+  reads Ferrite's output finds the PSW in the first, as before.
+- A CPC named `help` is reached by `ferritectl do` only with `--se` and
+  without its name: `do help stop` shows the help of `stop`. A CPC whose name
+  is a short form, such as `c`, is reached as before, if the command after it
+  is written in full. ([The rules in the
+  reference](docs/reference/commands.md#ferritectl-do-cpc-command---showseconds))
 
 ### Fixed
 

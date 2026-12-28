@@ -11,7 +11,7 @@
   edition: [
     #text(font: head-font, weight: "bold", size: 11pt)[Draft (December 2026)]
 
-    This edition applies to Version 1 Release 1 of Ferrite (ferrite 1.1.0),
+    This edition applies to Version 1 Release 2 of Ferrite (ferrite 1.2.0),
     and to all subsequent releases and modifications until otherwise
     indicated in new editions.
 
@@ -55,8 +55,10 @@ other systems, and find out what is wrong when it does not run. The complete
 lists of commands, configuration keys, devices and messages are in the
 references in Ferrite's repository.
 
-The book describes Ferrite 1.1.0. Most of its screens were taken with version
-1.0.0 and its release candidates, those of Chapter 2 with version 1.1.0.
+The book describes Ferrite 1.2.0. Its screens were taken with versions from
+1.0.0 on, and look a little different where a message has changed since. Those
+of Chapter 2, and those of the debugging session in Chapter 4, show version
+1.2.0 or a build shortly before it.
 
 == Who Should Read This Book
 

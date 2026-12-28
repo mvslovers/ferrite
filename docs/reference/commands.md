@@ -80,8 +80,8 @@ before you give it to somebody. With the log Ferrite makes a
 `logs/.gitignore` with `*`, unless there is one, so that git takes nothing
 in `logs/` into a repository. With `run_log = false` it makes none; the
 Support Element's logs have no line of the console. For them add `logs/` to
-the CPC directory's own `.gitignore`, as new CPCs have it. On Linux and macOS both can be read
-by their owner alone (mode 0600, which a file that is there already gets as
+the CPC directory's own `.gitignore`, as new CPCs have it. On Linux and
+macOS `run.log` and `run.log.1` can be read by their owner alone (mode 0600, which a file that is there already gets as
 well); on Windows the rights of the directory hold. The SE API's token is
 taken out, with or without `--api`: FE0840I is there with the name of the
 token's file only, and elsewhere `(the SE API's token)` stands for it. It is
@@ -1346,7 +1346,7 @@ line is the one that `ferrite run` and `ferrite cpc` say first
 (FE0004I), so that a log names the binary that wrote it:
 
 ```text
-ferrite 1.1.0 (43a8c87, x86_64-unknown-linux-gnu, rustc 1.89.0)
+ferrite 1.2.0 (43a8c87, x86_64-unknown-linux-gnu, rustc 1.89.0)
 ```
 
 The package's version, the commit's short hash, the target and the
