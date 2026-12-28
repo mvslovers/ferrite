@@ -112,7 +112,7 @@ is the operator's input, what the device prints goes to standard output
   once, and the rest until its end is not taken. The device's output goes to
   the client with CR LF; the alarm is the bell; `prompt = true`
   sends FE0501I when a read begins to wait. A client without a terminal type
-  is told so and closed. One that does not read loses its session once 16 MiB
+  is told so and closed. One that does not read, or too slowly, loses its session once 16 MiB
   of output wait for it (FE0512W); the system never waits for it.
 
 ### 1052 printer-keyboard (`UNIT=1052`)
@@ -156,8 +156,9 @@ stream in `crates/tn3270/src/ds3270.rs`.
 - A client that sends a record of more than 262,144 bytes, which no display
   needs, loses its connection (Ferrite's own limit; no RFC names one). Up to
   16 records of a client wait for the CPC; one that sends faster has to wait.
-  If it closes its connection meanwhile, the display is free within a second.
-- A client that does not read what the system writes: up to 16 MiB of output
+  If it closes its connection meanwhile, the display is free within a second,
+  or, if it sent more than one record beyond the 16, once they are taken.
+- A client that does not read what the system writes, or too slowly: up to 16 MiB of output
   wait for it, and the system never does. With more, its session is ended,
   the display is not ready until the next client connects, and FE0512W names
   the client (Ferrite's own limit, too).
@@ -319,13 +320,15 @@ and the 2501 are modelled by it.
 - Host side: a deck from a file at power-on reset (`card-reader`), decks
   from TCP connections (`socket-reader`), or the operator's `mount`.
 - `socket-reader`: a connection sends one deck, which goes to the hopper when
-  the sender closes the connection, as `nc -N` of Debian and Ubuntu does after the file. A deck
-  has 1,000,000 cards at most. The reader takes one connection after the
+  the sender closes the connection, as `nc -N` of Debian and Ubuntu does
+  after the file. A deck has 1,000,000 cards at most. The reader takes one connection after the
   other; the next sender waits until the deck before is in the hopper and
   the hopper has fewer than 1,000,000 cards. A deck that is longer, whose
   sender sends nothing for 5 minutes with the connection open, or whose
   connection breaks, is not taken, no card of it, and FE0513W says why (once
-  in 10 seconds for a reader, with the number of those not shown). A
+  in 10 seconds for a reader; the next one has the number of those not
+  shown). The connection of a deck that Ferrite refuses is reset, so that
+  the sender gets an error and no orderly end. A
   connection without a byte is no deck, and nothing is said of it. The
   limits are Ferrite's own.
 

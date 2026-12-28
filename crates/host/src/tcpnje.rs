@@ -383,10 +383,12 @@ fn calls(
         if tx.send(m).is_err() {
             return false;
         }
-        if !shared.resets_done(RESETTING)
-            && let Some(held) = shared.held()
-        {
-            held.give_up("the line was reset");
+        // Again until the station has come to it: it may be between two
+        // writes when it is looked at.
+        while !shared.resets_done(RESETTING) {
+            if let Some(held) = shared.held() {
+                held.give_up("the line was reset");
+            }
         }
         true
     };

@@ -1031,7 +1031,9 @@ fn command(d: &mut Ibm2703, code: u8, out: &[u8], count: usize) -> (u8, Vec<u8>)
     if status == 0 {
         assert!(d.waiting());
         d.timer(0);
-        let end = Instant::now() + Duration::from_secs(5);
+        // Long: a station that waits for its partner in a write answers
+        // after it.
+        let end = Instant::now() + Duration::from_secs(60);
         loop {
             d.timer(FLOOR);
             if !d.waiting() {

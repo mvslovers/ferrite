@@ -12,10 +12,11 @@
 //! reset of the line, and when no program drives it any more.
 
 use std::io::{self, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::TcpStream;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use crate::outbox;
 use crate::server::WAITING;
 
 /// The bytes of the partner's records that wait at most, while this side
@@ -136,7 +137,7 @@ impl Held {
 
     fn end(&self, s: &mut State, why: &str) {
         s.why.get_or_insert_with(|| why.to_string());
-        let _ = self.stream.shutdown(Shutdown::Both);
+        outbox::end(&self.stream);
     }
 }
 

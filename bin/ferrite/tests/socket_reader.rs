@@ -143,17 +143,27 @@ fn sender(address: SocketAddr, cards: usize) -> TcpStream {
     s
 }
 
+/// The connection was reset.
+fn broken(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{ConnectionAborted, ConnectionReset};
+    matches!(e.kind(), ConnectionReset | ConnectionAborted)
+}
+
 #[test]
 fn a_deck_with_too_many_cards_is_not_taken() {
     let (address, _, inputs) = small();
     drop(sender(address, 10));
     assert_eq!(taken(&inputs), 10);
-    let s = sender(address, 11);
+    let mut s = sender(address, 11);
     let from = s.local_addr().unwrap();
     assert_eq!(
         refused(&inputs),
         format!("the deck from {from} is not taken: it has more than 10 cards")
     );
+    // The sender gets an error, not an orderly end.
+    s.set_read_timeout(Some(SOON)).unwrap();
+    let end = s.read(&mut [0]).unwrap_err();
+    assert!(broken(&end), "{end}");
     // The next deck is taken.
     drop(sender(address, 2));
     assert_eq!(taken(&inputs), 2);
@@ -167,7 +177,7 @@ fn a_sender_that_stays_silent_is_ended() {
     idle.set_read_timeout(Some(SOON)).unwrap();
     assert_eq!(idle.read(&mut [0]).unwrap(), 0);
     // A deck that began, and does not end.
-    let s = sender(address, 3);
+    let mut s = sender(address, 3);
     let from = s.local_addr().unwrap();
     assert_eq!(
         refused(&inputs),
@@ -176,6 +186,9 @@ fn a_sender_that_stays_silent_is_ended() {
              connection after the last card (nc -N)"
         )
     );
+    s.set_read_timeout(Some(SOON)).unwrap();
+    let end = s.read(&mut [0]).unwrap_err();
+    assert!(broken(&end), "{end}");
     // Others soon after are counted with the next message, not told alone.
     drop(sender(address, 1));
     assert_eq!(taken(&inputs), 1);

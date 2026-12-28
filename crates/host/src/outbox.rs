@@ -13,6 +13,7 @@ use std::net::{Shutdown, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
 
 /// The bytes that wait for a client at most, looked at before the next
 /// output, so that a long one alone ends no session. A 3215 here has no
@@ -99,6 +100,21 @@ impl Unread {
     }
 }
 
+/// Ends the connection, and wakes the threads that read from it or write to
+/// it. The reading end by itself first: Windows does not wake a thread that
+/// reads by the two together while another one is in a write.
+pub fn end(stream: &TcpStream) {
+    let _ = stream.shutdown(Shutdown::Read);
+    let _ = stream.shutdown(Shutdown::Both);
+}
+
+/// Closes the connection with a reset: its client gets an error, and not
+/// the end of a connection that did what it was for. Other handles of it
+/// have to be closed before.
+pub fn reset(stream: TcpStream) {
+    let _ = socket2::SockRef::from(&stream).set_linger(Some(Duration::ZERO));
+}
+
 /// The client of a display or a console, for the device. When too much waits
 /// for it, its connection is ended, which ends its session.
 #[derive(Debug)]
@@ -137,7 +153,7 @@ impl Client {
                 self.ended.store(true, Ordering::SeqCst);
                 // It wakes the session's threads, the writer in its write
                 // among them.
-                let _ = self.stream.shutdown(Shutdown::Both);
+                end(&self.stream);
                 false
             }
         }
@@ -151,7 +167,7 @@ mod tests {
     use std::net::TcpListener;
     use std::sync::mpsc::channel;
     use std::thread;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     /// What waits is bounded, and one long piece is taken whatever its
     /// length; what is written makes room again.

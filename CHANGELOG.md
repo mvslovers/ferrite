@@ -45,16 +45,18 @@ What is new in each version of Ferrite, the latest first. Versions follow
 
 ### Changed
 
-- What waits for the system or for a client over the network has a limit
-  now ([the reference](docs/reference/devices.md)):
+- Ferrite limits what waits for the system or for a client over the network
+  ([the reference](docs/reference/devices.md)):
   - A deck sent to a `socket-reader` has 1,000,000 cards at most, and the next
     one waits with its sender while so many are in the hopper. **The sender
     has to close the connection after the last card**, as `nc -N` does: one
     that sends nothing for 5 minutes and stays connected loses its deck. The
     new message FE0513W tells of a deck that is not taken, also of one whose
-    connection broke, which was dropped without a word before.
+    connection broke, which was dropped without a word before. Ferrite resets
+    the connection of a deck that it refuses, so that the sender gets an
+    error.
   - A TN3270 client, or the telnet client of a 3215 or 1052, that does not
-    read loses its session once 16 MiB of output wait for it, and its device is
+    read, or reads too slowly, loses its session once 16 MiB of output wait for it, and its device is
     not ready until the next client connects. The new message FE0512W names
     the client.
   - On a line with `backend = "tcpnje"` up to 16 records of the partner wait
@@ -68,8 +70,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
   with it. The CPU executed one more instruction before it stopped.
 - A step in a disabled wait is told by FE0211I each time, as any other is.
 - A TN3270 client that closes its connection while 16 of its records wait for
-  the system leaves its display within a second. The display stayed in use
-  until the system took them
+  the system leaves its display within a second, unless it sent more than
+  one record beyond these before. The display stayed in use until the system
+  took them
   ([#92](https://github.com/mvslovers/ferrite/issues/92)).
 - On a line with `backend = "tcpnje"`, FE0218W no longer tells of a record
   refused with NAK where the system had read none, as after a Read that timed

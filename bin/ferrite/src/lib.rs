@@ -844,7 +844,7 @@ pub fn unread(device: u16, client: Option<&str>) -> Message {
     Message::warning(
         number::CLIENT_UNREAD,
         format!(
-            "{device:03X}: the client{at} does not read, and {} MiB of output wait for it: its \
+            "{device:03X}: the client{at} does not read, or too slowly, and {} MiB of output wait for it: its \
              session is ended",
             UNREAD >> 20
         ),

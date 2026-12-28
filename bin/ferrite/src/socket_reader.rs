@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use ferrite_cpc::Input;
 use ferrite_devices::reader::{Card, CardReader};
+use ferrite_host::outbox;
 use ferrite_host::seldom::Seldom;
 use ferrite_host::waiting::Queue;
 use ferrite_se::config::DeckFormat;
@@ -150,7 +151,7 @@ pub fn serve_reader_with(
             let Ok((stream, from)) = listener.accept() else {
                 continue;
             };
-            let input = match receive(stream, format, limits) {
+            let input = match receive(&stream, format, limits) {
                 Ok(cards) if cards.is_empty() => continue,
                 Ok(cards) => Input::Deck {
                     device,
@@ -158,6 +159,8 @@ pub fn serve_reader_with(
                     place,
                 },
                 Err(why) => {
+                    // No orderly end, which the sender would take for yes.
+                    outbox::reset(stream);
                     if !refusals.tells(Instant::now()) {
                         continue;
                     }
@@ -182,7 +185,11 @@ pub fn serve_reader_with(
 /// # Errors
 ///
 /// Why it is not taken.
-fn receive(mut stream: TcpStream, format: DeckFormat, limits: Limits) -> Result<Vec<Card>, String> {
+fn receive(
+    mut stream: &TcpStream,
+    format: DeckFormat,
+    limits: Limits,
+) -> Result<Vec<Card>, String> {
     let _ = stream.set_read_timeout(Some(limits.silence));
     let mut deck = Cutter::new(format);
     let mut buf = vec![0; 1 << 16];
