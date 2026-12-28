@@ -7,7 +7,7 @@
 //! A CPC listens on `cpc.toml`'s `[tn3270] port` (3270 where it is not
 //! set), the port of `[se] listen` (`127.0.0.1:9950`) and `[device-server]
 //! port`, and on `emio.toml`'s `port` of a device (socket-reader,
-//! telnet-line, bsc-line), `listen` (ctca), `lport` (ctct, ctce, tcpnje)
+//! socket-punch, telnet-line, bsc-line), `listen` (ctca), `lport` (ctct, ctce, tcpnje)
 //! and the host's port of each `forward` of a `[network.<name>]`, TCP or
 //! UDP. A partner's `rport`, `connect` or `server` is the partner's port:
 //! it moves with an offset only where the partner is this CPC itself, a
@@ -32,7 +32,8 @@ use socket2::{Domain, Socket, Type};
 use crate::compose::toml_inside;
 
 /// The address a listener of `emio.toml` binds where its entry names
-/// none, but for the `port` of a socket-reader, telnet-line or bsc-line.
+/// none, but for the `port` of a socket-reader, socket-punch,
+/// telnet-line or bsc-line.
 const LOOPBACK: &str = "127.0.0.1";
 
 /// What those bind then, and the TN3270 server: 127.0.0.1 and ::1 (D257).

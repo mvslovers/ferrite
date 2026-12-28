@@ -150,7 +150,7 @@ pub fn serve_reader_with(
             let Ok((stream, from)) = listener.accept() else {
                 continue;
             };
-            let input = match receive(stream, format, limits) {
+            let input = match receive(&stream, format, limits) {
                 Ok(cards) if cards.is_empty() => continue,
                 Ok(cards) => Input::Deck {
                     device,
@@ -158,6 +158,10 @@ pub fn serve_reader_with(
                     place,
                 },
                 Err(why) => {
+                    // A reset, as the end of the connection in order tells
+                    // the sender that the deck is taken.
+                    let _ = socket2::SockRef::from(&stream).set_linger(Some(Duration::ZERO));
+                    drop(stream);
                     if !refusals.tells(Instant::now()) {
                         continue;
                     }
@@ -182,7 +186,11 @@ pub fn serve_reader_with(
 /// # Errors
 ///
 /// Why it is not taken.
-fn receive(mut stream: TcpStream, format: DeckFormat, limits: Limits) -> Result<Vec<Card>, String> {
+fn receive(
+    mut stream: &TcpStream,
+    format: DeckFormat,
+    limits: Limits,
+) -> Result<Vec<Card>, String> {
     let _ = stream.set_read_timeout(Some(limits.silence));
     let mut deck = Cutter::new(format);
     let mut buf = vec![0; 1 << 16];

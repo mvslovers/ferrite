@@ -768,6 +768,29 @@ pub enum Backend {
         #[serde(default = "end_of_file")]
         eof: bool,
     },
+    /// A card punch that sends its cards over TCP, a connection for each
+    /// deck (D270): to `connect`, or to the client of `port`. Exactly one
+    /// of the two.
+    SocketPunch {
+        /// The address (`host:port`) the punch connects to, such as a
+        /// socket reader's.
+        #[serde(default)]
+        connect: Option<String>,
+        /// The port that a client which takes the cards connects to.
+        #[serde(default)]
+        port: Option<u16>,
+        /// The address `port` is bound on (default `localhost`: 127.0.0.1
+        /// and ::1).
+        #[serde(default = "localhost")]
+        bind: String,
+        /// Text or binary, as a punch file.
+        #[serde(default)]
+        format: DeckFormat,
+        /// A deck ends after so many seconds without a card, 1 to
+        /// [`LONGEST_PAUSE`].
+        #[serde(default = "pause")]
+        pause: u32,
+    },
     /// A print file.
     PrintFile {
         /// The output file, appended to.
@@ -933,7 +956,44 @@ pub enum Backend {
     },
 }
 
+/// The longest `pause` of a `socket-punch`, in seconds.
+pub const LONGEST_PAUSE: u32 = 3600;
+
+/// The `pause` of a `socket-punch` that gives none, in seconds: longer than
+/// a spool takes between two cards of a job, as a job cut in two is worse
+/// than one that waits (D270).
+fn pause() -> u32 {
+    10
+}
+
 impl Backend {
+    /// What the types of the keys do not say.
+    fn check(&self) -> Result<(), String> {
+        let Self::SocketPunch {
+            connect,
+            port,
+            pause,
+            ..
+        } = self
+        else {
+            return Ok(());
+        };
+        if connect.is_some() == port.is_some() {
+            return Err("a socket-punch has exactly one of connect and port".into());
+        }
+        if let Some(address) = connect
+            && !address.rsplit_once(':').is_some_and(|(host, port)| {
+                !host.is_empty() && port.parse::<u16>().is_ok_and(|p| p > 0)
+            })
+        {
+            return Err(format!("connect {address:?} is not host:port"));
+        }
+        if !(1..=LONGEST_PAUSE).contains(pause) {
+            return Err(format!("pause is 1 to {LONGEST_PAUSE} seconds"));
+        }
+        Ok(())
+    }
+
     /// The backend's name, as `backend` gives it in `emio.toml`: `ckd`,
     /// `tape`, `tn3270` (the API's Device, D242 Q5).
     pub fn name(&self) -> String {
@@ -1037,6 +1097,7 @@ impl<'de> Deserialize<'de> for Entry {
         // (D247 step 2).
         let backend = Backend::deserialize(toml::Value::Table(table))
             .map_err(|e| D::Error::custom(e.message()))?;
+        backend.check().map_err(D::Error::custom)?;
         Ok(Self { image, backend })
     }
 }
@@ -1522,6 +1583,46 @@ mod tests {
             .collect();
         assert_eq!(left.len(), 2, "{left:?}");
         std::fs::remove_dir_all(&path).unwrap();
+    }
+
+    /// A socket punch has one other end, an address or a port, and a pause
+    /// within its limits.
+    #[test]
+    fn a_socket_punch() {
+        let read = |keys: &str| {
+            toml::from_str::<Emio>(&format!(
+                "[device.\"00D\"]\nbackend = \"socket-punch\"\n{keys}\n"
+            ))
+            .map_err(|e| e.message().to_string())
+        };
+        assert_eq!(
+            read("port = 3525").unwrap().device["00D"],
+            Backend::SocketPunch {
+                connect: None,
+                port: Some(3525),
+                bind: "localhost".into(),
+                format: DeckFormat::Text,
+                pause: 10,
+            }
+        );
+        for good in ["localhost:3505", "[::1]:3505", "10.0.0.1:1"] {
+            read(&format!("connect = \"{good}\"\npause = 3600")).unwrap();
+        }
+        for (keys, why) in [
+            ("", "exactly one of connect and port"),
+            (
+                "port = 1\nconnect = \"a:1\"",
+                "exactly one of connect and port",
+            ),
+            ("connect = \"localhost\"", "is not host:port"),
+            ("connect = \":3505\"", "is not host:port"),
+            ("connect = \"a:0\"", "is not host:port"),
+            ("port = 1\npause = 0", "pause is 1 to 3600 seconds"),
+            ("port = 1\npause = 3601", "pause is 1 to 3600 seconds"),
+        ] {
+            let e = read(keys).unwrap_err();
+            assert!(e.contains(why), "{keys}: {e}");
+        }
     }
 
     #[test]

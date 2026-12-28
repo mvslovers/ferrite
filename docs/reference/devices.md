@@ -20,8 +20,8 @@ file.
 | `1052` | | 1052-7 printer-keyboard, as the 3215 | the CPU's console attachment | | `integrated` or `telnet` (required) |
 | `3277`, `3278`, `3279` | `2` (default) to `5` | 3278 display | 3274, local non-SNA | 3274 model (B or D unit) | `tn3270` |
 | `3505`, `2540R`, `2540`, `2501` | | 3505 card reader | | | `card-reader`, `socket-reader` |
-| `2540P` | | 2540 card punch | 2821 | | `punch-file` |
-| `3525` | | 3525 card punch | | | `punch-file` |
+| `2540P` | | 2540 card punch | 2821 | | `punch-file`, `socket-punch` |
+| `3525` | | 3525 card punch | | | `punch-file`, `socket-punch` |
 | `1403` | | 1403 printer, model N1, with the UCS feature by `ucs = true` | 2821 | | `print-file` |
 | `3211` | | 3211 printer | 3811 (required) | | `print-file` |
 | `3287` | | 3287 printer | 3274, local non-SNA | 3274 model (B or D unit); `[device."nnn"]` settings | `print-file` |
@@ -325,8 +325,11 @@ and the 2501 are modelled by it.
   the hopper has fewer than 1,000,000 cards. A deck that is longer, whose
   sender sends nothing for 5 minutes with the connection open, or whose
   connection breaks, is not taken, no card of it, and FE0513W says why (once
-  in 10 seconds for a reader, with the number of those not shown). A
-  connection without a byte is no deck, and nothing is said of it. The
+  in 10 seconds for a reader, with the number of those not shown); the sender
+  gets a reset. A sender that is killed is not always such a break: its host
+  can end the connection as after the last card, and the reader then takes
+  the cards that came as the deck. (A `socket-punch` sees to it that its
+  connection breaks.) A connection without a byte is no deck, and nothing is said of it. The
   limits are Ferrite's own.
 
 ## Card punches
@@ -347,7 +350,68 @@ The punch function only (GA24-3312-9, A21-9033-1, GA21-9124-5;
 - Not ready (hopper empty, stacker full): unit check with intervention
   required; device end when ready again.
 - Host side: `punch-file`, text or binary. While it cannot be written the
-  punch is not ready ([below](#output-that-cannot-be-written)).
+  punch is not ready ([below](#output-that-cannot-be-written)). Or
+  `socket-punch`, over TCP.
+
+#### Cards over TCP (`socket-punch`)
+
+The counterpart of `socket-reader`: a connection carries one deck, and the
+punch closes it after the last card. With `connect` the punch connects to an
+address, such as the `socket-reader` of a second CPC or a program that listens;
+with `port` a client connects to the punch, one for each deck. Whoever connects
+to that port gets the output, and nothing is encrypted; it is on `localhost`
+unless `bind` says otherwise.
+
+**The end of a deck.** A punch gives no sign of it (GA24-3312-9, GA21-9124-5),
+so a deck ends when no card was punched for `pause` seconds. That time runs
+only while a CPU is not stopped and the punch is ready, and begins anew after
+either. A deck ends too with 1,000,000 cards, and with the run. FE0406I names each deck that was
+taken, with its number of cards and why it ended. The pause has two limits:
+
+- What is punched without a pause between is one deck. For JES2 two jobs in a
+  deck are two jobs. CP looks for a user on the first card alone
+  (SY20-0886-1 p. 1-143): of two files in one deck the first user gets both.
+  Punch files for CP's reader one by one, with the pause between them.
+- A program that punches without a spool, and computes for longer than the pause
+  between two cards, has its deck cut in two. Give a longer `pause` there.
+
+**The connection** is made with the first card, and the cards are sent when the
+deck has ended, all at once. So a receiver never takes a part for the whole:
+if the run is killed before the last byte is sent, the connection breaks. While
+nobody is there, for longer than a second, the punch is not ready: every
+command but Sense gets intervention required, and FE0505E says why. It is
+tried again about every second; then the punch presents device end, and FE0506I comes.
+
+**Each deck arrives at least once.** The punch keeps it until the other end has
+closed the connection after the punch has. If the connection breaks before,
+the deck is sent again on a new one (FE0514W), after 1 second, then 2, 4 and so
+on up to 60. Where all of it had been sent already, it may arrive twice, and the
+message says so. One deck is on its way at a time, in order. A receiver that
+does not close, or takes no more, for 60 seconds is told of once by FE0514W; the
+decks after it wait. With 1,000,000 cards kept, in all decks, the punch is not
+ready. **A receiver has to**
+
+- read to the end of the connection and close it then, not before: a client
+  that closes its sending side at once has given up;
+- drop what it has if the connection breaks.
+
+**What is not sent** is written to a file of its own in the CPC directory,
+`00D-not-sent-<date>-<time>.txt` (`.bin` for `binary`), and FE0505E names it.
+It can be sent by hand, `nc -N host port < file`. These are:
+
+- a deck that was still open at a system reset, a load, or a CLEAR CHANNEL;
+- a deck that was still open at the end of the run, if a CPU was operating
+  or stopped by the operator: it may be half a job. Without a system up it is complete, and is sent;
+- a deck that nobody has taken, or confirmed, 2 seconds after the end of the
+  run began.
+
+With such a file from the end of the run the run ends with failure. A run
+that is killed, or ended at once by a second signal, leaves no file: its decks
+not yet taken are lost.
+
+For a second CPC use `format = "binary"` on both sides. In a text deck every
+code without an ASCII character is lost, and nothing notices that the two
+sides differ.
 
 ## Printers
 

@@ -14,10 +14,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
-use ferrite_arch_s370::{ChannelType, Configuration, Cpu, Psw, RateControl, Reset};
+use ferrite_arch_s370::{ChannelType, Configuration, Cpu, Psw, RateControl, Reset, RunState};
 use ferrite_arch_s370::{FacilityState, NotInstalled};
 use ferrite_ccw::{DataTransfer, Device, Due, Effect, Failure, Flushed, Interface, PATHS, Paths};
-use ferrite_cpc::{ConnectScreen, Connecting, Input, Machine, Request, host_tod};
+use ferrite_cpc::{ConnectScreen, Connecting, Fate, Input, Machine, Request, host_tod};
 use ferrite_devices::console::{Entered, Ibm3215};
 use ferrite_devices::ctca::{self, Ctca};
 use ferrite_devices::ctci::{self, Ctci};
@@ -71,12 +71,15 @@ pub mod import;
 pub mod inprocess;
 pub mod inspect;
 pub use ferrite_command::message;
+
+use crate::socket_punch::{Endpoint, Limits, SocketPunch};
 pub mod orders;
 pub mod run_log;
 pub mod screen;
 pub mod script;
 pub mod se;
 pub mod service;
+pub mod socket_punch;
 pub mod socket_reader;
 pub mod systems;
 pub mod transcript;
@@ -151,6 +154,8 @@ pub struct PoweredOn {
     pub media: BTreeMap<u16, Medium>,
     /// The card readers that take decks from sockets.
     pub socket_readers: Vec<SocketReader>,
+    /// The card punches that send their cards over TCP.
+    pub socket_punches: Vec<SocketPunch>,
     /// The 2703 lines whose terminals connect by telnet, by port.
     pub telnet_lines: Vec<TelnetLines>,
     /// The other ends of the 2703's BSC lines.
@@ -966,6 +971,18 @@ pub fn medium(device: u16, failure: Option<&Failure>) -> Message {
             number::MEDIUM_WORKS,
             format!("{device:03X}: writing to its medium works again"),
         ),
+    }
+}
+
+/// The operator's message about a deck of a card punch that sends its cards
+/// over TCP (D270): taken (FE0406I), waiting (FE0514W), or not sent
+/// (FE0505E).
+fn punched(device: u16, text: &str, fate: Fate) -> Message {
+    let text = format!("{device:03X}: {text}");
+    match fate {
+        Fate::Taken => Message::info(number::DECK_SENT, text),
+        Fate::Waiting => Message::warning(number::DECK_WAITS, text),
+        Fate::NotSent => Message::error(number::MEDIUM_FAILED, text),
     }
 }
 
@@ -2051,13 +2068,7 @@ impl<W: Write + Send> Device for PunchFile<W> {
         if let Some((file, format)) = &mut self.file {
             let mut out = Vec::new();
             for (card, _) in cards {
-                match format {
-                    DeckFormat::Binary => out.extend_from_slice(&card),
-                    DeckFormat::Text => {
-                        out.extend(ferrite_media::ebcdic::decode(&card).trim_end().bytes());
-                        out.push(b'\n');
-                    }
-                }
+                socket_punch::card_bytes(&card, *format, &mut out);
             }
             if !out.is_empty() && !file.append(&out) {
                 self.punch.set_ready(false);
@@ -4292,6 +4303,7 @@ pub fn device_message(request: Request) -> Result<Message, Request> {
         Request::DeckRefused { device, text } => {
             Message::warning(number::DECK_REFUSED, format!("{device:03X}: {text}"))
         }
+        Request::Punched { device, text, fate } => punched(device, &text, fate),
         // Once per facility, from whichever CPU is first.
         Request::Medium { device, failure } => medium(device, failure.as_ref()),
         Request::Packing { device, failure } => packing(device, &failure),
@@ -4344,11 +4356,16 @@ pub const DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
 pub fn power_off(
     machine: &mut Machine,
     nje_links: &[(u16, ferrite_host::tcpnje::Untold)],
+    punches: &[SocketPunch],
+    up: bool,
     mut say: impl FnMut(Message),
     closed: impl FnMut(u16),
 ) -> bool {
     let mut failed = false;
     machine.stop();
+    for p in punches {
+        p.end(up);
+    }
     for (device, e) in machine.io().flush_all() {
         say(Message::error(
             number::MEDIUM_FAILED,
@@ -4365,6 +4382,12 @@ pub fn power_off(
                 DRAIN.as_secs()
             ),
         ));
+    }
+    for p in punches {
+        for text in p.finish(until) {
+            say(punched(p.device, &text, Fate::NotSent));
+            failed = true;
+        }
     }
     for (device, link) in nje_links {
         if let Some(text) = link.text() {
@@ -4385,6 +4408,26 @@ pub fn power_off(
         failed = true;
     }
     failed
+}
+
+/// Whether an open deck of a punch may get more cards, before the run ends:
+/// some CPU operates, an enabled wait included, or was stopped by the
+/// operator, or does not answer.
+pub fn deck_goes_on(on: &PoweredOn) -> bool {
+    if !on.socket_punches.iter().any(SocketPunch::is_open) {
+        return false;
+    }
+    let held =
+        |cpu: u16| on.stopped_by[usize::from(cpu)].is_some_and(ferrite_control::StoppedBy::held);
+    on.machine
+        .paused_within(std::time::Duration::from_secs(1), |cpus, _| {
+            cpus.iter().any(|c| match c.state {
+                RunState::Stopped => held(c.address),
+                RunState::CheckStop => false,
+                _ => !ferrite_cpc::disabled_wait(&c.psw),
+            })
+        })
+        .unwrap_or(true)
 }
 
 /// Power-on reset: reads the IOCDS of the reset profile's slot, building
@@ -4660,6 +4703,7 @@ pub fn power_on_reset_with(
         None => ferrite_ccw::ControlUnit::new(None),
     };
     let mut socket_readers = Vec::new();
+    let mut socket_punches = Vec::new();
     let mut console: Option<IntegratedConsole> = None;
     // The 3274 of a display: a D unit unless its hardware says B
     // ([`display_unit_of`]).
@@ -5603,18 +5647,42 @@ pub fn power_on_reset_with(
                 } else {
                     PunchModel::Ibm2540
                 };
-                let file = match backend {
-                    Some(Backend::PunchFile { path, format }) => {
-                        let path = dir.resolve(path);
-                        let file = ferrite_media::lock::append(&path)?;
-                        Some((OutputFile::new(file, path), *format))
-                    }
-                    _ => None,
-                };
-                Some(Box::new(PunchFile {
-                    punch: CardPunch::new(model),
-                    file,
-                }))
+                if let Some(Backend::SocketPunch {
+                    connect,
+                    port,
+                    bind,
+                    format,
+                    pause,
+                }) = backend
+                {
+                    let endpoint = match (connect, port) {
+                        (Some(address), _) => Endpoint::Connect(address.clone()),
+                        (None, port) => Endpoint::Listen(bind.clone(), port.unwrap_or_default()),
+                    };
+                    let (device, sending) = socket_punch::punch(
+                        d.number,
+                        CardPunch::new(model),
+                        endpoint,
+                        *format,
+                        &dir.path,
+                        Limits::new(std::time::Duration::from_secs((*pause).into())),
+                    );
+                    socket_punches.push(sending);
+                    Some(Box::new(device))
+                } else {
+                    let file = match backend {
+                        Some(Backend::PunchFile { path, format }) => {
+                            let path = dir.resolve(path);
+                            let file = ferrite_media::lock::append(&path)?;
+                            Some((OutputFile::new(file, path), *format))
+                        }
+                        _ => None,
+                    };
+                    Some(Box::new(PunchFile {
+                        punch: CardPunch::new(model),
+                        file,
+                    }))
+                }
             }
             // The console printer-keyboard, at the prompt of `ferrite run`;
             // the 1052-7 is this model (D162: its commands are the 3215's,
@@ -6031,6 +6099,7 @@ pub fn power_on_reset_with(
         notes,
         media,
         socket_readers,
+        socket_punches,
         telnet_lines,
         bsc_lines,
         nje_links,
