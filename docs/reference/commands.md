@@ -132,7 +132,7 @@ answer").
 | Exit code | When |
 |---|---|
 | 0 | An end by `quit`, `quit force`, the end of standard input or the SE's power off, whether a system was up or not; an end by a signal or Ctrl-C while none was up |
-| 1 | An error: the run did not start, or a medium could not take its changes (FE0505E), also where 4 would hold otherwise |
+| 1 | An error: the run did not start, a CPU ended at something that Ferrite does not implement yet, or a medium could not take its changes (FE0505E); also where 4 would hold otherwise |
 | 4 | SIGTERM, SIGHUP, SIGQUIT, or a Ctrl-C that the commands did not answer ended the run while a system was up (FE0240W). The media are written and closed, but the system may have to recover at its next IPL |
 | 128 and the signal's number | Ended at once, by the second further Ctrl-C or signal during the end (FE0225E): the images are not closed. The first further one (FE0224W) changes nothing |
 
