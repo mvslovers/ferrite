@@ -85,7 +85,7 @@ use std::time::{Duration, Instant};
 use ferrite_devices::ibm2703::{Call, Line, Wrote};
 
 use crate::seldom::Seldom;
-use held::{Held, MOST, Place, Reading, Shared};
+use held::{Held, MOST, Place, Reading, STUCK, Shared};
 use station::{Action, Parser, Station};
 use wire::{CONTROL, Control, HEADER, Kind};
 
@@ -794,7 +794,7 @@ impl<N: Fn(Note)> Far<N> {
         let n = self.numbers;
         if let (Ok(reading), Ok(ending)) = (stream.try_clone(), stream.try_clone()) {
             let tx = self.tx.clone();
-            let held = Held::new(ending, MOST);
+            let held = Held::new(ending, MOST, STUCK);
             self.shared.connected(Arc::clone(&held));
             thread::spawn(move || blocks(reading, n, &held, &tx));
         }

@@ -29,7 +29,7 @@
 //!   only changes the device and signals the channels.
 
 use std::collections::VecDeque;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::{Shutdown, TcpStream};
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -359,6 +359,7 @@ mod tests {
     use crate::server::{Event as ServerEvent, Registry, serve};
     use crate::telnet::{IAC, SB, SE, option};
     use ferrite_ccw::{DataTransfer, Device, unit};
+    use std::io::Read;
     use std::net::{SocketAddr, TcpListener};
     use std::sync::mpsc::{Receiver, channel};
     use std::time::{Duration, Instant};

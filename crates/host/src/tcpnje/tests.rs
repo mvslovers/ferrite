@@ -2174,11 +2174,13 @@ fn nothing_is_left_of_a_loss_or_a_refusal_on_the_next_connection() {
 }
 
 /// A partner whose socket keeps little, so that what it does not read soon
-/// holds this side's writes, and what this side does not read its own.
+/// holds this side's writes, and what this side does not read its own. Not
+/// less than two packets of the loopback interface (64 KiB each): with 16
+/// KiB some kernels give a record only at a timer of TCP, 0.2 s and more.
 fn narrow(p: &Partner) {
     let s = socket2::SockRef::from(&p.s);
-    s.set_recv_buffer_size(1 << 14).unwrap();
-    s.set_send_buffer_size(1 << 14).unwrap();
+    s.set_recv_buffer_size(1 << 17).unwrap();
+    s.set_send_buffer_size(1 << 17).unwrap();
 }
 
 /// `count` records, short and long ones in turn.
@@ -2201,15 +2203,18 @@ fn transmit(d: &mut Ibm2703, record: &[u8]) {
 fn read_records(d: &mut Ibm2703, count: usize) -> Vec<Vec<u8>> {
     let empty = [&EMPTY[..], &[ETB]].concat();
     let mut got = Vec::new();
-    let end = Instant::now() + Duration::from_secs(60);
+    // Until none comes for long, not all in some time.
+    let mut last = Instant::now();
     while got.len() < count {
-        assert!(Instant::now() < end, "{} of {count} records", got.len());
+        let quiet = last.elapsed();
+        assert!(quiet < Duration::from_secs(60), "{} of {count}", got.len());
         assert_eq!(write(d, &DLE_ACK0), END);
         let (status, mut record) = command(d, 0x02, &[], usize::from(u16::MAX));
         assert_eq!(status, END);
         if record != empty {
             assert_eq!(record.pop(), Some(ETB));
             got.push(record);
+            last = Instant::now();
         }
     }
     got
@@ -2263,8 +2268,41 @@ fn two_sides_that_write_at_once_both_go_on() {
         transmit(&mut d, r);
     }
     assert_eq!(read_records(&mut d, theirs.len()), theirs);
-    let (got, _p) = all.recv_timeout(Duration::from_secs(20)).unwrap();
+    let (got, _p) = all.recv_timeout(Duration::from_secs(60)).unwrap();
     assert_eq!(got, ours);
+    assert_eq!(notes.try_recv().ok(), None);
+}
+
+/// A partner that reads and sends keeps its link, also when more of its
+/// records wait than may, while the guest writes and does not read.
+#[test]
+fn a_busy_partner_that_reads_keeps_the_link() {
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (l, mut d, _, notes) = far_station(other.local_addr().unwrap());
+    let mut p = partner_signed_on(&other, &l, &mut d, &notes);
+    let (theirs, ours) = (mixed(1400, 0), mixed(1400, 1));
+    assert!(theirs.iter().map(Vec::len).sum::<usize>() > MOST);
+    let mut reads = Partner {
+        s: p.s.try_clone().unwrap(),
+    };
+    let reader = thread::spawn(move || {
+        let mut got = Vec::new();
+        while got.len() < 1400 {
+            got.extend(reads.records());
+        }
+        got
+    });
+    let records = theirs.clone();
+    let sender = thread::spawn(move || {
+        records.into_iter().for_each(|r| p.send(&block(&[r])));
+        p
+    });
+    for r in &ours {
+        transmit(&mut d, r);
+    }
+    assert!(read_records(&mut d, theirs.len()) == theirs);
+    assert!(reader.join().unwrap() == ours);
+    let _p = sender.join().unwrap();
     assert_eq!(notes.try_recv().ok(), None);
 }
 

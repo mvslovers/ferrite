@@ -4,8 +4,10 @@
 //!
 //! Two sides that hold each other back while both write would stand for
 //! good, as the station that writes takes no turn of its guest, which alone
-//! makes room. So while this side writes, it reads on, up to [`MOST`]; a
-//! partner that sends more and does not read itself loses the connection.
+//! makes room. So while this side writes, it reads on, up to [`MOST`]; then
+//! the partner is held back in a write too. One that does not read either
+//! would hold this side for good: when its write has stood for [`STUCK`], the
+//! connection is given up.
 //!
 //! A partner that does not read keeps this side in its write, and with it
 //! the station's thread. [`Held::give_up`] ends that from outside: at a
@@ -15,7 +17,7 @@ use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::outbox;
 use crate::server::WAITING;
@@ -23,6 +25,10 @@ use crate::server::WAITING;
 /// The bytes of the partner's records that wait at most, while this side
 /// writes.
 pub const MOST: usize = 16 << 20;
+
+/// How long one write may stand with [`MOST`] waiting. A write is a block of
+/// 64 KiB at most, so that a partner which reads, however slowly, takes it.
+pub const STUCK: Duration = Duration::from_secs(60);
 
 /// What a record counts beside its bytes, about what it takes in storage.
 const RECORD: usize = 64;
@@ -32,8 +38,8 @@ struct State {
     /// The records that wait for the guest, and their bytes.
     records: usize,
     bytes: usize,
-    /// This side is in a write.
-    writing: bool,
+    /// This side is in a write, since then.
+    writing: Option<Instant>,
     /// Why the connection was given up in a write.
     why: Option<String>,
 }
@@ -48,6 +54,7 @@ pub struct Held {
     /// It was ended, for its reader.
     ended: AtomicBool,
     most: usize,
+    stuck: Duration,
 }
 
 /// The place of a record that waits; dropped, it is free.
@@ -68,28 +75,36 @@ impl Drop for Place {
 }
 
 impl Held {
-    /// Of the connection with this handle; `most` is [`MOST`].
-    pub fn new(stream: TcpStream, most: usize) -> Arc<Self> {
+    /// Of the connection with this handle; `most` is [`MOST`], `stuck`
+    /// [`STUCK`].
+    pub fn new(stream: TcpStream, most: usize, stuck: Duration) -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::default(),
             changed: Condvar::new(),
             stream,
             ended: AtomicBool::new(false),
             most,
+            stuck,
         })
     }
 
     /// A place for a record of this length, once there is one. None if the
-    /// connection is given up: this side writes, and too much waits. The
-    /// write that fails tells why.
+    /// connection is given up: this side's write does not end, and too much
+    /// waits. The write that fails tells why.
     pub fn place(self: &Arc<Self>, length: usize) -> Option<Place> {
         let bytes = length + RECORD;
         let mut s = self.state.lock().unwrap();
         while s.records >= WAITING {
-            if !s.writing {
+            let Some(since) = s.writing else {
                 s = self.changed.wait(s).unwrap();
-            } else if s.bytes + bytes <= self.most {
+                continue;
+            };
+            if s.bytes + bytes <= self.most {
                 break;
+            }
+            let left = self.stuck.saturating_sub(since.elapsed());
+            if !left.is_zero() {
+                s = self.changed.wait_timeout(s, left).unwrap().0;
             } else {
                 let why = format!(
                     "the partner does not read, and {} of its records wait",
@@ -114,11 +129,11 @@ impl Held {
     /// Why the connection is lost: it was given up meanwhile, or the host's
     /// error.
     pub fn write(&self, stream: &mut TcpStream, bytes: &[u8]) -> Result<(), String> {
-        self.state.lock().unwrap().writing = true;
+        self.state.lock().unwrap().writing = Some(Instant::now());
         self.changed.notify_all();
         let written = stream.write_all(bytes);
         let mut s = self.state.lock().unwrap();
-        s.writing = false;
+        s.writing = None;
         match (s.why.take(), written) {
             (Some(why), _) => Err(why),
             (None, written) => written.map_err(|e: io::Error| e.to_string()),
@@ -127,14 +142,14 @@ impl Held {
 
     /// Whether this side is in a write.
     pub fn writing(&self) -> bool {
-        self.state.lock().unwrap().writing
+        self.state.lock().unwrap().writing.is_some()
     }
 
     /// Gives the connection up if this side is in a write, which fails then
     /// and tells `why`.
     pub fn give_up(&self, why: &str) {
         let mut s = self.state.lock().unwrap();
-        if s.writing {
+        if s.writing.is_some() {
             self.end(&mut s, why);
         }
     }
@@ -244,7 +259,7 @@ mod tests {
     #[test]
     fn the_partner_is_held_back_until_a_record_is_taken() {
         let (stream, _partner) = connection();
-        let held = Held::new(stream, MOST);
+        let held = Held::new(stream, MOST, STUCK);
         let mut places: Vec<Place> = (0..WAITING).map(|_| held.place(9).unwrap()).collect();
         let (got, next) = channel();
         let reader = Arc::clone(&held);
@@ -259,7 +274,9 @@ mod tests {
     #[test]
     fn a_partner_is_read_on_while_this_side_writes() {
         let (stream, _partner) = connection();
-        let held = Held::new(stream.try_clone().unwrap(), 100 * (936 + RECORD));
+        let stuck_for = Duration::from_secs(1);
+        let most = 100 * (936 + RECORD);
+        let held = Held::new(stream.try_clone().unwrap(), most, stuck_for);
         let end = stuck(&held, stream);
         let places: Vec<Place> = std::iter::from_fn(|| held.place(936)).collect();
         assert_eq!(places.len(), 100);
@@ -271,12 +288,32 @@ mod tests {
         assert!(!held.writing());
     }
 
+    /// With the most waiting, a partner that reads is held back and not given
+    /// up, however many writes there are.
+    #[test]
+    fn a_partner_that_reads_is_held_back_at_the_most() {
+        let (mut stream, mut partner) = connection();
+        let stuck_for = Duration::from_millis(500);
+        let held = Held::new(stream.try_clone().unwrap(), 20 * (936 + RECORD), stuck_for);
+        thread::spawn(move || io::copy(&mut partner, &mut io::sink()));
+        let (got, next) = channel();
+        let reader = Arc::clone(&held);
+        thread::spawn(move || while got.send(reader.place(936)).is_ok() {});
+        let end = Instant::now() + 3 * stuck_for;
+        while Instant::now() < end {
+            held.write(&mut stream, &[0; 1 << 16]).unwrap();
+        }
+        let places: Vec<_> = next.try_iter().collect();
+        assert!((WAITING..=20).contains(&places.len()), "{}", places.len());
+        assert!(places.iter().all(Option::is_some));
+    }
+
     /// A write that does not come back is ended from outside; a connection
     /// that is in none is left.
     #[test]
     fn a_write_is_given_up() {
         let (stream, _partner) = connection();
-        let held = Held::new(stream.try_clone().unwrap(), MOST);
+        let held = Held::new(stream.try_clone().unwrap(), MOST, STUCK);
         held.give_up("not in a write");
         let end = stuck(&held, stream);
         held.give_up("the line was reset");

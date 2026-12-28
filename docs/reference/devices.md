@@ -2879,9 +2879,10 @@ other end is Hercules', from a black-box recording of Hercules' TCPNJE.
   then the station reads no more, and TCP holds the partner back, so that
   none is lost. While the station itself waits in a write to the partner, it
   reads on, so that two sides that both write do not wait for each other,
-  up to 16 MiB. A partner that sends more and does not read itself loses the
-  connection (FE0218W, "the partner does not read"). The limits are
-  Ferrite's own.
+  up to 16 MiB; then the partner is held back all the same. If the partner
+  does not read either, and one write has waited for 60 seconds, the
+  connection is given up (FE0218W, "the partner does not read"). The limits
+  are Ferrite's own.
 - The wire: one TCP connection; the side that connects sends OPEN (33
   bytes: kind, its node, its address, the other node, the other's
   address, a reason byte), the other answers ACK or NAK with the nodes
