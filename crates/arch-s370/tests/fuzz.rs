@@ -6405,6 +6405,71 @@ fn mask_ilc(psw: &mut [u8]) {
     psw[4] &= 0x3F;
 }
 
+/// Whether the oracle ended a case, whose results differ, with another of
+/// the access exceptions that its operands have than Ferrite: of two it is
+/// unpredictable which is indicated (GA22-7000-10, p. 6-30). For the
+/// instructions of the SS format that move, combine, compare or pack
+/// bytes, and the decimal ones. The exceptions are those that Ferrite has
+/// for each operand alone, in each block of 2K.
+fn other_access_exception(oracle: &mut Client, case: &Case) -> bool {
+    let Some(t) = executed(case) else {
+        return false;
+    };
+    let (n1, n2) = match t[0] {
+        0xD1..=0xD7 => (u32::from(t[1]) + 1, u32::from(t[1]) + 1),
+        0xF1..=0xF3 | 0xF8..=0xFD => (u32::from(t[1] >> 4) + 1, u32::from(t[1] & 0xF) + 1),
+        _ => return false,
+    };
+    // The interruption code, and the address of a translation exception.
+    let exception = |code: u16, address: u32| match code & 0x7F {
+        c @ (0x04 | 0x05 | 0x12) => Some((c, 0)),
+        c @ (0x10 | 0x11) => Some((c, address)),
+        _ => None,
+    };
+    let ec = case.psw[1] & 0x08 != 0;
+    let code_at = if ec { 0x8E } else { 0x2A };
+    let mut low = [0u8; 0x94];
+    low.copy_from_slice(&oracle.read_storage(0, 0x94).unwrap());
+    let word = |a: usize| u32::from_be_bytes(low[a..a + 4].try_into().unwrap());
+    let code = u16::from_be_bytes([low[code_at], low[code_at + 1]]);
+    let Some(theirs) = exception(code, word(0x90)) else {
+        return false;
+    };
+    // What a case gives on Ferrite.
+    let ends = |case: &Case| {
+        let (mut cpu, mem) = setup(case);
+        let Step::ProgramInterruption(e) = cpu.step(&mem) else {
+            return None;
+        };
+        cpu.settle(&mem).ok()?;
+        exception(e as u16, mem.read_u32(0x90).unwrap())
+    };
+    let Some(ours) = ends(case) else {
+        return false;
+    };
+    let windows = operand_windows(&t, &case.gpr);
+    let mut found = Vec::new();
+    for (i, n) in [n1, n2].into_iter().enumerate() {
+        let (mut at, mut left) = (windows[i].0, n);
+        while left > 0 {
+            let part = left.min(0x800 - (at & 0x7FF));
+            // MVC or CLC of the part with itself.
+            let stores = i == 0 && !matches!(t[0], 0xD5 | 0xF9);
+            let mut alone = case.clone();
+            let op = if stores { 0xD2 } else { 0xD5 };
+            alone.insn = [op, (part - 1) as u8, 0x10, 0, 0x10, 0];
+            alone.gpr[1] = at;
+            if ec {
+                alone.psw[0] &= !0x40;
+            }
+            found.extend(ends(&alone));
+            at = (at + part) & 0x00FF_FFFF;
+            left -= part;
+        }
+    }
+    ours != theirs && found.contains(&ours) && found.contains(&theirs)
+}
+
 /// Compares one case; returns a description of the first difference.
 fn compare(oracle: &mut Client, case: &Case) -> Option<String> {
     let (mut cpu, mem) = setup(case);
@@ -7585,6 +7650,10 @@ fn fuzz(suite: &str, addr: &str, generate: fn(&mut Rng) -> Case, share: usize) {
         }
         oracle.case(n);
         if let Some(what) = compare(&mut oracle, &case) {
+            if other_access_exception(&mut oracle, &case) {
+                skipped += 1;
+                continue;
+            }
             // A difference counts when the oracle gives it again: the case
             // is asked once more, from a reset (D116; H116). Ferrite's
             // answer must be the same both times, which is checked. A
