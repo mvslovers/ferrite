@@ -200,8 +200,9 @@ own numbers.
 
 #idx("file", "in use by a run")
 While the run lasts, Ferrite keeps the files to itself. No other program should touch a
-disk or a mounted tape then, and a second CPC cannot open them. The files of printers and
-punches are different: you may read them at any time, on Windows too.
+disk or a mounted tape then, and a second CPC cannot open one that the first may write to.
+The files of printers and punches are different: you may read them at any time, on Windows
+too.
 
 *Other devices.* Displays and consoles are in @ug-connect-tn3270 and
 @ug-connect-telnet, the adapters that connect two systems in @ug-connect-ctca and
@@ -224,16 +225,20 @@ A disk needs a control unit that can drive it. Give its type as #cmd("UNIT") in 
     [3340], [#cmd("3830") or #cmd("3880")], [],
     [3350, 3375], [#cmd("3880")], [],
     [3380], [#cmd("3880") or #cmd("3990")], [A 3990 takes all models. A 3880 takes the
-      first ones, of 885 cylinders, and needs a feature in #cmd("cpc.toml") for the larger D, E, J
-      and K.],
+      first ones, and needs a feature in #cmd("cpc.toml") for the D, E, J and K.],
     [3390], [#cmd("3990")], [],
     [3310, 3370], [#cmd("3880")], [Disks with fixed blocks.],
   )
 ]
 
 If the two do not fit together, the CPC does not start, and the message says which control
-unit the disk needs. Ferrite takes the model of a 3380 or 3390 from the size of the image, so you
-need not name it.
+unit the disk needs. Only for a 2314 and a 3350 Ferrite does not check this, so take care
+with them.
+
+Ferrite takes the model of a 3380 or 3390 from the size of the image, so you need not name
+it. The 3380 models D and J are the exception. They are as large as the first models, so
+write #cmd("MODEL=D") or #cmd("MODEL=J") in the #cmd("IODEVICE"). Without it the disk is
+a first model.
 
 *Example.* MVS/CE has one 3390, at 190. This adds a second one at 191. First make the
 volume. In the CPC directory, make a directory #cmd("dasd") if it has none yet, and then:
@@ -284,9 +289,9 @@ place of #cmd("ckd"). Otherwise it is defined in the same way:
 
 #screen("ferrite dasd init dasd/fba001.3370 3370 --volser FBA001")
 
-#screen("         CNTLUNIT CUNUMBR=021,PATH=02,SHARED=N,UNIT=3880,              X
+#screen("         CNTLUNIT CUNUMBR=022,PATH=02,SHARED=N,UNIT=3880,              X
                UNITADD=((70,1))
-         IODEVICE ADDRESS=270,UNIT=3370,CUNUMBR=021")
+         IODEVICE ADDRESS=270,UNIT=3370,CUNUMBR=022")
 
 #screen("[device.\"270\"]
 backend = \"fba\"
@@ -445,8 +450,9 @@ start the reader procedure of MVS, each time that there is a deck in the hopper:
   )
 ]
 
-In a text deck a line may have 80 characters, and what is behind them is cut off. A tab, or a
-character that is not ASCII, becomes a question mark.
+In a text deck a line may have 80 characters, and what is behind them is cut off. Keep to
+ASCII and to blanks: a tab becomes a question mark, and a letter such as ä becomes two or
+more, which move the rest of the card to the right.
 
 *During a run* mount one deck after the other. The word #cmd("binary") behind the name does what
 #cmd("format") does in #cmd("emio.toml"), and #cmd("noeof") leaves End of File out, for more
