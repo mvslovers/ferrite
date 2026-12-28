@@ -3197,7 +3197,7 @@ components:
           type: array
           items: { type: string }
           example: [v1]
-        ferrite: { type: string, example: 1.0.0 }
+        ferrite: { type: string, example: 1.2.0 }
         commit: { type: string }
         cpc_protocols:
           type: array

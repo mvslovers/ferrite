@@ -19,9 +19,10 @@ ferrite run MVSCE
 
 The first makes a **Central Processor Complex (CPC)**, with its
 processors, storage, channels and devices, and fetches the system from
-its publisher. The second powers it on and loads the system. In its
-window a line that begins with `/` goes to the system, as in `/D A,L`; any
-other is a command to Ferrite, and `help` lists those.
+its publisher. The second powers it on and loads the system. Type both in
+a terminal; a double-click on `ferrite` starts no system. In the window of
+`ferrite run` a line that begins with `/` goes to the system, as in `/D
+A,L`; any other is a command to Ferrite, and `help` lists those.
 
 **New here?** [First steps](docs/first-cpc.md) leads you through it, from
 the installation to the shutdown. The **User's Guide** is the book to go
@@ -33,8 +34,9 @@ Ferrite runs on Linux (x86-64, and aarch64 such as a Raspberry Pi 4 or 5
 with a 64-bit system), macOS (Apple silicon) and Windows 10 1809 or later
 (x86-64). A release has an archive for each, with two programs:
 `ferrite`, the emulator, and `ferritectl`, the operator's commands for its
-Support Element. Check the archive against the `.sha256` file beside it,
-unpack it, and copy the programs into a directory on your `PATH`:
+Support Element. Your browser may ask whether to keep the downloaded
+file: keep it, and check it against the `.sha256` file beside it. Unpack
+it, and copy the programs into a directory on your `PATH`:
 
 ```sh
 mkdir -p ~/.local/bin
@@ -86,7 +88,7 @@ of their configuration but for the [known limits](docs/known-limits.md):
 Ferrite ships no byte of any system; please respect the licence terms of
 the software you run.
 
-370-XA and ESA/370 are to come; they are not in Ferrite 1.0.
+370-XA and ESA/370 are planned. No version of Ferrite has them yet.
 
 ## What it has
 

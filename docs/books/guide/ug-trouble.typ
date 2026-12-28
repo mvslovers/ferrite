@@ -165,6 +165,15 @@ A client on another host reaches neither address. @ug-connect-security shows wha
 No display has this name, or all that have it are in use. Ask for #cmd("MENU") to see which displays there
 are (@ug-connect-tn3270).
 
+== A Program Ends with 0C1 <ug-trouble-0c1>
+
+#idx("0C1 (abend code)")
+#idx("operation exception")
+The abend code 0C1 of MVS is an operation exception: the CPU does not know the instruction. Most often the program
+has a mistake and runs into data. But if the same program works elsewhere, on Hercules for example, look for #cmd("FE0213I") among the messages
+or in the log of the run. It says that the instruction exists and that this CPC lacks the facility for it.
+@ug-facilities-example shows how to add it.
+
 == The System Stands Still <ug-trouble-hang>
 
 #idx("system", "stands still")

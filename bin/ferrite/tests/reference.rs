@@ -407,3 +407,19 @@ fn every_facility_is_on_its_page() {
         "docs/reference/facilities.md and crates/isa/catalog/s370-facilities.toml: {wrong:#?}"
     );
 }
+
+/// The chapter of the facilities in the User's Guide names each one of the
+/// catalogue, so that one added there is not forgotten in the book.
+#[test]
+fn every_facility_is_in_the_guide() {
+    let chapter = read("docs/books/guide/ug-facilities.typ");
+    let absent: Vec<_> = ferrite_arch_s370::S370_FACILITIES
+        .iter()
+        .map(|f| f.id)
+        .filter(|id| !chapter.contains(&format!("#cmd(\"{id}\")")))
+        .collect();
+    assert!(
+        absent.is_empty(),
+        "not in docs/books/guide/ug-facilities.typ: {absent:?}"
+    );
+}
