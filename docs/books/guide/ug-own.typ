@@ -562,8 +562,8 @@ features = [\"two-channel-switch-pair\"]")
 The model 3 is the 3880 for 3380 disks. The disks themselves are made and entered in #cmd("emio.toml") as in
 @ug-own-disk, once each, as 1A0 and 1A1:
 
-#screen("ferrite dasd init dasd/disk00.3380 3380 --volser DISK00
-ferrite dasd init dasd/disk01.3380 3380 --volser DISK01")
+#screen("ferrite dasd init dasd/disk00.3380 3380 --volser PATHA
+ferrite dasd init dasd/disk01.3380 3380 --volser PATHB")
 
 At the start #cmd("FE0113I") names the second address of each:
 
@@ -799,8 +799,8 @@ connect = \"127.0.0.1:5000\"")
 @ug-connect-ctca has more, also for two CPCs on two hosts. The adapter is only the cable: a program in each system has to use
 it.
 
-Start MVSCE first, since it has the disk, and end it last: without MVSCE the disk is not operational for TWO, until
-the server is there again (#cmd("FE0218W"), #cmd("FE0217I")). When TWO starts, #cmd("FE0217I") tells that it has found both:
+Start MVSCE first, since it has the disk: without it TWO does not start. And end MVSCE last. If it ends while TWO is
+running, the disk is not operational for TWO until MVSCE is there again (#cmd("FE0218W"), #cmd("FE0217I")). When TWO starts, #cmd("FE0217I") tells that it has found both:
 
 #shot("ug-own/second", "$ ferrite", ("FE0217I", "FE0217I device 154"))
 

@@ -169,6 +169,9 @@ model = \"21B\"")
 Leave it so, and you need to do nothing. If you have imported VM/370 from Hercules, or made your own CPC, add the
 entry yourself for each control unit with displays. The number is that of #cmd("CUNUMBR") in the IOCP source.
 
+There is one exception: a control unit whose displays belong to a guest that needs a D unit, as for TSO in
+@ug-vm-guest. Do not log on to VM itself at those displays.
+
 *If you want a D unit.* #idx("HRC083DK")There are patches that make CP work with one: the update
 HRC083DK for the modules HDKD8C and HDKD58, in the issues 188 and 192 of the repository
 #link("https://github.com/s390guy/vm370")[s390guy/vm370] on GitHub. They are not in the release V1R1.2 of the Community
@@ -354,7 +357,8 @@ Most of these are the behavior of the systems, not of Ferrite. If you meet one, 
 where to look.
 
 *VM/370 Community Edition can stop with DMKDMP908I and PRG006 after a display connects.* It does
-not happen each time. Its CP cannot work with a 3274 of the newer kind, a D unit, which an imported CPC has.
+not happen each time. Its CP cannot work with a 3274 of the newer kind, a D unit. A CPC that you
+imported or made yourself has one unless you changed it.
 @ug-vm-3274 tells how to change it.
 
 *An MVS 3.8j guest stops at its load with wait state 064, with the facility
