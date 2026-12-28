@@ -1,0 +1,3 @@
+$ cat -v printers/prt01e.txt
+^LTHE FIRST PAGE
+ITS SECOND LINE^LTHE SECOND PAGE

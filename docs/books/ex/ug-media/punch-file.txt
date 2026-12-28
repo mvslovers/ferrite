@@ -1,0 +1,3 @@
+$ cat punchcards/pch00b.txt
+//AGAIN    JOB (1),'FROM THE PUNCH',CLASS=A,MSGCLASS=A
+//S1       EXEC PGM=IEFBR14
