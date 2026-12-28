@@ -38,7 +38,7 @@
 //!   What the far station sent before a Write and no Read took is void when the
 //!   Write begins (model choice): the 2703 holds no characters outside a Read,
 //!   and the answer to a Write is what comes after it. The host side is told
-//!   what is void ([`super::Given`]). Between Reads without a Write the
+//!   what is void ([`super::Call::voided`]). Between Reads without a Write the
 //!   characters are kept, as an answer comes here before its Read begins.
 //! - Read ([2703] pp. 48-50, 58-60): see `scan`; it ends with channel
 //!   end and device end at ETX, ETB, ENQ, NAK and ACK 0, ACK 1, WACK, RVI,
@@ -71,7 +71,7 @@
 //! a SYN is data, and DLE with any other character is data check, the
 //! receiving going on (c).
 
-use super::{END, EXCEPTION, Line, Pace, Start, State, Waits, check, sense};
+use super::{END, EXCEPTION, Line, Pace, Start, State, Turned, Waits, Wrote, check, sense};
 use crate::MILLISECOND;
 use ferrite_ccw::{DataTransfer, unit};
 use std::sync::Arc;
@@ -659,7 +659,10 @@ fn send(line: &Line, s: &mut State, resumed: bool, data: &mut dyn DataTransfer) 
             s.bsc.block = r.block;
             s.bsc.discard = r.discard || r.block != Block::Control;
         }
-        s.turned = s.received;
+        s.turned = Turned {
+            received: s.received,
+            empty: std::mem::take(&mut s.empty),
+        };
         let time = match line.pace {
             Pace::Line => CHARACTER.saturating_mul(data.count().unwrap_or(0) as u64),
             Pace::Host => super::FLOOR,
@@ -700,6 +703,8 @@ fn send(line: &Line, s: &mut State, resumed: bool, data: &mut dyn DataTransfer) 
     }
     // A leased line without its call: the station does not answer.
     if s.connected() {
+        let (at, turned) = (s.output.len(), s.turned);
+        s.writes.push(Wrote { at, turned });
         s.output.extend_from_slice(&sent);
     }
     END
@@ -727,6 +732,7 @@ fn read(line: &Line, s: &mut State, resumed: bool, data: &mut dyn DataTransfer) 
         status |= check(s, sense::DATA_CHECK);
     }
     s.input.drain(..r.used);
+    s.empty = r.stored.is_empty();
     s.bsc.block = r.block;
     s.bsc.discard = r.discard;
     data.store(&r.stored);
@@ -809,6 +815,7 @@ pub(super) fn halt(s: &mut State) -> u8 {
             // block: to the block's end, whatever the Read's count.
             let r = scan(s, usize::from(u16::MAX));
             s.void();
+            s.empty = true;
             s.bsc.block = r.block;
             s.bsc.discard = r.discard || r.block != Block::Control;
             check(s, sense::LOST_DATA)
@@ -827,7 +834,7 @@ pub(super) fn reset(s: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{CC, DATA, Run, SLI, UC, UE};
-    use super::super::{Call, Given, Ibm2703, Signal, TerminalControl};
+    use super::super::{Call, Ibm2703, Signal, TerminalControl};
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1676,15 +1683,18 @@ mod tests {
         let (mut d, c, mut r) = enabled();
         // An answer nobody read, then the program writes anew.
         assert_eq!(c.give(&[DLE, STX, 0x90, DLE, ETB]), Ok(0..5));
-        assert_eq!(c.given(), Given::default());
+        assert_eq!(c.voided(), []);
         assert_eq!(r.start(&mut d, 0, &[(0x01, 0, 2)], &[SOH, ENQ]), None);
         assert!(d.line().state().input.is_empty());
         assert_eq!(r.poll(&mut d, 2 * CHARACTER), Some((END, 0)));
         // The host side is told, by the place of what it gave, once.
-        assert_eq!(c.take().characters, [SOH, ENQ]);
-        let given = |voided| Given { voided, turned: 5 };
-        assert_eq!(c.given(), given(vec![0..5]));
-        assert_eq!(c.given(), given(vec![]));
+        let turned = |received, empty| Turned { received, empty };
+        let sent = c.take();
+        assert_eq!(sent.characters, [SOH, ENQ]);
+        let (at, turned) = (0, turned(5, false));
+        assert_eq!(sent.writes, [Wrote { at, turned }]);
+        assert_eq!(c.voided(), [0..5]);
+        assert_eq!(c.voided(), []);
         assert_eq!(c.give(&[DLE, NAK]), Ok(5..7));
         assert_eq!(read(&mut d, &mut r), (Some((END, 0)), vec![DLE, NAK]));
         // The first part of a block that was coming: its rest is
@@ -1720,12 +1730,45 @@ mod tests {
         ferrite_ccw::Device::halt(&mut d);
         assert!(d.line().state().input.is_empty());
         // No Write has begun.
+        assert_eq!(c.voided(), [0..2]);
+        assert_eq!(c.take().writes, []);
+        // The next one tells that this Read gave nothing.
+        assert_eq!(r.start(&mut d, 0, &[(0x01, 0, 1)], &[NAK]), None);
+        assert_eq!(r.poll(&mut d, CHARACTER), Some((END, 0)));
+        let (received, empty) = (2, true);
+        let turned = Turned { received, empty };
+        assert_eq!(c.take().writes, [Wrote { at: 0, turned }]);
+    }
+
+    /// Each Write is told with what the program had read when it began, also
+    /// where the host side takes more than one together.
+    #[test]
+    fn each_write_tells_what_was_read_before_it() {
+        let (mut d, c, mut r) = enabled();
+        let write = |r: &mut Run, d: &mut Ibm2703, bytes: &[u8]| {
+            let n = bytes.len() as u16;
+            assert_eq!(r.start(d, 0, &[(0x01, 0, n)], bytes), None);
+            assert_eq!(r.poll(d, u64::from(n) * CHARACTER), Some((END, 0)));
+        };
+        // A Read that times out, then a Write.
+        assert_eq!(r.start(&mut d, 0, &[(0x02, SLI, 256)], &[]), None);
+        assert_eq!(r.poll(&mut d, RECEIVE), Some((UC, 0)));
+        write(&mut r, &mut d, &[DLE, ACK0]);
+        // An answer read, then a Write.
+        assert_eq!(c.give(&[DLE, NAK]), Ok(0..2));
+        assert_eq!(read(&mut d, &mut r).0, Some((END, 0)));
+        write(&mut r, &mut d, &[NAK]);
+        // Neither, then a Write.
+        write(&mut r, &mut d, &[ENQ]);
+        let sent = c.take();
+        assert_eq!(sent.characters, [DLE, ACK0, NAK, ENQ]);
+        let wrote = |at, received, empty| Wrote {
+            at,
+            turned: Turned { received, empty },
+        };
         assert_eq!(
-            c.given(),
-            Given {
-                voided: vec![0..2],
-                turned: 0
-            }
+            sent.writes,
+            [wrote(0, 0, true), wrote(2, 2, false), wrote(3, 2, false)]
         );
     }
 
@@ -1740,7 +1783,7 @@ mod tests {
         c.receive(&[ENQ]);
         assert_eq!(r.start(&mut d, 0, &[(0x01, 0, 1)], &[ENQ]), None);
         assert_eq!(r.poll(&mut d, CHARACTER), Some((END, 0)));
-        assert_eq!(c.given().voided, []);
+        assert_eq!(c.voided(), []);
         // Longer than what is kept of single characters.
         let long = text(super::super::TYPE_AHEAD + 100);
         let n = long.len() as u64;

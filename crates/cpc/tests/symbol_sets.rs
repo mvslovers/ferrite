@@ -71,7 +71,7 @@ fn a_loaded_set_reaches_the_client() {
         .connect_with(Some(cover.clone()), (24, 80), attributes);
     let send = || {
         for r in state.lock().unwrap().take_outbound() {
-            outbound.send(r).unwrap();
+            assert!(outbound.send(r));
         }
     };
     let mut d = Display::new(ControlUnit::D, Remote(Arc::clone(&state)));

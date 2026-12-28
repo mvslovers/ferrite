@@ -451,7 +451,7 @@ impl Configuration {
     /// Whether every CPU is in the stopped state, for a thread beside the
     /// CPUs to ask: it keeps nothing of the configuration, which holds the
     /// devices. Yes once the configuration is gone.
-    pub fn all_stopped(&self) -> impl Fn() -> bool + Send + 'static {
+    pub fn all_stopped(&self) -> impl Fn() -> bool + Send + Sync + 'static {
         let shared = Arc::downgrade(&self.0);
         move || {
             shared.upgrade().is_none_or(|s| {

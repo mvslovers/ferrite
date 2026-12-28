@@ -35,8 +35,8 @@ pub struct CardReader {
     pub hopper: VecDeque<Card>,
     /// The card in the read buffer.
     buffer: Option<Card>,
-    /// The cards in the stackers, with the stacker number (1 or 2).
-    pub stacked: Vec<(Card, u8)>,
+    /// How many cards went to stacker 1 and to stacker 2.
+    pub stacked: [u64; 2],
     /// The End of File key has been pressed.
     pub end_of_file: bool,
     /// Sense bytes 0 and 1.
@@ -54,7 +54,7 @@ impl Default for CardReader {
         Self {
             hopper: VecDeque::new(),
             buffer: None,
-            stacked: Vec::new(),
+            stacked: [0; 2],
             end_of_file: false,
             sense: [0; 2],
             later: None,
@@ -96,8 +96,8 @@ impl CardReader {
     /// A feed cycle: the card in the buffer goes to the stacker, the next
     /// card from the hopper into the buffer.
     fn feed(&mut self, stacker: u8) {
-        if let Some(card) = self.buffer.take() {
-            self.stacked.push((card, stacker));
+        if self.buffer.take().is_some() {
+            self.stacked[usize::from(stacker) - 1] += 1;
         }
         self.buffer = self.hopper.pop_front();
     }
@@ -232,12 +232,10 @@ mod tests {
             }),
             "ONE"
         );
+        assert_eq!(r.stacked, [1, 0]);
         // Read with stacker 2, then the hopper is empty.
         completed(run(&mut r, 0x42, 0, 80).0);
-        assert_eq!(
-            r.stacked.iter().map(|(_, s)| *s).collect::<Vec<_>>(),
-            [1, 2]
-        );
+        assert_eq!(r.stacked, [1, 1]);
         let (s, _) = run(&mut r, 0x02, 0, 80);
         assert_eq!(
             s,

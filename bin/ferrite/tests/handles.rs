@@ -288,6 +288,7 @@ fn an_fba_disk_that_cannot_be_synchronized_at_the_end_is_told() {
         let mut last = Vec::new();
         assert!(ferrite::power_off(
             &mut m,
+            &[],
             |message| last.push(message.to_string()),
             |_| ()
         ));

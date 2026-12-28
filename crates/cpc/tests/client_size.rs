@@ -3,12 +3,14 @@
 //! dynamic client whose size the display cannot take; any other client
 //! connects silently.
 
+use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::channel;
 
 use ferrite_arch_s370::ChannelType;
 use ferrite_cpc::{Input, Machine, Request, client_size, host_tod};
 use ferrite_devices::display::ControlUnit;
 use ferrite_devices::ds3270::Model;
+use ferrite_host::outbox;
 use ferrite_host::server::{Client, Event, Unattributed, Why};
 use ferrite_mem::MainStorage;
 
@@ -30,7 +32,9 @@ fn connect(client: Client, display: Model) -> Option<Request> {
         ControlUnit::B,
         display,
     );
-    let (outbound, _client) = channel();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (outbox, _unread) = outbox::outbox();
     events
         .send(Input::Session(Event::Connected {
             device: 0x010,
@@ -38,7 +42,7 @@ fn connect(client: Client, display: Model) -> Option<Request> {
             group: None,
             client,
             attributes: None,
-            outbound,
+            outbound: outbox::Client::new(outbox, stream),
         }))
         .unwrap();
     events.send(Input::Operator("status".into())).unwrap();

@@ -12,8 +12,8 @@ use std::io::{self, Read, Write};
 use std::mem::discriminant;
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -21,7 +21,9 @@ use ferrite_devices::ds3270::{Attributes, reply_attributes, reply_codes, reply_s
 
 use crate::linecon::{self, LineConsole};
 use crate::menu::{self, Choice};
+use crate::outbox::{self, Unread, outbox};
 use crate::tn3270::{Connection, Inbound, Request, frame, is_reply};
+use crate::waiting::{Place, Queue};
 
 /// The device "assigned" to a client of the session menu, so that TN3270E
 /// confirms the menu's name; no device has this number.
@@ -44,7 +46,7 @@ pub enum Event {
         /// The client's extended attributes, if it has any (D253).
         attributes: Option<Attributes>,
         /// Outbound records (command code and data) for the client.
-        outbound: Sender<Vec<u8>>,
+        outbound: outbox::Client,
     },
     /// The client of the device has no extended attributes, or its query
     /// reply came too late: for the operator, after Connected (D256). Or it
@@ -65,6 +67,16 @@ pub enum Event {
         /// Its place in the queue, free again with the event.
         place: Place,
     },
+    /// The client of a display, or of a console by telnet, does not read, and
+    /// so much output waited for it that its session is ended
+    /// ([`outbox::UNREAD`]): for the operator. A display's Disconnected
+    /// follows.
+    Unread {
+        /// The device number.
+        device: u16,
+        /// The client's address.
+        client: Option<String>,
+    },
     /// The client of the device disconnected.
     Disconnected {
         /// The device number.
@@ -77,34 +89,20 @@ pub enum Event {
 /// would fill the host's storage. An operator does not come near it.
 pub const WAITING: usize = 16;
 
-/// The records of a session that wait for the machine.
-#[derive(Debug, Default)]
-struct Queue {
-    waiting: Mutex<usize>,
-    taken: Condvar,
-}
+/// How often a session that waits for a place looks whether its client is
+/// still there: it does not read meanwhile, so nothing else would tell.
+const LOOK: Duration = Duration::from_millis(250);
 
-impl Queue {
-    /// A place for a record, once fewer than [`WAITING`] wait.
-    fn place(self: &Arc<Self>) -> Place {
-        let mut waiting = self.waiting.lock().unwrap();
-        while *waiting >= WAITING {
-            waiting = self.taken.wait(waiting).unwrap();
+/// A place for a record of the client of `stream`; none if the client went
+/// while the machine took none.
+fn place(queue: &Arc<Queue>, stream: &Timed) -> Option<Place> {
+    loop {
+        if let Some(place) = queue.place(LOOK) {
+            return Some(place);
         }
-        *waiting += 1;
-        Place(Arc::clone(self))
-    }
-}
-
-/// The place of a record among those that wait for the machine. Dropped,
-/// it is free, also with a machine that takes no more.
-#[derive(Debug)]
-pub struct Place(Arc<Queue>);
-
-impl Drop for Place {
-    fn drop(&mut self) {
-        *self.0.waiting.lock().unwrap() -= 1;
-        self.0.taken.notify_one();
+        if stream.gone() {
+            return None;
+        }
     }
 }
 
@@ -256,6 +254,8 @@ const NEGOTIATION_TIME: Duration = Duration::from_secs(30);
 struct Timed {
     stream: TcpStream,
     until: Option<Instant>,
+    /// Set once the connection of the display's session was ended.
+    ended: Arc<AtomicBool>,
 }
 
 impl Timed {
@@ -271,6 +271,31 @@ impl Timed {
         self.until = None;
         self.stream.set_read_timeout(None)
     }
+
+    /// Whether the client has gone, without taking what it sent. One that
+    /// closed in order after more than was read is not seen yet: its data
+    /// come before the end. A time limit and not a non-blocking read: that
+    /// would hold for the writer's handle too.
+    fn gone(&self) -> bool {
+        if self.ended.load(Ordering::SeqCst) {
+            return true;
+        }
+        if matches!(self.stream.take_error(), Ok(Some(_)) | Err(_)) {
+            return true;
+        }
+        let look = self
+            .stream
+            .set_read_timeout(Some(Duration::from_millis(1)))
+            .and_then(|()| self.stream.peek(&mut [0]));
+        let there = match look {
+            Ok(n) => n > 0,
+            Err(e) => matches!(
+                e.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
+            ),
+        };
+        !there || self.stream.set_read_timeout(None).is_err()
+    }
 }
 
 impl Read for Timed {
@@ -283,8 +308,9 @@ impl Read for Timed {
                 return Err(io::ErrorKind::TimedOut.into());
             }
             self.stream.set_read_timeout(Some(left))?;
+            return self.stream.read(buf);
         }
-        self.stream.read(buf)
+        outbox::read(&self.stream, buf, &self.ended)
     }
 }
 
@@ -638,6 +664,7 @@ fn session<T: From<Event>>(
     let mut conn = Connection::new(Timed {
         stream: duplicate(&stream)?,
         until: None,
+        ended: Arc::default(),
     });
     conn.stream().limit(NEGOTIATION_TIME);
     let peer = stream.peer_addr().ok().map(|a| a.to_string());
@@ -688,7 +715,11 @@ fn session<T: From<Event>>(
             thread::sleep(Duration::from_secs(1));
             return s.shutdown(Shutdown::Both);
         };
-        linecon::session(console, stream, parser, pending, peer);
+        let device = console.device;
+        if linecon::session(console, stream, parser, pending, peer.clone()) {
+            let client = peer;
+            let _ = events.send(Event::Unread { device, client }.into());
+        }
         return Ok(());
     }
     let extended = negotiated.extended;
@@ -733,7 +764,7 @@ fn session<T: From<Event>>(
         .is_none()
         .then(|| unattributed(reply.map_or_else(|why| why, |r| Why::Unnamed(Reply::of(&r)))));
     let mut missing = Missing::new(missing, asked);
-    let queue = Arc::new(Queue::default());
+    let queue = Queue::new(WAITING);
     loop {
         let mut seat = match seated.take() {
             Some(s) => s,
@@ -754,7 +785,10 @@ fn session<T: From<Event>>(
             }
         };
         let device = seat.device;
-        let (outbound, records) = channel();
+        let (outbound, records) = outbox();
+        let outbound = outbox::Client::new(outbound, duplicate(&stream)?);
+        let unread = outbound.ended();
+        conn.stream().ended = Arc::clone(&unread);
         let detached = Arc::new(AtomicBool::new(false));
         let writer = writer(
             duplicate(&stream)?,
@@ -784,7 +818,9 @@ fn session<T: From<Event>>(
                     missing.tell(registry, events, device);
                 }
                 Ok(Some(Inbound::Record(record))) => {
-                    let place = queue.place();
+                    let Some(place) = place(&queue, conn.stream()) else {
+                        break;
+                    };
                     let inbound = Event::Inbound {
                         device,
                         record,
@@ -804,6 +840,10 @@ fn session<T: From<Event>>(
             }
         }
         detached.store(back, Ordering::SeqCst);
+        if unread.load(Ordering::SeqCst) {
+            let client = peer.clone();
+            let _ = events.send(Event::Unread { device, client }.into());
+        }
         // Free again, before the writer is waited for: it goes on until the
         // machine has learned of the end.
         drop(seat);
@@ -873,15 +913,11 @@ fn choose<'a, T: From<Event>>(
 fn writer(
     mut stream: TcpStream,
     extended: bool,
-    records: Receiver<Vec<u8>>,
+    records: Unread,
     detached: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
-        for record in records {
-            if stream.write_all(&frame(extended, &record)).is_err() {
-                break;
-            }
-        }
+        records.write_all(|record| stream.write_all(&frame(extended, &record)));
         if !detached.load(Ordering::SeqCst) {
             let _ = stream.shutdown(Shutdown::Both);
         }
@@ -897,6 +933,7 @@ mod tests {
     use ferrite_devices::ds3270::aid;
     use std::cell::Cell;
     use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::sync::mpsc::channel;
 
     /// What a call of a session does in place of its work.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1075,6 +1112,7 @@ mod tests {
                         device.is_some_and(|d| connected.contains_key(&d)),
                         !matches!(client.why, Why::Closed | Why::Ended(_))
                     ),
+                    Event::Unread { device, .. } => panic!("{device:03X} is read"),
                     Event::Disconnected { device } => {
                         assert!(connected.remove(&device).is_some());
                     }
@@ -1248,6 +1286,85 @@ mod tests {
         }
     }
 
+    /// A client that goes while its records wait and the machine takes none:
+    /// its display is free, and the records come before its end.
+    #[test]
+    fn a_client_that_goes_while_its_records_wait_leaves_the_display() {
+        use crate::client::Client as Tester;
+        let wait = Duration::from_secs(20);
+        // The seventeenth is held by the session; none follows.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut registry = Registry::default();
+        registry.add(0x240, None, None);
+        let registry = Arc::new(Mutex::new(registry));
+        let (events, received) = channel::<Event>();
+        serve(listener, Arc::clone(&registry), events);
+        let mut client = Tester::connect(addr, "240");
+        for n in 0..=WAITING as u8 {
+            client.send(&[aid::ENTER, 0x40, 0x40, n]);
+        }
+        // The machine takes nothing, for longer than one look.
+        thread::sleep(LOOK * 2);
+        let in_use = || registry.lock().unwrap().entries()[0].in_use();
+        assert!(in_use());
+        drop(client);
+        let end = Instant::now() + wait;
+        while in_use() {
+            assert!(Instant::now() < end, "the display is in use");
+            thread::sleep(Duration::from_millis(5));
+        }
+        let events: Vec<Event> = received.try_iter().collect();
+        let [
+            Event::Connected { .. },
+            records @ ..,
+            Event::Disconnected { device: 0x240 },
+        ] = &events[..]
+        else {
+            panic!("{events:?}");
+        };
+        assert_eq!(records.len(), WAITING);
+    }
+
+    /// A client that does not read: its session ends once so much waits for
+    /// it, the machine is told why, and the display is free.
+    #[test]
+    fn a_client_that_does_not_read_loses_its_display() {
+        use crate::client::Client as Tester;
+        let wait = Duration::from_secs(20);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut registry = Registry::default();
+        registry.add(0x240, None, None);
+        let registry = Arc::new(Mutex::new(registry));
+        let (events, received) = channel::<Event>();
+        serve(listener, Arc::clone(&registry), events);
+        let client = Tester::connect(addr, "240");
+        let Ok(Event::Connected { outbound, .. }) = received.recv_timeout(wait) else {
+            panic!("not connected");
+        };
+        // What the sockets hold comes on top of the limit.
+        let sent = (0..4096).take_while(|_| outbound.send(vec![0x40; 1 << 16]));
+        let sent = sent.count();
+        assert!((outbox::UNREAD >> 16..4096).contains(&sent), "{sent}");
+        let told = received.recv_timeout(wait).unwrap();
+        let Event::Unread {
+            device: 0x240,
+            client: Some(at),
+        } = told
+        else {
+            panic!("{told:?}");
+        };
+        assert!(at.starts_with("127.0.0.1:"), "{at}");
+        let told = received.recv_timeout(wait).unwrap();
+        assert!(
+            matches!(told, Event::Disconnected { device: 0x240 }),
+            "{told:?}"
+        );
+        assert!(!registry.lock().unwrap().entries()[0].in_use());
+        drop(client);
+    }
+
     #[test]
     fn assigns_by_name_group_and_first_free() {
         let mut r = Registry::default();
@@ -1329,7 +1446,7 @@ mod tests {
             }
             e => panic!("{e:?}"),
         };
-        outbound.send(vec![0xF5, 0xC3]).unwrap();
+        assert!(outbound.send(vec![0xF5, 0xC3]));
         assert_eq!(client.record(), [0xF5, 0xC3]);
         client.send(&[aid::ENTER, 0x40, 0x40]);
         assert!(matches!(
@@ -1561,7 +1678,7 @@ mod tests {
         let mut client = Tester::connect_as(addr, "240", "IBM-3277-2");
         let (_, attributes, outbound) = connected();
         assert_eq!(attributes, None);
-        outbound.send(vec![0xF5, 0xC3]).unwrap();
+        assert!(outbound.send(vec![0xF5, 0xC3]));
         assert_eq!(client.record(), [0xF5, 0xC3]);
     }
 

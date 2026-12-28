@@ -52,10 +52,11 @@ use ferrite_system::stamp;
 use crate::console::Orders;
 use crate::message::{Message, number};
 use crate::orders::{self, Wait};
+use crate::socket_reader::serve_reader;
 use crate::{
     Faultable, Medium, PoweredOn, SlotChoice, cancel_at_console, compare, device_message, fault,
     fault_numbered, inspect, not_installed, offload, offload_numbered, place_deck, power_off,
-    power_on_reset_with, serve_reader, type_at_console, usage_standing,
+    power_on_reset_with, type_at_console, usage_standing,
 };
 
 /// Where the events go, in their order.
@@ -347,6 +348,9 @@ fn listen(
         serve(listener, Arc::clone(&on.sessions), reports.clone());
     }
     for r in &on.socket_readers {
+        let Some(Medium::Reader(hopper)) = on.media.get(&r.device) else {
+            continue;
+        };
         let listeners = listen::listen(&r.bind, r.port)
             .map_err(|e| format!("device {:03X}: socket reader port {e}", r.device))?;
         say(Message::info(
@@ -357,9 +361,7 @@ fn listen(
             ),
         ));
         beside(&format!("card reader {:03X}", r.device), &listeners);
-        for listener in listeners.all {
-            serve_reader(listener, r, reports.clone());
-        }
+        serve_reader(listeners.all, r, Arc::clone(hopper), reports.clone());
     }
     for group in &on.telnet_lines {
         let devices: Vec<String> = group
@@ -505,9 +507,16 @@ impl Serving {
             },
             // A deck from a socket: in the hopper, End of File pressed;
             // it has no file to show (D242 Q5).
-            Request::Deck { device, cards } => {
+            Request::Deck {
+                device,
+                cards,
+                place,
+            } => {
                 self.on.mounted.remove(&device);
-                Event::Message(match place_deck(&mut self.on, device, cards, true) {
+                let placed = place_deck(&mut self.on, device, cards, true);
+                // The next deck may come, now that these cards are counted.
+                drop(place);
+                Event::Message(match placed {
                     Ok(m) => Message::info(number::DECK, m),
                     Err(e) => Message::error(number::DECK_FAILED, e),
                 })
@@ -532,6 +541,8 @@ impl Serving {
             // Taken above.
             Request::ClientSize { .. }
             | Request::Unattributed { .. }
+            | Request::Unread { .. }
+            | Request::DeckRefused { .. }
             | Request::Medium { .. }
             | Request::Packing { .. }
             | Request::Unsynced { .. }
@@ -641,6 +652,7 @@ impl Serving {
                 let mut messages = Vec::new();
                 let failed = power_off(
                     &mut self.on.machine,
+                    &self.on.nje_links,
                     |m| messages.push(m),
                     |address| {
                         if let Some(c) = &closed {
@@ -877,7 +889,7 @@ pub fn carry_out(
         OrderKind::Faults { device } => faults(on, device).map(ReplyKind::Faults),
         OrderKind::PowerOff => {
             let mut messages = Vec::new();
-            let failed = power_off(&mut on.machine, |m| messages.push(m), |_| {});
+            let failed = power_off(&mut on.machine, &on.nje_links, |m| messages.push(m), |_| {});
             Ok(ReplyKind::PoweredOff { messages, failed })
         }
     }

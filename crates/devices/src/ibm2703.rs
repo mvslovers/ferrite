@@ -281,9 +281,12 @@ struct State {
     /// Of the characters received, those that a BSC line gave up without
     /// a Read ([`Self::void`]), for a host side that asks.
     voided: Vec<Range<u64>>,
-    /// The characters received when a BSC line's last Write began: each of
-    /// them was read by then, or is void.
-    turned: u64,
+    /// What the program had read when a BSC line's last Write began.
+    turned: Turned,
+    /// A BSC line's last Read since that Write ended without a character.
+    empty: bool,
+    /// The Writes whose characters are in `output`, a BSC line's.
+    writes: Vec<Wrote>,
     /// IBM Terminal Control Type I: the mode, and the line's case, one for
     /// both directions ([2703] p. 18, MCW-1 "Shift"), set by the shift
     /// characters received in the text-in mode and sent in the text-out
@@ -530,6 +533,8 @@ impl Line {
 pub struct Sent {
     /// The characters sent, as the channel had them.
     pub characters: Vec<u8>,
+    /// The Writes that sent them, in order; a BSC line's alone.
+    pub writes: Vec<Wrote>,
     /// Breaks sent since.
     pub breaks: u32,
     /// The device was reset, and the call goes on, as a leased line's
@@ -540,16 +545,25 @@ pub struct Sent {
     pub ended: bool,
 }
 
-/// What became of the transmissions that the host side gave a BSC line
-/// ([`Call::give`]).
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Given {
-    /// These places no Read took before the program wrote, or halted a
-    /// Read: the program did not get them, and will not. Told once.
-    pub voided: Vec<Range<u64>>,
-    /// Where the program's last Write began: of what has a place before
-    /// it, the program has read all that is not void.
-    pub turned: u64,
+/// A Write on a BSC line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wrote {
+    /// Where its characters begin among those of [`Sent`].
+    pub at: usize,
+    /// What the program had read when it began.
+    pub turned: Turned,
+}
+
+/// What the program had read when a Write began: to that its characters
+/// are the answer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Turned {
+    /// The characters received by then: of what has a place before this
+    /// ([`Call::give`]), the program has read all that is not void.
+    pub received: u64,
+    /// The last Read before it, if one came after the Write before, ended
+    /// without a character: with timeout, or halted.
+    pub empty: bool,
 }
 
 /// A call on a line, for its host side: the terminal's characters and
@@ -575,7 +589,7 @@ impl Call {
     }
 
     /// A transmission arrives whole or not at all: its place among all
-    /// that came on the line, by which [`Given`] names it. The place is
+    /// that came on the line, by which [`Self::voided`] names it. The place is
     /// empty if the line did not take it: the call is over, or it has no
     /// room beside what waits for a Read ([`TYPE_AHEAD`]); with nothing
     /// there a transmission of any length has room.
@@ -583,7 +597,7 @@ impl Call {
     /// # Errors
     ///
     /// The line did not take it, as earlier ones have become void since
-    /// the last [`Self::given`]: these. The host side may want to give
+    /// the last [`Self::voided`]: these. The host side may want to give
     /// them first.
     pub fn give(&self, transmission: &[u8]) -> Result<Range<u64>, Vec<Range<u64>>> {
         let mut s = self.line.state();
@@ -597,13 +611,11 @@ impl Call {
         Ok(self.arrive(s, transmission))
     }
 
-    /// What became of what was given ([`Self::give`]).
-    pub fn given(&self) -> Given {
-        let mut s = self.line.state();
-        Given {
-            voided: std::mem::take(&mut s.voided),
-            turned: s.turned,
-        }
+    /// The places, of what was given ([`Self::give`]), that no Read took
+    /// before the program wrote, or halted a Read: the program did not get
+    /// them, and will not. Told once.
+    pub fn voided(&self) -> Vec<Range<u64>> {
+        std::mem::take(&mut self.line.state().voided)
     }
 
     /// The characters are on the line, if the call is not over: their
@@ -649,6 +661,7 @@ impl Call {
         s.held = false;
         s.held_until = None;
         s.output.clear();
+        s.writes.clear();
         // Its place was among the characters given up.
         s.reset = None;
         s.breaks = 0;
@@ -695,6 +708,7 @@ impl Call {
         let full = s.output.len() >= SENDING;
         let sent = Sent {
             characters: std::mem::take(&mut s.output),
+            writes: std::mem::take(&mut s.writes),
             breaks: std::mem::take(&mut s.breaks),
             reset: s.reset.take(),
             ended: !current,
@@ -2081,6 +2095,7 @@ mod tests {
             c.take(),
             Sent {
                 characters: Vec::new(),
+                writes: Vec::new(),
                 breaks: 1,
                 reset: None,
                 ended: false
@@ -2101,6 +2116,7 @@ mod tests {
             c.wait(std::time::Duration::from_secs(5)),
             Sent {
                 characters: b"BYE".to_vec(),
+                writes: Vec::new(),
                 breaks: 0,
                 reset: None,
                 ended: true

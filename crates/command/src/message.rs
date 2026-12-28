@@ -290,6 +290,11 @@ pub mod number {
     /// A TN3270 client's display has no extended attributes, and why (I,
     /// D256).
     pub const NO_ATTRIBUTES: u16 = 511;
+    /// The session of a display's or a telnet console's client is ended, as
+    /// the client does not read (W; D267).
+    pub const CLIENT_UNREAD: u16 = 512;
+    /// A deck from a socket was not taken (W; D267).
+    pub const DECK_REFUSED: u16 = 513;
 
     /// `ferrite import`: the CPC directory written (I).
     pub const IMPORTED: u16 = 601;
@@ -372,7 +377,7 @@ pub mod number {
     pub const NOT_ON_IPV6: u16 = 847;
 
     /// All numbers, for the test that they differ.
-    pub const ALL: [u16; 127] = [
+    pub const ALL: [u16; 129] = [
         FAILED,
         IOCP,
         NO_PATH,
@@ -474,6 +479,8 @@ pub mod number {
         UNSENT,
         REQUEST_AGAIN,
         NO_ATTRIBUTES,
+        CLIENT_UNREAD,
+        DECK_REFUSED,
         IMPORTED,
         IMPORT_NOT_MAPPED,
         IMPORT_NO_EFFECT,

@@ -4,7 +4,7 @@ use super::*;
 use crate::free_port::free_port;
 use ferrite_ccw::{DataTransfer, Device, unit};
 use ferrite_devices::ibm2703::bsc::ebcdic::*;
-use ferrite_devices::ibm2703::{FLOOR, Ibm2703, Pace, Signal, TerminalControl};
+use ferrite_devices::ibm2703::{FLOOR, Ibm2703, Pace, Signal, TerminalControl, Turned, Wrote};
 
 const END: u8 = unit::CHANNEL_END | unit::DEVICE_END;
 
@@ -29,6 +29,13 @@ fn j_record() -> Vec<u8> {
 
 fn line(r: &[u8]) -> Action {
     Action::Line(on_the_line(r))
+}
+
+/// What the guest had read at a Write: all before this place, and the last
+/// Read not without a character.
+fn read_to(received: u64) -> Turned {
+    let empty = false;
+    Turned { received, empty }
 }
 
 // The wire.
@@ -680,15 +687,15 @@ fn a_record_the_guest_gave_up_is_the_next_answer_again() {
         assert_eq!(s.turn(Turn::Ack0, 5_000), [line(&r(k))]);
         s.placed(u64::from(k) * 100..u64::from(k) * 100 + 10);
     }
-    s.became(&[200..210, 300..310], 310);
+    s.became(&[200..210, 300..310], read_to(310));
     for k in 2..=4 {
         assert_eq!(s.turn(Turn::Ack0, 5_001), [line(&r(k))]);
         s.placed(u64::from(k) * 1000..u64::from(k) * 1000 + 10);
     }
     // Of 2 a part was read; 3 was given after the place told; it is still
     // on the line, and is given up later.
-    s.became(&[2005..2010], 2010);
-    s.became(&[3000..3010], 3010);
+    s.became(&[2005..2010], read_to(2010));
+    s.became(&[3000..3010], read_to(3010));
     assert_eq!(s.turn(Turn::Ack0, 5_002), [line(&r(3))]);
     s.placed(5000..5010);
     // The line did not take it: it is the next answer.
@@ -700,13 +707,13 @@ fn a_record_the_guest_gave_up_is_the_next_answer_again() {
     assert_eq!(s.turn(Turn::Ack0, 5_005), []);
     assert_eq!(s.due(5_005 + IDLE), [line(&EMPTY)]);
     s.placed(6000..6010);
-    s.became(&[6000..6010], 6010);
+    s.became(&[6000..6010], read_to(6010));
     assert_eq!(s.turn(Turn::Ack0, 9_000), []);
     // A connection lost: its records are gone with it.
     assert_eq!(s.record(r(6)), [line(&r(6))]);
     s.placed(7000..7010);
     assert_eq!(s.lost(), []);
-    s.became(&[7000..7010], 7010);
+    s.became(&[7000..7010], read_to(7010));
     assert_eq!(s.turn(Turn::Ack0, 9_001), [line(&NO)]);
     assert_eq!(s.turn(Turn::Ack0, 9_002), [line(&SIGNOFF)]);
 }
@@ -723,7 +730,7 @@ fn all_records_given_up_come_again() {
         assert_eq!(s.turn(Turn::Ack0, 5_000), [line(&r(k))]);
         s.placed(u64::from(k) * 10..u64::from(k) * 10 + 10);
     }
-    s.became(&[10..100], 100);
+    s.became(&[10..100], read_to(100));
     for k in 1..=9u8 {
         assert_eq!(s.turn(Turn::Ack0, 5_001), [line(&r(k))]);
         s.placed(u64::from(k) * 100..u64::from(k) * 100 + 10);
@@ -775,35 +782,35 @@ fn a_record_the_guest_refuses_is_told_once() {
     assert_eq!(s.turn(Turn::Ack0, 5_000), [line(&r(1))]);
     s.placed(10..30);
     // Read in part, its Read too short.
-    s.became(&[28..30], 30);
+    s.became(&[28..30], read_to(30));
     assert_eq!(
         s.turn(Turn::Nak, 5_001),
         [Action::Refused(r(1).len()), line(&r(2))]
     );
     s.placed(30..50);
     // The next one refused too; then nothing comes, and the NAK repeats.
-    s.became(&[], 50);
+    s.became(&[], read_to(50));
     assert_eq!(s.turn(Turn::Nak, 5_002), [Action::Refused(r(2).len())]);
-    s.became(&[], 50);
+    s.became(&[], read_to(50));
     assert_eq!(s.turn(Turn::Nak, 5_003), []);
     assert_eq!(s.due(5_003 + IDLE), [line(&EMPTY)]);
     s.placed(50..58);
-    s.became(&[], 58);
+    s.became(&[], read_to(58));
     assert_eq!(s.turn(Turn::Nak, 9_000), []);
     // One taken: a NAK later is none to it.
     assert_eq!(s.record(r(3)), [line(&r(3))]);
     s.placed(60..80);
-    s.became(&[], 80);
+    s.became(&[], read_to(80));
     assert_eq!(s.turn(Turn::Ack0, 9_001), []);
-    s.became(&[], 80);
+    s.became(&[], read_to(80));
     assert_eq!(s.turn(Turn::Nak, 9_002), []);
     // One given up, and one given after the NAK was written.
     assert_eq!(s.record(r(4)), [line(&r(4))]);
     s.placed(80..90);
-    s.became(&[80..90], 90);
+    s.became(&[80..90], read_to(90));
     assert_eq!(s.turn(Turn::Nak, 9_003), [line(&r(4))]);
     s.placed(90..99);
-    s.became(&[], 90);
+    s.became(&[], read_to(90));
     assert_eq!(s.turn(Turn::Nak, 9_004), []);
     // A control sequence.
     let mut s = Station::new();
@@ -811,8 +818,71 @@ fn a_record_the_guest_refuses_is_told_once() {
     s.record(SYN_NAK.to_vec());
     assert_eq!(s.turn(Turn::SohEnq, 5), [line(&NO)]);
     s.placed(0..2);
-    s.became(&[], 2);
+    s.became(&[], read_to(2));
     assert_eq!(s.turn(Turn::Nak, 6), []);
+}
+
+/// A NAK that answers a Read without a character refuses no record, also not
+/// one that was read before it without a Write between.
+#[test]
+fn a_nak_to_an_empty_read_refuses_no_record() {
+    let mut s = signed_on();
+    let r = nje(0x81, 0x9A, 0x80, &[1]);
+    s.record(r.clone());
+    assert_eq!(s.turn(Turn::Ack0, 5_000), [line(&r)]);
+    s.placed(10..30);
+    let (received, empty) = (30, true);
+    s.became(&[], Turned { received, empty });
+    assert_eq!(s.turn(Turn::Nak, 5_001), []);
+}
+
+/// A station that comes late to two Writes of the guest knows for each what
+/// the guest had read before it: `writes` are the characters and the end of
+/// the place read by then, `told` the records that are lost.
+#[test]
+fn a_late_station_tells_of_the_records_refused_alone() {
+    let r = nje(0x81, 0x9A, 0x80, &[1]);
+    let n = on_the_line(&r).len() as u64;
+    let refused = vec![Note::RecordRefused(r.len())];
+    for (writes, told) in [
+        // The Read before the NAK timed out; the record came then, and was
+        // read and taken.
+        ([(NAK, 0), (ENQ, n)], vec![]),
+        // The Read before the first timed out; the record came then, was
+        // read and refused.
+        ([(ENQ, 0), (NAK, n)], refused.clone()),
+        // Refused, and the NAK repeated after a Read with a character.
+        ([(NAK, n), (NAK, n)], refused),
+    ] {
+        let l = Line::new(false, Pace::Host, Arc::new(|| {}));
+        let (tx, _rx) = mpsc::channel();
+        let (note, notes) = mpsc::channel();
+        let at = "127.0.0.1:1".parse().unwrap();
+        let endpoint = Endpoint {
+            bind: "127.0.0.1".parse().unwrap(),
+            lport: 1,
+            partner: at,
+            lnode: self::n("HERE"),
+            rnode: self::n("THERE"),
+        };
+        let note = move |n| note.send(n).unwrap();
+        let mut far = Far::new(endpoint, Arc::clone(&l), tx, note, SILENT);
+        far.message(Message::Call(Arc::new(l.call().unwrap())));
+        // A turn that waits, and the record as its answer on the line.
+        far.station.opened(false, 0);
+        far.station.turn(Turn::Enq, 0);
+        let actions = far.station.record(r.clone());
+        far.act(actions);
+        let wrote = |(at, (_, received)): (usize, &(u8, u64))| Wrote {
+            at,
+            turned: read_to(*received),
+        };
+        far.message(Message::Line(
+            writes.iter().map(|w| w.0).collect(),
+            writes.iter().enumerate().map(wrote).collect(),
+        ));
+        assert_eq!(notes.try_iter().collect::<Vec<_>>(), told, "{writes:02X?}");
+    }
 }
 
 /// A new connection the partner opens does not cancel what the loss
@@ -961,7 +1031,9 @@ fn command(d: &mut Ibm2703, code: u8, out: &[u8], count: usize) -> (u8, Vec<u8>)
     if status == 0 {
         assert!(d.waiting());
         d.timer(0);
-        let end = Instant::now() + Duration::from_secs(5);
+        // Long: a station that waits for its partner in a write answers
+        // after it.
+        let end = Instant::now() + Duration::from_secs(60);
         loop {
             d.timer(FLOOR);
             if !d.waiting() {
@@ -1019,7 +1091,7 @@ fn far_station_with(
     partner: SocketAddr,
     silent: Duration,
     unused: Duration,
-    stopped: impl Fn() -> bool + Send + 'static,
+    stopped: impl Fn() -> bool + Send + Sync + 'static,
 ) -> (Arc<Line>, Ibm2703, u16, std::sync::mpsc::Receiver<Note>) {
     let signal: Signal = Arc::new(|| {});
     let l = Line::new(false, Pace::Host, signal);
@@ -1396,7 +1468,7 @@ fn a_late_station_keeps_the_order_of_the_records() {
         far.station.record(r(k));
     }
     assert_eq!(command(&mut d, 0x27, &[], 1).0, END);
-    let ack = || Message::Line(DLE_ACK0.to_vec());
+    let ack = || Message::Line(DLE_ACK0.to_vec(), vec![Wrote::default()]);
     // The first turn is answered with record 1, which the third Write
     // voids before the station comes to the second.
     far.message(ack());
@@ -2099,4 +2171,240 @@ fn nothing_is_left_of_a_loss_or_a_refusal_on_the_next_connection() {
         let j = j_record();
         assert_eq!(s.record(j.clone()), [Action::Line(on_the_line(&j))]);
     }
+}
+
+/// A partner whose socket keeps little, so that what it does not read soon
+/// holds this side's writes, and what this side does not read its own. Not
+/// less than two packets of the loopback interface (64 KiB each): with 16
+/// KiB some kernels give a record only at a timer of TCP, 0.2 s and more.
+fn narrow(p: &Partner) {
+    let s = socket2::SockRef::from(&p.s);
+    s.set_recv_buffer_size(1 << 17).unwrap();
+    s.set_send_buffer_size(1 << 17).unwrap();
+}
+
+/// `count` records, short and long ones in turn.
+fn mixed(count: usize, first: usize) -> Vec<Vec<u8>> {
+    let length = |k: usize| if (k + first) % 2 == 0 { 100 } else { 60_000 };
+    let bcb = |k: usize| 0x80 | (k % 16) as u8;
+    (0..count)
+        .map(|k| nje(bcb(k), 0x9A, 0x80, &vec![0xC0 | (k % 64) as u8; length(k)]))
+        .collect()
+}
+
+/// The guest sends a record, transparent text: its ending has a Write of its
+/// own.
+fn transmit(d: &mut Ibm2703, record: &[u8]) {
+    assert_eq!(write(d, record), END);
+    assert_eq!(write(d, &[DLE, ETB]), END);
+}
+
+/// The guest reads the partner's records with one turn for each.
+fn read_records(d: &mut Ibm2703, count: usize) -> Vec<Vec<u8>> {
+    let empty = [&EMPTY[..], &[ETB]].concat();
+    let mut got = Vec::new();
+    // Until none comes for long, not all in some time.
+    let mut last = Instant::now();
+    while got.len() < count {
+        let quiet = last.elapsed();
+        assert!(quiet < Duration::from_secs(60), "{} of {count}", got.len());
+        assert_eq!(write(d, &DLE_ACK0), END);
+        let (status, mut record) = command(d, 0x02, &[], usize::from(u16::MAX));
+        assert_eq!(status, END);
+        if record != empty {
+            assert_eq!(record.pop(), Some(ETB));
+            got.push(record);
+            last = Instant::now();
+        }
+    }
+    got
+}
+
+/// A partner that sends faster than the guest reads is held back, and the
+/// guest gets every record, in order.
+#[test]
+fn a_partner_that_sends_faster_is_held_back() {
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (l, mut d, _, notes) = far_station(other.local_addr().unwrap());
+    let mut p = partner_signed_on(&other, &l, &mut d, &notes);
+    narrow(&p);
+    let sent = mixed(400, 0);
+    let records = sent.clone();
+    let (done, all) = mpsc::channel();
+    thread::spawn(move || {
+        for r in records {
+            p.send(&block(&[r]));
+        }
+        done.send(p).unwrap();
+    });
+    assert!(all.recv_timeout(Duration::from_millis(500)).is_err());
+    assert_eq!(read_records(&mut d, sent.len()), sent);
+    let _p = all.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(notes.try_recv().ok(), None);
+}
+
+/// Both sides write before they read, short and long records in turn: none
+/// waits for the other for good.
+#[test]
+fn two_sides_that_write_at_once_both_go_on() {
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (l, mut d, _, notes) = far_station(other.local_addr().unwrap());
+    let mut p = partner_signed_on(&other, &l, &mut d, &notes);
+    narrow(&p);
+    let (theirs, ours) = (mixed(400, 0), mixed(400, 1));
+    let records = theirs.clone();
+    let (done, all) = mpsc::channel();
+    thread::spawn(move || {
+        for r in records {
+            p.send(&block(&[r]));
+        }
+        let mut got = Vec::new();
+        while got.len() < 400 {
+            got.extend(p.records());
+        }
+        done.send((got, p)).unwrap();
+    });
+    for r in &ours {
+        transmit(&mut d, r);
+    }
+    assert_eq!(read_records(&mut d, theirs.len()), theirs);
+    let (got, _p) = all.recv_timeout(Duration::from_secs(60)).unwrap();
+    assert_eq!(got, ours);
+    assert_eq!(notes.try_recv().ok(), None);
+}
+
+/// A partner that reads and sends keeps its link, also when more of its
+/// records wait than may, while the guest writes and does not read.
+#[test]
+fn a_busy_partner_that_reads_keeps_the_link() {
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (l, mut d, _, notes) = far_station(other.local_addr().unwrap());
+    let mut p = partner_signed_on(&other, &l, &mut d, &notes);
+    let (theirs, ours) = (mixed(1400, 0), mixed(1400, 1));
+    assert!(theirs.iter().map(Vec::len).sum::<usize>() > MOST);
+    let mut reads = Partner {
+        s: p.s.try_clone().unwrap(),
+    };
+    let reader = thread::spawn(move || {
+        let mut got = Vec::new();
+        while got.len() < 1400 {
+            got.extend(reads.records());
+        }
+        got
+    });
+    let records = theirs.clone();
+    let sender = thread::spawn(move || {
+        records.into_iter().for_each(|r| p.send(&block(&[r])));
+        p
+    });
+    for r in &ours {
+        transmit(&mut d, r);
+    }
+    assert!(read_records(&mut d, theirs.len()) == theirs);
+    assert!(reader.join().unwrap() == ours);
+    let _p = sender.join().unwrap();
+    assert_eq!(notes.try_recv().ok(), None);
+}
+
+/// The guest writes to a partner that does not read, until the station
+/// stands in its write.
+fn write_until_stuck(l: &Line, d: &mut Ibm2703) {
+    let record = nje(0x90, 0x9A, 0x80, &vec![0xC1; 60_000]);
+    let mut stuck = false;
+    for _ in 0..1000 {
+        transmit(d, &record);
+        stuck = l.unacted(Instant::now() + Duration::from_millis(300)) > 0;
+        if stuck {
+            break;
+        }
+    }
+    assert!(stuck, "the partner's socket takes all");
+}
+
+/// A reset of the line closes the connection also while the station stands
+/// in a write to a partner that does not read.
+#[test]
+fn a_reset_ends_a_write_to_a_partner_that_does_not_read() {
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (l, mut d, _, notes) = far_station(other.local_addr().unwrap());
+    let p = partner_signed_on(&other, &l, &mut d, &notes);
+    narrow(&p);
+    write_until_stuck(&l, &mut d);
+    assert_eq!(notes.try_recv().ok(), None);
+    d.reset();
+    let lost = notes.recv_timeout(RESETTING + Duration::from_secs(5));
+    assert_eq!(lost, Ok(Note::Lost("the line was reset".into())));
+    assert_eq!(l.unacted(Instant::now() + Duration::from_secs(5)), 0);
+    // Told once.
+    let more = notes.recv_timeout(Duration::from_millis(300));
+    assert!(more.is_err(), "{more:?}");
+}
+
+/// So does the program that drives the line no more, but not while every
+/// CPU is stopped.
+#[test]
+fn a_dead_program_ends_a_write_to_a_partner_that_does_not_read() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    const LIMIT: Duration = Duration::from_millis(1500);
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let stopped = Arc::new(AtomicBool::new(true));
+    let all = Arc::clone(&stopped);
+    let (l, mut d, _, notes) =
+        far_station_with(other.local_addr().unwrap(), SILENT, LIMIT, move || {
+            all.load(Ordering::Acquire)
+        });
+    let p = partner_signed_on(&other, &l, &mut d, &notes);
+    narrow(&p);
+    write_until_stuck(&l, &mut d);
+    thread::sleep(2 * LIMIT);
+    assert_eq!(notes.try_recv().ok(), None);
+    stopped.store(false, Ordering::Release);
+    let lost = notes.recv_timeout(LIMIT + Duration::from_secs(5));
+    assert_eq!(lost, Ok(Note::Lost("no program drives the line".into())));
+}
+
+/// The records refused one after the other: the first is told by itself, the
+/// others by their count at the latest when the connection is lost.
+#[test]
+fn many_refused_records_are_told_together() {
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (l, mut d, _, notes) = far_station(other.local_addr().unwrap());
+    let mut p = partner_signed_on(&other, &l, &mut d, &notes);
+    let sent = mixed(6, 0);
+    let short = |k: usize| &sent[2 * k];
+    assert_eq!(write(&mut d, &DLE_ACK0), END);
+    for k in 0..3 {
+        p.send(&block(&[short(k).clone()]));
+        assert_eq!(read(&mut d), (END, [&short(k)[..], &[ETB]].concat()));
+        assert_eq!(write(&mut d, &[NAK]), END);
+    }
+    assert_eq!(l.unacted(Instant::now() + Duration::from_secs(5)), 0);
+    drop(p);
+    let next = || notes.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(next(), Note::RecordRefused(short(0).len()));
+    assert_eq!(next(), Note::MoreRefused(2));
+    assert!(matches!(next(), Note::Lost(_)));
+}
+
+/// What the operator has not been told of when the run ends is told once.
+#[test]
+fn the_end_of_the_run_tells_of_the_refused_records() {
+    let refused = Arc::new(Mutex::new(Seldom::new(REFUSED_EVERY)));
+    let untold = Untold {
+        endpoint: Endpoint {
+            bind: "127.0.0.1".parse().unwrap(),
+            lport: 1175,
+            partner: "127.0.0.1:2175".parse().unwrap(),
+            lnode: n("HERE"),
+            rnode: n("THERE"),
+        },
+        refused: Arc::clone(&refused),
+    };
+    let now = Instant::now();
+    assert!(refused.lock().unwrap().tells(now));
+    assert_eq!(untold.text(), None);
+    assert!(!refused.lock().unwrap().tells(now));
+    let text = untold.text().unwrap();
+    assert!(text.contains("refused 1 more record from"), "{text}");
+    assert_eq!(untold.text(), None);
 }

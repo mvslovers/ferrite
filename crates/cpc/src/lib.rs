@@ -25,7 +25,9 @@ use ferrite_ccw::Failure;
 use ferrite_devices::display::{ControlUnit, Display, Remote, RemoteState};
 use ferrite_devices::ds3270::{Model, usable_size};
 use ferrite_devices::reader::Card;
+use ferrite_host::outbox;
 use ferrite_host::server::{Client, Event, Unattributed};
+use ferrite_host::waiting::Place;
 use ferrite_mem::MainStorage;
 
 /// TOD-clock units (bit 63) per microsecond: bit 51 is one microsecond.
@@ -216,12 +218,22 @@ pub enum Input {
     Interrupt(Interrupt),
     /// The operator's console has closed: no more commands come.
     ConsoleClosed,
+    /// A deck from a socket was not taken.
+    DeckRefused {
+        /// The device number.
+        device: u16,
+        /// The sender and why.
+        text: String,
+    },
     /// A deck for the card reader at a device number, as from a socket.
     Deck {
         /// The device number.
         device: u16,
         /// The cards.
         cards: Vec<Card>,
+        /// Its place among the decks on the way to the hopper, free again
+        /// once it is there.
+        place: Place,
     },
     /// What became of a CPU.
     Cpu {
@@ -345,7 +357,7 @@ impl From<Event> for Input {
 }
 
 /// What the service element carries out ([`Machine::next`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Request {
     /// A command line of the operator.
     Command(String),
@@ -366,6 +378,9 @@ pub enum Request {
         device: u16,
         /// The cards.
         cards: Vec<Card>,
+        /// Its place among the decks on the way to the hopper, free again
+        /// once it is there.
+        place: Place,
     },
     /// What became of a CPU.
     Cpu {
@@ -400,6 +415,21 @@ pub enum Request {
         device: Option<u16>,
         /// The client, and why.
         client: Unattributed,
+    },
+    /// The client of a display or a telnet console does not read, and its
+    /// session is ended: the operator is told (D267).
+    Unread {
+        /// The device number.
+        device: u16,
+        /// The client's address.
+        client: Option<String>,
+    },
+    /// A deck from a socket was not taken: the operator is told.
+    DeckRefused {
+        /// The device number.
+        device: u16,
+        /// The sender and why.
+        text: String,
     },
     /// Writes to a device's medium began to fail, or work again.
     Medium {
@@ -534,7 +564,7 @@ pub type ConnectScreen = Box<dyn Fn(&Connecting) -> Vec<u8>>;
 /// A display at a TN3270 session.
 struct Console {
     state: Arc<Mutex<RemoteState>>,
-    outbound: Option<Sender<Vec<u8>>>,
+    outbound: Option<outbox::Client>,
 }
 
 /// The displays by device number, shared by the service element (the
@@ -557,7 +587,7 @@ impl Consoles {
                 .take_outbound();
             if let Some(tx) = &c.outbound {
                 for r in records {
-                    if tx.send(r).is_err() {
+                    if !tx.send(r) {
                         break;
                     }
                 }
@@ -1352,6 +1382,9 @@ impl Machine {
                 Event::Unattributed { device, client } => {
                     request = Some(Request::Unattributed { device, client });
                 }
+                Event::Unread { device, client } => {
+                    request = Some(Request::Unread { device, client });
+                }
                 Event::Inbound { device, record, .. } => {
                     if let Some(c) = consoles.get(&device) {
                         c.state.lock().unwrap().inbound(&record);
@@ -1362,7 +1395,7 @@ impl Machine {
                         let last = c.state.lock().unwrap().disconnect();
                         if let Some(client) = c.outbound.take() {
                             for record in last {
-                                let _ = client.send(record);
+                                client.send(record);
                             }
                         }
                     }
@@ -1416,7 +1449,16 @@ impl Machine {
             Input::Typed(line) => Request::Typed(line),
             Input::Script { load, line } => Request::Script { load, line },
             Input::Interrupt(i) => Request::Interrupt(i),
-            Input::Deck { device, cards } => Request::Deck { device, cards },
+            Input::Deck {
+                device,
+                cards,
+                place,
+            } => Request::Deck {
+                device,
+                cards,
+                place,
+            },
+            Input::DeckRefused { device, text } => Request::DeckRefused { device, text },
             Input::Cpu { cpu, report } => Request::Cpu { cpu, report },
             Input::NotInstalled { cpu, note } => Request::NotInstalled { cpu, note },
             Input::Medium { device, failure } => Request::Medium { device, failure },

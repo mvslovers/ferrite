@@ -105,7 +105,7 @@ fn card_to_printer() {
     // Channel end and device end of each device, separately.
     assert_eq!(interruptions, [0x00C, 0x00C, 0x00E, 0x00E]);
     assert_eq!(printer.lock().unwrap().text(), "HELLO FROM A CARD\n");
-    assert_eq!(reader.lock().unwrap().stacked.len(), 1);
+    assert_eq!(reader.lock().unwrap().stacked, [1, 0]);
     // Virtual time: a feed cycle and a print with a space.
     assert!(cpu.tod.value > 50 * ferrite_devices::MILLISECOND);
 }
