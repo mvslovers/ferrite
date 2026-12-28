@@ -321,7 +321,7 @@ fn a_file_renamed_after_its_opening_is_told_apart() {
     let (path, before) = (d.0.join(FILE), d.0.join(BEFORE));
     fs::write(&path, "old").unwrap();
     let file = File::open(&path).unwrap();
-    let renamed = || was_renamed(&file, &path, &before).unwrap();
+    let renamed = || was_renamed(&file, &path, &before);
     assert!(!renamed());
     fs::rename(&path, &before).unwrap();
     assert!(renamed());
@@ -333,6 +333,13 @@ fn a_file_renamed_after_its_opening_is_told_apart() {
     assert!(!renamed());
     fs::remove_file(&before).unwrap();
     assert!(!renamed());
+    // Nor is an error of the host's, here of a link that leads to itself.
+    for link in [&path, &before] {
+        let _ = fs::remove_file(link);
+        std::os::unix::fs::symlink(link, link).unwrap();
+        assert!(fs::metadata(link).is_err_and(|e| e.kind() != io::ErrorKind::NotFound));
+        assert!(!renamed());
+    }
 }
 
 /// A file that another program has for a moment is opened when it is free.

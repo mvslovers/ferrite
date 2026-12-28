@@ -506,7 +506,7 @@ impl Writer {
         // A file system without locks does not cost the log.
         #[cfg(unix)]
         if matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock))
-            || was_renamed(&file, &self.dir.join(FILE), &self.dir.join(BEFORE))?
+            || was_renamed(&file, &self.dir.join(FILE), &self.dir.join(BEFORE))
         {
             return Err(io::Error::other("another run writes it"));
         }
@@ -578,19 +578,18 @@ fn open_within(options: &OpenOptions, path: &Path, within: Duration) -> io::Resu
 /// some network and FUSE mounts the number of an open file can differ from
 /// the one of its path, and that must not cost the log.
 #[cfg(unix)]
-fn was_renamed(file: &File, path: &Path, before: &Path) -> io::Result<bool> {
-    Ok(!is_at(file, path)? && is_at(file, before)?)
+fn was_renamed(file: &File, path: &Path, before: &Path) -> bool {
+    !is_at(file, path) && is_at(file, before)
 }
 
-/// Whether `path` names `file`, by the numbers of the device and the inode.
+/// Whether `path` names `file`, by the numbers of the device and the inode;
+/// not where the host cannot tell them.
 #[cfg(unix)]
-fn is_at(file: &File, path: &Path) -> io::Result<bool> {
+fn is_at(file: &File, path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
-    let ours = file.metadata()?;
-    match fs::metadata(path) {
-        Ok(there) => Ok((ours.dev(), ours.ino()) == (there.dev(), there.ino())),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e),
+    match (file.metadata(), fs::metadata(path)) {
+        (Ok(ours), Ok(there)) => (ours.dev(), ours.ino()) == (there.dev(), there.ino()),
+        _ => false,
     }
 }
 
