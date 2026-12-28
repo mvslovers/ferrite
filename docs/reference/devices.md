@@ -2210,6 +2210,9 @@ S229-6019-2; `crates/devices/src/tape.rs`), on AWS and HET images
   system reset, as a load's, clears the device end of a mount before it,
   on the 3480 too, and leaves the one of a mount after it: a model choice,
   as GA32-0021-1 does not say what a reset does to it.
+- After a Rewind Unload of a program FE0405I tells the operator the drive
+  and the tape's file, on the 3480 too: the drive has no tape until the
+  next `mount`.
 - **Two channels**. With the 3803's `two-channel-switch` (GA32-0021-1 pp.
   15-16; [configuration](configuration.md)) a 3420 on a 3803 whose control
   unit has paths on two channels answers at each channel's address, as a

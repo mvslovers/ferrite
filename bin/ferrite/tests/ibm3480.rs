@@ -1,6 +1,7 @@
 //! The 3480 in a CPC (D136): `UNIT=3480` on its control unit,
-//! the cartridge of `emio.toml`, the operator's `mount` and `unmount`, and
-//! Load Display's message to the operator (FE0404I).
+//! the cartridge of `emio.toml`, the operator's `mount` and `unmount`,
+//! Load Display's message to the operator (FE0404I), and the one of a
+//! program's Rewind Unload (FE0405I), of a 3420 too.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -11,9 +12,9 @@ use std::sync::mpsc::channel;
 
 use ferrite::console::{Action, execute};
 use ferrite::inprocess::Direct;
-use ferrite::power_on_reset;
+use ferrite::{device_message, power_on_reset};
 use ferrite_ccw::{Device, Start, start, unit};
-use ferrite_cpc::Input;
+use ferrite_cpc::{Input, Request};
 use ferrite_mem::MainStorage;
 use ferrite_se::config::CpcDirectory;
 
@@ -26,9 +27,9 @@ fn card(text: &str, more: bool) -> String {
     }
 }
 
-/// A CPC directory at `d`: a reader and two drives 170 and 171 on a
+/// A CPC directory at `d`: a reader and two drives `unit` 170 and 171 on a
 /// control unit of type `control`; the cartridge `t170.aws` in 170.
-fn cpc(d: &Path, control: &str) {
+fn cpc(d: &Path, unit: &str, control: &str) {
     std::fs::create_dir_all(d.join("iocds")).unwrap();
     std::fs::create_dir_all(d.join("profiles/load")).unwrap();
     std::fs::write(
@@ -52,7 +53,10 @@ fn cpc(d: &Path, control: &str) {
             true,
         )
         + "               UNITADD=((70,8))\n"
-        + &card("IODEVICE ADDRESS=(170,2),UNIT=3480,CUNUMBR=170", false);
+        + &card(
+            &format!("IODEVICE ADDRESS=(170,2),UNIT={unit},CUNUMBR=170"),
+            false,
+        );
     std::fs::write(d.join("iocds/A0.iocp"), iocp).unwrap();
     std::fs::write(
         d.join("emio.toml"),
@@ -90,7 +94,7 @@ fn one(device: &mut dyn Device, ccw: [u8; 8], argument: &[u8]) -> (u8, MainStora
 fn the_3480_in_a_cpc() {
     let base = Scratch::new("3480");
     let d = base.join("a");
-    cpc(&d, "3480");
+    cpc(&d, "3480", "3480");
     let dir = CpcDirectory::open(&d).unwrap();
     let (reports, received) = channel();
     let mut on = power_on_reset(&dir, "default", reports).unwrap();
@@ -163,7 +167,7 @@ fn the_3480_in_a_cpc() {
     drop(on);
     // On another control unit: refused.
     let e = base.join("e");
-    cpc(&e, "3803");
+    cpc(&e, "3480", "3803");
     let err = power_on_reset(&CpcDirectory::open(&e).unwrap(), "default", channel().0)
         .err()
         .unwrap();
@@ -172,4 +176,55 @@ fn the_3480_in_a_cpc() {
         "{err}"
     );
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A program's Rewind Unload is told to the operator with the drive and the
+/// tape's file (FE0405I), and the file can be mounted again at once; the
+/// operator's `unmount` is answered by FE0402I alone.
+#[test]
+fn an_unload_by_the_system_is_told() {
+    let base = Scratch::new("unloaded");
+    for (unit, control) in [("3420", "3803"), ("3480", "3480")] {
+        let d = base.join(unit);
+        cpc(&d, unit, control);
+        let dir = CpcDirectory::open(&d).unwrap();
+        let (reports, received) = channel();
+        let mut on = power_on_reset(&dir, "default", reports).unwrap();
+        let io = on.machine.io().clone();
+        let mut order = |line: &str| {
+            execute(&mut Direct::new(&mut on, &dir), &dir, "default", line)
+                .unwrap_or_else(|e| panic!("{unit}: {line}: {e:?}"))
+        };
+        let told = || {
+            received
+                .try_iter()
+                .filter_map(|i| match i {
+                    Input::Unloaded { device, file } => {
+                        device_message(Request::Unloaded { device, file }).ok()
+                    }
+                    _ => None,
+                })
+                .map(|m| m.to_string())
+                .collect::<Vec<_>>()
+        };
+        // The tape of `emio.toml`, then one the operator mounts.
+        for file in ["t170.aws", "t171.aws"] {
+            if file == "t171.aws" {
+                order("mount 170 t171.aws");
+            }
+            io.with_device(0x170, |dev| one(dev, ccw(0x0F, 0, 0x20, 1), &[]).0)
+                .unwrap();
+            assert_eq!(
+                told(),
+                [format!(
+                    "FE0405I tape on 170 unloaded by the system: {}",
+                    d.join(file).display()
+                )],
+                "{unit}"
+            );
+        }
+        order("mount 170 t171.aws");
+        order("unmount 170");
+        assert!(told().is_empty(), "{unit}");
+    }
 }

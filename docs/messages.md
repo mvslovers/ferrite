@@ -132,9 +132,10 @@ standard output. The numbers are defined in
 | Message | Text |
 |---|---|
 | FE0401I | A deck placed in a card reader |
-| FE0402I | A tape mounted or unloaded |
+| FE0402I | A tape mounted, or unloaded by `unmount` |
 | FE0403E | A deck from a socket could not be placed |
 | FE0404I | A tape drive's message display, as the program's Load Display set it: the 3480's two 8-byte messages |
+| FE0405I | The system unloaded a tape: a program rewound it and took it off the drive (Rewind Unload), as MVS does after a job and VM when a drive is detached from a user. The drive and the tape's file; the drive has no tape until the next `mount`. The operator's own `unmount` is FE0402I |
 
 ## 05: the consoles
 

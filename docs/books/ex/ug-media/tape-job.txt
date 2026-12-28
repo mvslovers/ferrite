@@ -10,6 +10,7 @@ FE0401I 8 cards in the hopper of 00C, End of File
  $HASP373 LABEL    STARTED - INIT  1 - CLASS A - SYS MVSC
  IEF403I LABEL - STARTED - TIME=13.19.35
  IEF503I INCORRECT VOLUME LABEL OR I/O ERROR
+FE0405I tape on 110 unloaded by the system: /home/ferrite/.local/share/ferrite/cpcs/MVSCE/tapes/new01.aws
  IEF234E D 110
 *00 IEC701D M 110,VOLUME TO BE LABELED NEW01
 ==> mount 110 tapes/new01.aws
@@ -17,6 +18,7 @@ FE0402I /home/ferrite/.local/share/ferrite/cpcs/MVSCE/tapes/new01.aws mounted on
 FE0502I 009: REQUEST pressed, the line goes to the next read
 R 00,M
  IEE600I REPLY TO 00 IS;M
+FE0405I tape on 110 unloaded by the system: /home/ferrite/.local/share/ferrite/cpcs/MVSCE/tapes/new01.aws
  IEFACTRT S1      /IEHINITT/00:00:00.01/00:00:04.01/00000/LABEL
  IEF404I LABEL - ENDED - TIME=13.19.39
  $HASP395 LABEL    ENDED
@@ -33,6 +35,7 @@ FE0401I 9 cards in the hopper of 00C, End of File
 ==> mount 110 tapes/new01.aws
 FE0402I /home/ferrite/.local/share/ferrite/cpcs/MVSCE/tapes/new01.aws mounted on 110
  IEC705I TAPE ON 110,NEW01,SL,6250 BPI,TOTAPE,S1
+FE0405I tape on 110 unloaded by the system: /home/ferrite/.local/share/ferrite/cpcs/MVSCE/tapes/new01.aws
  IEF234E K 110,NEW01 ,PVT,TOTAPE,S1
  IEFACTRT S1      /IEBGENER/00:00:00.01/00:00:03.02/00000/TOTAPE
  IEF404I TOTAPE - ENDED - TIME=13.19.45

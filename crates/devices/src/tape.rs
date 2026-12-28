@@ -116,6 +116,32 @@ pub trait Drive<F>: Send {
     fn unload(&mut self) -> Option<TapeImage<F>>;
 }
 
+/// Tells the operator that a program's Rewind Unload took the tape off the
+/// drive, with the name of its image (FE0405I); the operator's own
+/// `unmount` is answered by itself.
+pub struct Unloads(Box<dyn Fn(&str) + Send>);
+
+impl Unloads {
+    /// Tells it through `tell`.
+    pub fn new(tell: impl Fn(&str) + Send + 'static) -> Self {
+        Self(Box::new(tell))
+    }
+
+    /// The program's Rewind Unload took `tape` off: its file is closed
+    /// before the operator hears of it, so that it can be mounted at once.
+    pub(crate) fn tell<F: Medium>(&self, tape: TapeImage<F>) {
+        let name = tape.name().to_owned();
+        drop(tape);
+        (self.0)(&name);
+    }
+}
+
+impl std::fmt::Debug for Unloads {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Unloads")
+    }
+}
+
 /// A tape drive.
 #[derive(Debug)]
 pub struct Tape<F> {
@@ -138,6 +164,8 @@ pub struct Tape<F> {
     switch: bool,
     /// Who holds the drive among its interfaces (D216 Q2).
     holders: Holders,
+    /// Where the unload by a program is told.
+    unloads: Option<Unloads>,
 }
 
 impl<F: Medium> Tape<F> {
@@ -157,7 +185,16 @@ impl<F: Medium> Tape<F> {
             primed: false,
             switch: false,
             holders: Holders::default(),
+            unloads: None,
         }
+    }
+
+    /// The drive tells the operator through `unloads` when a program
+    /// unloads its tape.
+    #[must_use]
+    pub fn with_unloads(mut self, unloads: Unloads) -> Self {
+        self.unloads = Some(unloads);
+        self
     }
 
     /// The drive on a 3803 with the Two-Channel Switch feature ([0021] pp.
@@ -463,9 +500,11 @@ impl<F: Medium + Send> Tape<F> {
             // the unit goes to ready ([0021] p. 25): MVS sends nothing
             // more to it, asks for the next tape and waits for that.
             0x0F => {
-                let tape = self.tape.as_mut().unwrap();
+                let tape = self.tape.take().unwrap();
                 let inches = tape.offset() / 6250 + tape.block_number() * 3 / 10;
-                self.tape = None;
+                if let Some(unloads) = &self.unloads {
+                    unloads.tell(tape);
+                }
                 self.backward = false;
                 self.primed = true;
                 self.check(INTERVENTION_REQUIRED, 0);
@@ -654,6 +693,7 @@ mod tests {
     use ferrite_ccw::{Ccw, Start, initial_program_load, start};
     use ferrite_mem::MainStorage;
     use std::io::Cursor;
+    use std::sync::{Arc, Mutex};
 
     type Drive = Tape<Cursor<Vec<u8>>>;
 
@@ -838,6 +878,28 @@ mod tests {
                 assert_eq!(d.status(), Some(unit::DEVICE_END));
             }
         }
+    }
+
+    /// A program's Rewind Unload is told to the operator once, with the
+    /// image's name; the operator's own unload and a Rewind Unload of an
+    /// empty drive are not.
+    #[test]
+    fn a_rewind_unload_is_told() {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let to = Arc::clone(&told);
+        let mut d = drive().with_unloads(Unloads::new(move |name| {
+            to.lock().unwrap().push(name.to_owned());
+        }));
+        assert!(d.unload().is_some());
+        run(&mut d, &[ccw(0x0F, 0, 0, 1)], &[]);
+        assert!(told.lock().unwrap().is_empty());
+        let named = TapeImage::open(Cursor::new(Vec::new())).named("a.aws".into());
+        d.mount(named, false);
+        run(&mut d, &[ccw(0x07, 0, 0, 1)], &[]);
+        assert!(told.lock().unwrap().is_empty());
+        run(&mut d, &[ccw(0x0F, 0, 0, 1)], &[]);
+        assert!(d.tape().is_none());
+        assert_eq!(*told.lock().unwrap(), ["a.aws"]);
     }
 
     #[test]

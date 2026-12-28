@@ -298,6 +298,14 @@ pub enum Input {
         /// The messages.
         text: String,
     },
+    /// A program's Rewind Unload took the tape off a drive: it has none
+    /// until the operator mounts one.
+    Unloaded {
+        /// The device number.
+        device: u16,
+        /// The tape's file.
+        file: String,
+    },
     /// What happens to a CTCT address's or a CTCE side's connections
     /// (D76, D77): connected or listening, or, a warning, lost or
     /// refused.
@@ -440,6 +448,14 @@ pub enum Request {
         device: u16,
         /// The messages.
         text: String,
+    },
+    /// A program's Rewind Unload took the tape off a drive: it has none
+    /// until the operator mounts one.
+    Unloaded {
+        /// The device number.
+        device: u16,
+        /// The tape's file.
+        file: String,
     },
     /// What happens to a CTCT address's or a CTCE side's connections
     /// (D76, D77): connected or listening, or, a warning, lost or
@@ -1417,6 +1433,7 @@ impl Machine {
                 text,
             },
             Input::Display { device, text } => Request::Display { device, text },
+            Input::Unloaded { device, file } => Request::Unloaded { device, file },
             Input::Connection {
                 device,
                 text,
