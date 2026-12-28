@@ -8,7 +8,7 @@ name: CI
 #
 # The weekly run takes the newest Rust in place of the oldest one supported,
 # to find what a new one no longer accepts. It has the 20,000 random cases,
-# the same ones each week, and the recordings, and it runs TK5 beside MVS/CE.
+# new ones each week, and the recordings, and it runs TK5 beside MVS/CE.
 # A run started by hand does these three as well.
 on:
   pull_request:
@@ -152,6 +152,11 @@ jobs:
         run: tools/oracle/hercules.sh ~/herc-oracle
       - name: tools/check.sh --comparison
         if: steps.cases.outputs.run
+        env:
+          # The run's number, which a second attempt keeps. The cases of a
+          # pull request stay the same ones (empty: the fixed seed), so that
+          # it fails by its own change alone.
+          FERRITE_FUZZ_SEED: ${{ github.event_name != 'pull_request' && github.run_number || '' }}
         run: tools/check.sh --comparison
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

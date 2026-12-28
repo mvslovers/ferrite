@@ -6771,11 +6771,16 @@ fn dump(oracle: &mut Client, case: &Case) {
     }
 }
 
+/// `FERRITE_FUZZ_SEED`; unset or empty, the fixed seed. One that is no
+/// decimal number is an error: the run would compare other cases than the
+/// ones asked for.
 fn seed() -> u64 {
-    std::env::var("FERRITE_FUZZ_SEED")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0x5EED_0370)
+    match std::env::var("FERRITE_FUZZ_SEED") {
+        Ok(s) if !s.is_empty() => s
+            .parse()
+            .unwrap_or_else(|_| panic!("FERRITE_FUZZ_SEED={s} is not a decimal number")),
+        _ => 0x5EED_0370,
+    }
 }
 
 /// A run of `generate`'s cases on Ferrite alone: no panics, no
@@ -7508,12 +7513,18 @@ fn ferrite_answer(case: &Case) -> String {
 /// the oracle at `addr`, live, recorded or replayed (D120;
 /// `ferrite_oracle::Client::open`), as the test `suite`.
 fn fuzz(suite: &str, addr: &str, generate: fn(&mut Rng) -> Case, share: usize) {
-    let cases: usize = std::env::var("FERRITE_FUZZ_CASES")
+    let all: usize = std::env::var("FERRITE_FUZZ_CASES")
         .ok()
         .and_then(|s| s.parse().ok())
-        .unwrap_or(3000)
-        / share;
+        .unwrap_or(3000);
+    let cases = all / share;
     let seed = seed();
+    // First, so that it is with every failure, a lost oracle's too.
+    eprintln!(
+        "{cases} cases of seed {seed}; to repeat them: FERRITE_FUZZ_SEED={seed} \
+         FERRITE_FUZZ_CASES={all} cargo test -p ferrite-arch-s370 --test fuzz -- {suite} --exact \
+         (tools/oracle/README.md; FERRITE_FUZZ_ONLY=n for case n alone)"
+    );
     let recorded = Recorded::new(
         suite,
         &[("seed", format!("{seed:#X}")), ("cases", cases.to_string())],

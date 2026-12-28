@@ -139,7 +139,8 @@ run side by side:
 The port is the one that `FERRITE_ORACLE_PORT` gives; those of the table
 are the ones used here. `FERRITE_FUZZ_CASES` sets the number of cases of
 the fuzz tests (default 3000, of which some take a share),
-`FERRITE_FUZZ_SEED` their seed.
+`FERRITE_FUZZ_SEED` their seed, a decimal number (default: a fixed one). A
+test that fails says with which of the two it is repeated.
 
 The tests of the disk images use Hercules' own programs, without the
 oracle: `FERRITE_HERCULES_BIN=$HOME/herc-oracle/bin` tells them where they
