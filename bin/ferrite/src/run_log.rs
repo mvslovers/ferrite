@@ -371,11 +371,15 @@ impl Writer {
     /// has no `logs/` in its own `.gitignore`. A file that is there stays,
     /// and the log does not depend on it.
     fn ignore(&self) {
-        let _ = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(self.dir.join(".gitignore"))
-            .and_then(|mut file| file.write_all(b"*\n"));
+        let path = self.dir.join(".gitignore");
+        let made = OpenOptions::new().write(true).create_new(true).open(&path);
+        // An empty one would stay, and keep nothing out.
+        if let Ok(mut file) = made
+            && file.write_all(b"*\n").is_err()
+        {
+            drop(file);
+            let _ = fs::remove_file(&path);
+        }
     }
 
     /// Lines, each whole: a line of the console that has not ended ends
