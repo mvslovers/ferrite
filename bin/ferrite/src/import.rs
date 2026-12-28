@@ -86,14 +86,16 @@ fn run_as(dir: &Path) -> String {
         .and_then(|n| n.to_str())
         .filter(|n| cpc_dir(n).is_ok_and(|found| same(&found)))
         .map_or_else(|| dir.display().to_string(), String::from);
-    let plain = |c: char| c.is_alphanumeric() || "/\\:._-+,@".contains(c);
+    let plain =
+        |c: char| c.is_alphanumeric() || "/:._-+,@".contains(c) || cfg!(windows) && c == '\\';
     if arg.chars().all(plain) {
         arg
     } else {
         // Between these a Unix shell takes `$` as it is; Windows knows
-        // only the others.
+        // only the others: U+0022, as the test `reference` pairs the
+        // quotation marks of this file.
         let quote = if cfg!(windows) || arg.contains('\'') {
-            '"'
+            '\u{22}'
         } else {
             '\''
         };

@@ -193,8 +193,9 @@ pub struct Cpc {
     pub networks: Vec<Network>,
     /// The device to load from.
     pub load: Option<u16>,
-    /// The load from [`Self::load`] fails as the configuration stands: no
-    /// such device, or one without its medium (told by FE0606W).
+    /// The load from [`Self::load`] fails as the configuration stands
+    /// (told by FE0606W): no such device, one that no load is from, one
+    /// that is not attached, or one outside channel set 0.
     pub load_fails: bool,
     /// The load clears the configuration first (`IPLC`, D160).
     pub load_clear: bool,
