@@ -2384,7 +2384,7 @@ For development (the tests, and `tools/check.sh`, which runs them all):
 | `FERRITE_ORACLE_FACTS` | What a recording is made with and a replay must find in it, as `key=value` pairs separated by `;`, such as a hash of the oracle's configuration |
 | `FERRITE_ORACLE_NOTES` | What a recording only notes, the same way, such as the commit, `record`, the command that records again, and `when`, the rule for it; a replay that does not fit names these two |
 | `FERRITE_FUZZ_CASES` | The cases of the fuzz test (default 3000) |
-| `FERRITE_FUZZ_SEED` | The seed of the fuzz test, a decimal number; unset or empty: a fixed one. CI's weekly run takes its own number |
+| `FERRITE_FUZZ_SEED` | The seed of the fuzz test, decimal, or hexadecimal with `0x`; unset or empty: a fixed one. CI's weekly run, and one started by hand, take the run's number |
 | `FERRITE_FUZZ_EXAMPLES` | The failures reported per mnemonic (default 1) |
 | `FERRITE_FUZZ_ONLY` | Run one fuzz case only and dump its operands |
 | `FERRITE_HERCULES_BIN` | Hercules' binaries: the oracles that `tools/check.sh` starts, and `dasdinit`, `cckdcdsk`, `dasdls` for the image tests |
