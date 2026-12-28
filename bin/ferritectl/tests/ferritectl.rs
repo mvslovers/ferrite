@@ -721,8 +721,8 @@ fn do_refuses_with_nothing_sent() {
     let se = two_cpcs();
     for (args, why) in [
         (
-            &["do", "MVS1", "help"][..],
-            "help is not an operation of the SE API",
+            &["do", "MVS1", "help", "frobnicate"][..],
+            "\"frobnicate\" is no command",
         ),
         (
             &["do", "MVS1", "sh", "ls"],
@@ -749,6 +749,34 @@ fn do_refuses_with_nothing_sent() {
         assert_eq!(r.code, 2, "{args:?}: {}", r.err);
         assert!(r.err.contains(why), "{args:?}: {}", r.err);
     }
+    assert!(se.seen().is_empty(), "{:?}", se.seen());
+}
+
+/// `do help` shows the console's help and sends nothing, without a CPC or
+/// an SE too.
+#[test]
+fn do_help_needs_no_se() {
+    let se = two_cpcs();
+    let one = run(&se, &["do", "help", "dr"]);
+    assert_eq!((one.code, one.err.as_str()), (0, ""));
+    assert!(
+        one.out
+            .starts_with("display storage absolute|real|virtual ADDR")
+    );
+    assert!(one.out.contains("dr 412ac.20"), "{}", one.out);
+    for args in [
+        &["do", "MVS1", "help", "dr"][..],
+        &["do", "NOSUCH", "h", "display", "storage", "--plain"],
+    ] {
+        let r = run(&se, args);
+        assert_eq!((r.code, r.err.as_str()), (0, ""), "{args:?}");
+        assert_eq!(r.out, one.out, "{args:?}");
+    }
+    let json = run(&se, &["do", "help", "dr", "--json"]);
+    let value: serde_json::Value = serde_json::from_str(&json.out).unwrap();
+    assert_eq!(value["result"].as_str(), Some(one.out.trim_end()));
+    let list = run(&se, &["do", "help"]);
+    assert!(list.out.contains("\nquit [force] "), "{}", list.out);
     assert!(se.seen().is_empty(), "{:?}", se.seen());
 }
 

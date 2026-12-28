@@ -11,6 +11,7 @@
 pub mod compare;
 pub mod console;
 pub mod ended;
+pub mod help;
 pub mod inspect;
 pub mod message;
 pub mod script;

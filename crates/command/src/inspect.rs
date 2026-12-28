@@ -12,6 +12,9 @@ use ferrite_media::ebcdic;
 use ferrite_mem::StorageKey;
 
 use crate::console::Orders;
+use crate::help::{
+    ALTER_REGISTERS, ALTER_STORAGE, DISPLAY_CPU, DISPLAY_KEY, DISPLAY_STORAGE, DUMP, STORE_STATUS,
+};
 
 /// The bytes of `display storage` without a length.
 const STORAGE_LENGTH: u32 = 0x40;
@@ -198,14 +201,13 @@ fn unexpected(what: &str, reply: &ReplyKind) -> String {
 }
 
 fn display_storage(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
-    const USAGE: &str = "display storage absolute|real|virtual ADDR[.LEN] [cpu N]";
     let (args, cpu) = cpu_operand(args, cpc.cpus())?;
     let (word, rest) = match args {
         [word, rest @ ..] if !rest.is_empty() => (word, rest),
-        _ => return Err(USAGE.into()),
+        _ => return Err(DISPLAY_STORAGE.into()),
     };
     let space = space(word)?;
-    let (address, length) = range(rest, STORAGE_LENGTH, USAGE)?;
+    let (address, length) = range(rest, STORAGE_LENGTH, DISPLAY_STORAGE)?;
     if length == 0 || length > STORAGE_MOST {
         return Err(format!("the length is 1 to {STORAGE_MOST:X}"));
     }
@@ -220,17 +222,16 @@ fn display_storage(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String
     }
 }
 
-/// `alter storage absolute|real|virtual ADDR HEX … [cpu N]`: the bytes
+/// `alter storage absolute|real|virtual ADDR HEX ... [cpu N]`: the bytes
 /// HEX (one or more words of hex digits, an even number in all) from ADDR
 /// (the CPC's `alter_storage`).
 fn alter_command(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
-    const USAGE: &str = "alter storage absolute|real|virtual ADDR HEX [cpu N]";
     let (args, cpu) = cpu_operand(args, cpc.cpus())?;
     let [word, address, words @ ..] = args else {
-        return Err(USAGE.into());
+        return Err(ALTER_STORAGE.into());
     };
     if words.is_empty() {
-        return Err(USAGE.into());
+        return Err(ALTER_STORAGE.into());
     }
     let space = space(word)?;
     let address = hex(address, "address")?;
@@ -274,14 +275,9 @@ pub fn altered_text(space: Space, pieces: &[Altered]) -> String {
 pub fn alter(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
     match args.split_first() {
         Some((what, rest)) if what.eq_ignore_ascii_case("storage") => alter_command(cpc, rest),
-        _ => Err(format!(
-            "alter storage absolute|real|virtual ADDR HEX [cpu N]; {REGISTERS_USAGE}"
-        )),
+        _ => Err(format!("{ALTER_STORAGE}; {ALTER_REGISTERS}")),
     }
 }
-
-/// The usage of `alter` of registers.
-const REGISTERS_USAGE: &str = "alter psw|gpr|cr|fpr|prefix|timer|ckc [R] HEX … [cpu N]";
 
 /// The register set a word of `alter` names, as `display` names it.
 pub fn register_set(word: &str) -> Option<RegisterSet> {
@@ -395,7 +391,7 @@ fn register_number(set: RegisterSet, text: &str) -> Result<u8, String> {
     })
 }
 
-/// `alter psw|gpr|cr|fpr|prefix|timer|ckc [R] HEX … [cpu N]` (D244 Q3):
+/// `alter psw|gpr|cr|fpr|prefix|timer|ckc [R] HEX ... [cpu N]` (D244 Q3):
 /// registers of a stopped CPU, as the CPC's `alter_registers` sets them.
 /// `psw` takes 16 hex digits, also as `display psw` shows them, in two
 /// words of 8; `gpr` and `cr` 8 digits for each register from R (0
@@ -405,7 +401,7 @@ fn register_number(set: RegisterSet, text: &str) -> Result<u8, String> {
 pub fn alter_registers(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
     let (args, cpu) = cpu_operand(args, cpc.cpus())?;
     let Some((word, rest)) = args.split_first() else {
-        return Err(REGISTERS_USAGE.into());
+        return Err(ALTER_REGISTERS.into());
     };
     let set = register_set(word)
         .ok_or_else(|| format!("alter {word}: storage, psw, gpr, cr, fpr, prefix, timer or ckc"))?;
@@ -418,7 +414,7 @@ pub fn alter_registers(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, St
         _ => (0, rest),
     };
     if words.is_empty() {
-        return Err(REGISTERS_USAGE.into());
+        return Err(ALTER_REGISTERS.into());
     }
     let values = match set {
         RegisterSet::Gpr | RegisterSet::Cr => words
@@ -476,7 +472,7 @@ pub fn keys_text(lines: &[KeyLine]) -> String {
 }
 
 fn display_keys(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
-    let (address, length) = range(args, KEY_LENGTH, "display key ADDR[.LEN]")?;
+    let (address, length) = range(args, KEY_LENGTH, DISPLAY_KEY)?;
     match cpc.order(OrderKind::Display(Shown::Keys { address, length }))? {
         ReplyKind::Keys(lines) => Ok(keys_text(&lines)),
         other => Err(unexpected("display key", &other)),
@@ -491,10 +487,10 @@ fn shown_cpus(cpc: &mut dyn Orders, cpu: Option<u16>) -> Result<Vec<CpuState>, S
     }
 }
 
-/// `display storage|key|psw|gpr|cr|fpr|prefix|timer|ckc|cpu …`.
+/// `display storage|key|psw|gpr|cr|fpr|prefix|timer|ckc|cpu ...`.
 pub fn display(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
     let Some((what, rest)) = args.split_first() else {
-        return Err("display storage|key|psw|gpr|cr|fpr|prefix|timer|ckc|cpu …".into());
+        return Err("display storage|key|psw|gpr|cr|fpr|prefix|timer|ckc|cpu|trace ...".into());
     };
     let what = what.to_ascii_lowercase();
     match what.as_str() {
@@ -512,7 +508,7 @@ pub fn display(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
                     }
                     Some(cpu)
                 }
-                _ => return Err("display cpu [N]".into()),
+                _ => return Err(DISPLAY_CPU.into()),
             };
             return Ok(shown_cpus(cpc, only)?
                 .iter()
@@ -558,7 +554,7 @@ pub fn set_text(cpu: u16, set: RegisterSet, s: &CpuState) -> Vec<String> {
 pub fn store_status(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
     let (rest, cpu) = cpu_operand(args, cpc.cpus())?;
     if !rest.is_empty() {
-        return Err("store status [cpu N]".into());
+        return Err(STORE_STATUS.into());
     }
     match cpc.order(OrderKind::StoreStatus { cpu })? {
         ReplyKind::Done { mut messages, .. } => {
@@ -572,7 +568,7 @@ pub fn store_status(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, Strin
 /// as the other paths of the commands.
 pub fn dump(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
     let [file] = args else {
-        return Err("dump FILE".into());
+        return Err(DUMP.into());
     };
     match cpc.order(OrderKind::Dump {
         file: (*file).to_string(),

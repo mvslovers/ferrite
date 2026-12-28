@@ -4,8 +4,8 @@
 //! vocabulary for the console, a script and the shell: `do MVS1 stop`,
 //! `do MVS1 /D A,L`, `do MVS1 mount 00C hello.jcl`, `do MVS1 quit force`.
 //!
-//! `do` reaches what the SE serves and nothing else: `help` and `sh` are
-//! no operation (D220 Q10), and a job whose messages carry an error
+//! `do` reaches what the SE serves and nothing else: `sh` is no
+//! operation (D220 Q10), nor is `help`, whose text needs no SE, and a job whose messages carry an error
 //! (`FE…E`) ends not done. The commands that show or alter the machine's
 //! contents, the compares, the rate, the trace and a dump are
 //! [`machine`]'s (D246 step 1b), the faults of a disk's medium

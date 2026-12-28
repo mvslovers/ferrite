@@ -17,6 +17,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
   the reference](docs/reference/commands.md#short-forms))
 - `display storage` and `display key` take the length after a point,
   `dr 412ac.20`, as well as after a blank.
+- `help COMMAND` shows one command: its syntax, each operand, its short
+  forms and examples to copy, as `help compare` or `help dr`. `help` alone
+  is a shorter list now, about a line for each command. `ferritectl do help`
+  shows both without an SE; a CPC named `help` is no longer reached by
+  `ferritectl do help <command>`, only with `--se` and without its name.
 
 ## [1.1.0] - 2026-12-27
 

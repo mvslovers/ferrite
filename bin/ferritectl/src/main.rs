@@ -67,7 +67,8 @@ Commands:
     --store-status             store status before a normal load
     --address <device>         load from this device instead of the profile's
   do [<cpc>] <command>...    a command of ferrite run's console, as its
-                               operation: stop, /D A,L, mount 00C a.jcl, ...
+                               operation: stop, /D A,L, mount 00C a.jcl, ...;
+                               do help lists them, do help mount shows one
     --show[=<seconds>]         /text: the lines the console writes after it,
                                until none came for a second (default: 10 s at
                                most)
@@ -252,6 +253,10 @@ fn main() -> ExitCode {
                     alias,
                 } => login::login(&a, address, cpc.as_deref(), alias.as_deref(), places),
                 Command::Logout { cpc } => login::logout(cpc, places),
+                Command::DoHelp(text) => {
+                    let lines = format!("{text}\n");
+                    Ok(End::ok(text.as_str().into(), lines.clone(), lines))
+                }
                 Command::List if a.se.is_none() => commands::list_known(&a, places),
                 _ => at_se(a, places),
             };
