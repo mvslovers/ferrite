@@ -73,7 +73,9 @@ Notepad opens it too, and shows it as it was then.
 **Passwords are in the log** where the system shows them on its console or
 where they are typed there, as at the logon of VM/370's operator. Ferrite
 cannot tell what a password is, and hides none. So look through the log
-before you give it to somebody. On Linux and macOS both files can be read
+before you give it to somebody. With the log Ferrite makes a
+`logs/.gitignore` with `*`, unless there is one, so that git takes none of
+the logs into a repository. On Linux and macOS both can be read
 by their owner alone (mode 0600, which a file that is there already gets as
 well); on Windows the rights of the directory hold. The SE API's token is
 taken out, with or without `--api`: FE0840I is there with the name of the

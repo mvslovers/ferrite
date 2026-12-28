@@ -270,6 +270,20 @@ fn the_token_of_the_file_is_not_in_the_log() {
     assert_eq!(text.matches("(the SE API's token)").count(), 3, "{text}");
 }
 
+/// The directory's `.gitignore` is made once, and one that is there stays.
+#[test]
+fn the_logs_are_kept_out_of_a_repository() {
+    let d = Scratch::new("ignore");
+    drop(RunLog::open(&d.0, "CPC T", |e| panic!("{e}")).unwrap());
+    let ignore = Path::new(DIRECTORY).join(".gitignore");
+    assert_eq!(d.read(ignore.to_str().unwrap()), "*\n");
+    let d = Scratch::new("ignore-own");
+    fs::create_dir_all(d.0.join(DIRECTORY)).unwrap();
+    fs::write(d.0.join(&ignore), "se.log\n").unwrap();
+    drop(RunLog::open(&d.0, "CPC T", |e| panic!("{e}")).unwrap());
+    assert_eq!(d.read(ignore.to_str().unwrap()), "se.log\n");
+}
+
 /// Without the file to copy, the one before keeps its text.
 #[test]
 fn a_copy_that_cannot_begin_costs_nothing() {

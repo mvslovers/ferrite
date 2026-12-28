@@ -27,8 +27,8 @@ What is new in each version of Ferrite, the latest first. Versions follow
   where they are typed there: look through it before you give it to
   somebody. On Linux and macOS only its owner can read it. To switch it off,
   write `run_log = false` under `[diagnostics]` in `cpc.toml`. If you keep
-  the CPC directory in git, add `logs/` to its `.gitignore`, as new CPCs
-  have it. ([The log in the reference](docs/reference/commands.md#the-log-of-a-run))
+  the CPC directory in git: Ferrite makes a `logs/.gitignore`, so that no
+  log gets into the repository. ([The log in the reference](docs/reference/commands.md#the-log-of-a-run))
 - `help COMMAND` shows one command: its syntax, each operand, its short
   forms and examples to copy, as `help compare` or `help dr`. `help` alone
   is a shorter list now, about a line for each command. `ferritectl do help`

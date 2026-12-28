@@ -349,6 +349,7 @@ impl Writer {
     /// Opens the file for a run, and writes the run's head.
     fn begin(&mut self, stamp: &Stamp) -> io::Result<()> {
         fs::create_dir_all(&self.dir)?;
+        self.ignore();
         // One of a run before, with whatever rights it has.
         #[cfg(unix)]
         match File::open(self.dir.join(BEFORE)) {
@@ -363,6 +364,18 @@ impl Writer {
         }
         self.head(stamp, "");
         self.write()
+    }
+
+    /// Keeps the logs, which can have passwords in them, out of a git
+    /// repository that the CPC directory is in: one made before the log was
+    /// has no `logs/` in its own `.gitignore`. A file that is there stays,
+    /// and the log does not depend on it.
+    fn ignore(&self) {
+        let _ = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(self.dir.join(".gitignore"))
+            .and_then(|mut file| file.write_all(b"*\n"));
     }
 
     /// Lines, each whole: a line of the console that has not ended ends
