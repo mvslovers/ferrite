@@ -42,6 +42,17 @@ What is new in each version of Ferrite, the latest first. Versions follow
   `do ... start` and in `status`, and the SE API as `step` of a CPU, in
   version 1.1.0 of its document. ([The lines in the
   reference](docs/reference/commands.md#what-an-instruction-step-shows))
+- `alter key ADDR KEY ...`, short `ak`, sets storage keys while every CPU is
+  stopped, as `display key` shows them: `ak 20000 F8` gives the 2K block at
+  20000 the key F with fetch protection. A KEY has two hex digits, the
+  reference and change bits among them; more of them go to the blocks after
+  it. `ferritectl do` has it too, and the SE API as `alterKeys`. For it the
+  control connection between a Support Element and its CPC has a new
+  version. If you use `ferrite se`: end it, update Ferrite, and start it
+  again. The Support Element of 1.2.0 can still control a CPC that 1.1.0
+  started, but not alter its keys; one of 1.0.0 or 1.1.0 cannot control a CPC
+  of 1.2.0. ([The commands in the
+  reference](docs/reference/commands.md#operator-commands-of-ferrite-run))
 - `facilities = ["-dual-address-space"]` in `cpc.toml` makes a CPC without
   dual address space, which was an option of the 3033 and the 3031. With
   `model` 3081, 3083, 3084, 3090 or 4381 it cannot be removed. Without the
@@ -53,6 +64,8 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - A step whose instruction is the operator command of DIAGNOSE X'008' ends
   with it. The CPU executed one more instruction before it stopped.
 - A step in a disabled wait is told by FE0211I each time, as any other is.
+- `alter storage` gives the number of bytes in decimal: 16 bytes were
+  "10 bytes altered".
 - After a load that failed, `status` no longer names who had stopped a CPU
   before it: the load has reset that CPU.
 - A list-directed load (`ldipl`) checks the PSW at location 0, as a load from

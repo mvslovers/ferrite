@@ -840,7 +840,11 @@ from the address asked, up to 64K at a time, as JSON or, for
 a real one, or the end of storage, ends them, and none at all is 422. An
 alter is `alter storage`'s: every CPU stopped (else 409 `not-stopped`), at
 most X'1000' bytes, an address the process cannot map refused with nothing
-altered (422), and FE0315I for each piece stored. A dump is `dump FILE`'s,
+altered (422), and FE0315I for each piece stored. An alter of storage keys
+is `alter key`'s: the block that `displayKeys` gives, put back with other
+keys, 32 at most; every CPU stopped, all of them set or none, and FE0323I
+for each. A CPC process of Ferrite 1.0.0 or 1.1.0 has no such order (409
+`wrong-state`). A dump is `dump FILE`'s,
 to `dump-NNN` of the CPC's dumps directory (`[diagnostics] dumps`, `dumps/`
 of the CPC directory by default, made at the first dump), NNN the next free
 number at the time of the order (from 001), which its job's result names; it
@@ -1347,8 +1351,9 @@ its line says. What is typed most has [short forms](#short-forms).
 | `display psw\|gpr\|cr\|fpr\|prefix\|timer\|ckc [cpu N]` | A CPU's register (CPU 0 without an address); `psw` as store status stores it, in the BC mode with the interruption code zero, so after a load without the I/O address that `status` shows; `fpr` shows registers 0, 2, 4 and 6, and in three more lines the other twelve when the facility `basic-floating-point-extensions` is installed, and the floating-point-control register in a line `FPC` when `binary-floating-point` is |
 | `display cpu [N]` | All of a CPU, or of each CPU |
 | `display trace [N]` | The last N entries of the compares' trace (20 without N), oldest first, a line each: the sequence number, over all CPUs and channels; the compare; `CPU n` or `device [s:]ddd` (its channel set where not 0); the reference (`instruction`, `fetch`, `store`, `implicit-fetch`, `implicit-store`, `io-read`, `io-write`, `ccw`, `idaw`); the address in the compare's space; and for a CPU its PSW and general registers before the reference. The trace keeps the last 20,000 entries of the configuration, over every reset, until the end of the run |
-| `alter storage absolute\|real\|virtual ADDR HEX [cpu N]` | Store the bytes HEX (hex digits, in one or more words) from ADDR, at most X'1000'; only with every CPU stopped (FE0300E otherwise); not subject to key or low-address protection; real addresses by the CPU's prefix, virtual ones by its CR0 and CR1, each address mapped before a byte is stored, so a command that fails changes nothing; the storage keys stay as they are, and every CPU's TLB is cleared after it |
+| `alter storage absolute\|real\|virtual ADDR HEX [cpu N]` | Store the bytes HEX (hex digits, in one or more words) from ADDR, at most X'1000'; only with every CPU stopped (FE0300E otherwise); not subject to key or low-address protection; real addresses by the CPU's prefix, virtual ones by its CR0 and CR1, each address mapped before a byte is stored, so a command that fails changes nothing; the storage keys stay as they are, and every CPU's TLB is cleared after it; FE0315I gives the number of bytes in decimal |
 | `aa\|ar\|av ADDR HEX [cpu N]` | `alter storage absolute`, `real` and `virtual`: `ar 54B200 4040c1d900` |
+| `alter key ADDR KEY ...` | Set the storage key of the 2K block that holds ADDR, and with more than one KEY those of the blocks after it, a KEY for each, 32 at most: `ak 20000 F8 F8` sets both keys of the 4K at X'20000'. ADDR is absolute, as for `display key`: with a prefix, a program's page 0 is not absolute 0. KEY is two hex digits, the whole key as SET STORAGE KEY takes it: the access key, then the sum of 8 for fetch protection, 4 for the reference bit and 2 for the change bit (GA22-7000-10 pp. 3-6, 12-2); an odd second digit is refused, as the last bit is no part of a key. Only with every CPU stopped (FE0300E otherwise). A command that fails, as for a block beyond storage, alters nothing; FE0323I shows the keys altered as `display key` does, and the CPUs find them when they start. With the facility `storage-key-4k-byte-block`, one KEY sets its whole 4K block; two KEYs for one 4K block may differ in the reference and change bits, as `display key` can show them, and are refused if they differ in the access key or fetch protection. Not through DIAGNOSE X'008' |
 | `alter psw\|gpr\|cr\|fpr\|prefix\|timer\|ckc [R] HEX ... [cpu N]` | Alter a stopped CPU's registers (CPU 0 without an address; FE0300E for a CPU that is not stopped, the check-stop and the load state included), from register R (0 without; for `fpr` in decimal, among those `display fpr` shows), a value for each in turn: 8 hex digits for each GPR and CR and for the prefix, 16 for the PSW, each FPR, the CPU timer and the clock comparator, the 16 also in two words of 8 as `display` shows them. Each register is set as the instruction that sets it: the prefix as SET PREFIX (bits 8-19; FE0300E when its area lies beyond storage), a CR as LOAD CONTROL (the TLB cleared when CR0's translation format changes), the CPU timer and the clock comparator as SET CPU TIMER and SET CLOCK COMPARATOR; the PSW is stored as given, and one that is not valid is an early specification exception at the next start. A command that fails alters nothing; FE0322I shows the registers altered with what they hold after it. `timer` and `ckc` go beyond the manual's list (GA22-7000-10 p. 12-2). Not through DIAGNOSE X'008' |
 | `store status [cpu N]` | Store a stopped CPU's status at X'D8'-X'1FF' |
 | `dump FILE` | All of storage to FILE, the keys to FILE.keys, the CPUs' states to FILE.txt (`FERRITE DUMP 1`), and the compares' trace, when it has entries, to FILE.trace (`FERRITE TRACE 1`, a comment line, then `display trace`'s lines); FILE relative to the CPC directory |
@@ -1370,6 +1375,7 @@ its line says. What is typed most has [short forms](#short-forms).
 | `dk` | `display key` | | `av` | `alter storage virtual` |
 | `dp` | `display psw` | | `dg` | `display gpr` |
 | `dc` | `display cr` | | `df` | `display fpr` |
+| `ak` | `alter key` | | | |
 
 These operands have one too, each in its place alone, after the full
 command or its short form:
@@ -1899,8 +1905,9 @@ basic mode. Where the CPC cannot be read, the command is not sent.
 | `display psw\|gpr\|cr\|fpr\|prefix\|timer\|ckc [cpu N]` | `displayRegisters` of the set | The console's lines; the records as above |
 | `alter psw\|gpr\|cr\|fpr\|prefix\|timer\|ckc [R] HEX ... [cpu N]` | `displayRegisters`, then `alterRegisters` with the whole set, its registers from R replaced by the values (the API alters a set); the CPU stopped | FE0322I's text: the registers altered, as they hold after it. A register R the set does not have, or more values than registers from R, is exit code 1 with nothing altered |
 | `display storage absolute\|real\|virtual ADDR[.LEN] [cpu N]` | `displayStorage` | The console's lines of sixteen bytes, in hex and EBCDIC, but for the real and absolute addresses, which the SE does not give; a line `beyond storage` (`, or without a real address` for a virtual one) where the SE's bytes end before LEN. With `--plain` a record a line: `address hex` |
-| `alter storage absolute\|real\|virtual ADDR HEX [cpu N]` | `alterStorage`; every CPU stopped | `ADDR  n bytes altered` |
+| `alter storage absolute\|real\|virtual ADDR HEX [cpu N]` | `alterStorage`; every CPU stopped | `ADDR  n bytes altered`, n in decimal. With `--plain`: `address count`, both hexadecimal |
 | `display key ADDR[.LEN]` | `displayKeys` | The console's lines, one a 2K block; `beyond storage` where the keys end before LEN. With `--plain`: `address key` |
+| `alter key ADDR KEY ...` | `alterKeys`; every CPU stopped | The keys altered, in `display key`'s lines and records |
 | `compare` | `listCompares` | FE0317I's lines: each compare with its matches, or `no compare is set` |
 | `compare instruction\|store\|fetch\|any\|io ADDR [logical\|real\|absolute] [stop [all]\|trace] [cpu N]` | `setCompare`, the console's defaults applied | FE0317I's text: `compare N: ...` |
 | `compare off all`, `compare off N` | `clearCompares`, `clearCompare` | FE0317I's text |

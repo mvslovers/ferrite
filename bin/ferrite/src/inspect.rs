@@ -5,7 +5,8 @@
 //! facility words. `display` and `dump` pause every CPU at an instruction
 //! boundary, so that storage and registers belong together, and change
 //! nothing: no reference or change bit, no TLB entry. `alter storage`
-//! (D75) stores bytes, with every CPU stopped.
+//! (D75) stores bytes and `alter key` (D268) sets storage keys, with every
+//! CPU stopped.
 
 use std::io::Write;
 use std::path::Path;
@@ -30,6 +31,19 @@ const KEY_MOST: u32 = 0x10000;
 /// The size of the block a storage key protects (S/370, also with 4K
 /// pages).
 const KEY_BLOCK: u64 = 2048;
+
+/// Refused unless every CPU of `cpus` is stopped, as an alter of what they
+/// share needs it.
+fn all_stopped(cpus: &[Snapshot]) -> Result<(), String> {
+    match cpus.iter().find(|s| s.state != RunState::Stopped) {
+        None => Ok(()),
+        Some(s) => Err(format!(
+            "CPU {:X} is not stopped: alter needs every CPU stopped ({})",
+            s.address,
+            how_to_stop(s.state)
+        )),
+    }
+}
 
 /// The CPU's state in one word: operating, wait, disabled_wait, stopped,
 /// load (an IPL in progress or failed), check_stop (D118).
@@ -174,13 +188,7 @@ pub fn alter_storage(
         return Err("the bytes go past the end of the address space".into());
     };
     let altered = wait.paused(&on.machine, |cpus, mem| {
-        if let Some(s) = cpus.iter().find(|s| s.state != RunState::Stopped) {
-            return Err(format!(
-                "CPU {:X} is not stopped: alter needs every CPU stopped ({})",
-                s.address,
-                how_to_stop(s.state)
-            ));
-        }
+        all_stopped(cpus)?;
         let s = &cpus[usize::from(cpu)];
         let mut pieces = Vec::new();
         let mut at = address;
@@ -247,6 +255,73 @@ pub fn keys(
         }
         lines
     })
+}
+
+/// Sets the storage key of the 2K block that holds the absolute `address`
+/// and those of the blocks after it, each to its value of `keys` in turn,
+/// the reference and change bits too: the operator alters the contents of
+/// the storage keys (GA22-7000-10 p. 12-2; on the 4341 "the entire key",
+/// GA24-3763-1 p. 16). Only with every CPU stopped, as `alter storage`;
+/// one that fails changes nothing. What a CPU keeps of a key it keeps by
+/// the count of their changes, and looks at when it starts, so that it
+/// finds the new ones as after its own SET STORAGE KEY.
+///
+/// With the storage-key 4K-byte block a value is the key of its 4K block
+/// (p. 3-7), which is kept in both halves (D189). Two values for one block
+/// are its halves as `display key` shows them: the access key and the fetch
+/// protection the same, the reference and change bits each half's own.
+///
+/// The keys altered, as [`keys`] gives them.
+pub fn alter_keys(
+    on: &PoweredOn,
+    wait: &Wait,
+    address: u32,
+    keys: &[u8],
+) -> Result<Vec<KeyLine>, String> {
+    let most = (u64::from(KEY_MOST) / KEY_BLOCK) as usize;
+    if keys.is_empty() || keys.len() > most {
+        return Err(format!("1 to {most} keys"));
+    }
+    if let Some(k) = keys.iter().find(|&&k| k & 1 != 0) {
+        return Err(format!("{k:02X}: bit 7 is no part of a storage key"));
+    }
+    let first = u64::from(address) & !(KEY_BLOCK - 1);
+    wait.paused(&on.machine, |cpus, mem| {
+        all_stopped(cpus)?;
+        let mut blocks: Vec<(u64, u8)> = (first..)
+            .step_by(KEY_BLOCK as usize)
+            .zip(keys.iter().copied())
+            .collect();
+        if let Some((at, _)) = blocks.iter().find(|(at, _)| *at >= mem.size()) {
+            return Err(format!("{at:06X}: beyond storage; nothing altered"));
+        }
+        if cpus.iter().any(|s| s.single_key) {
+            for (at, key) in blocks.clone() {
+                let half = at ^ KEY_BLOCK;
+                match blocks.iter().find(|(at, _)| *at == half) {
+                    None => blocks.push((half, key)),
+                    Some((_, other)) if (other ^ key) & 0xF8 != 0 => {
+                        return Err(format!(
+                            "{:06X}: {key:02X} and {other:02X} for one 4K block, which has one key; nothing altered",
+                            at & half
+                        ));
+                    }
+                    Some(_) => {}
+                }
+            }
+            blocks.sort_unstable();
+        }
+        let mut lines = Vec::new();
+        for (address, key) in blocks {
+            mem.set_key(address, StorageKey::from_byte(key))
+                .map_err(|e| format!("{address:06X}: {e}"))?;
+            lines.push(KeyLine {
+                address,
+                key: mem.key(address).ok().map(StorageKey::to_byte),
+            });
+        }
+        Ok(lines)
+    })?
 }
 
 /// The state of the CPU at `cpu`, or of each CPU, the CPUs paused.

@@ -24,6 +24,9 @@ use crate::args::Args;
 use crate::commands::{answer, get, job_waited, op, or_dash, record, said};
 use crate::outcome::{End, Fail, Outcome};
 
+/// The size of the block a storage key protects.
+const KEY_BLOCK: u32 = 2048;
+
 /// The parts of a dump, as `getDumpPart` names them, each with the
 /// ending its file takes after FILE, as `ferrite run`'s `dump FILE`
 /// writes them: storage, keys, the CPUs, and the trace when compares
@@ -426,26 +429,14 @@ pub fn alter_storage(
     };
     let r = Request::operation(op("alterStorage"), &[cpc, image]).json(&body);
     let response = c.send(r?)?;
-    let count = format!("{:X}", bytes.len());
-    let table = format!("{at:06X}  {count} bytes altered\n");
-    let plain = record(&[format!("{at:06X}"), count]);
+    let table = format!("{at:06X}  {}\n", inspect::count_altered(bytes.len()));
+    let plain = record(&[format!("{at:06X}"), format!("{:X}", bytes.len())]);
     Ok(End::ok(Value::Null, table, plain).with("status", response.status))
 }
 
-/// `display key ADDR[.LEN]` (`displayKeys`): the keys of the 2K blocks
-/// from the one that holds the address, as the console's lines; where
-/// the SE's keys end before the length, storage does.
-pub fn display_keys(c: &Client, cpc: &str, image: &str, at: u32, length: u32) -> Result<End, Fail> {
-    let query = KeysQuery {
-        address: Hex::from_u64(u64::from(at)),
-        length: Some(length),
-    };
-    let (keys, value): (StorageKeys, Value) = get(
-        c,
-        "displayKeys",
-        &[cpc, image],
-        Some(&|r: Request| r.query(&query)),
-    )?;
+/// The keys of `keys`, the SE's for the address `at`: the address of the
+/// first block, the console's lines and the records of `--plain`.
+fn key_lines(keys: &StorageKeys, at: u32) -> Result<(u64, Vec<KeyLine>, String), Fail> {
     let block = u64::from(keys.block_size).max(1);
     let first = keys
         .address
@@ -465,6 +456,42 @@ pub fn display_keys(c: &Client, cpc: &str, image: &str, at: u32, length: u32) ->
         });
         plain.push_str(&record(&[format!("{a:06X}"), format!("{key:02X}")]));
     }
+    Ok((first, lines, plain))
+}
+
+/// `alter key ADDR KEY ...` (`alterKeys`): every CPU stopped, all of the
+/// keys set or none; the keys after it, as `display key` shows them.
+pub fn alter_keys(c: &Client, cpc: &str, image: &str, at: u32, keys: &[u8]) -> Result<End, Fail> {
+    let body = StorageKeys {
+        address: Hex::from_u64(u64::from(at)),
+        block_size: KEY_BLOCK,
+        keys: keys.iter().map(|k| Hex::from_bytes(&[*k])).collect(),
+        extra: Extra::default(),
+    };
+    let r = Request::operation(op("alterKeys"), &[cpc, image]).json(&body);
+    let (altered, value): (StorageKeys, Value) = answer(c, r, "alterKeys")?;
+    let (_, lines, plain) = key_lines(&altered, at)?;
+    let mut table = inspect::keys_text(&lines);
+    table.push('\n');
+    Ok(End::ok(value, table, plain))
+}
+
+/// `display key ADDR[.LEN]` (`displayKeys`): the keys of the 2K blocks
+/// from the one that holds the address, as the console's lines; where
+/// the SE's keys end before the length, storage does.
+pub fn display_keys(c: &Client, cpc: &str, image: &str, at: u32, length: u32) -> Result<End, Fail> {
+    let query = KeysQuery {
+        address: Hex::from_u64(u64::from(at)),
+        length: Some(length),
+    };
+    let (keys, value): (StorageKeys, Value) = get(
+        c,
+        "displayKeys",
+        &[cpc, image],
+        Some(&|r: Request| r.query(&query)),
+    )?;
+    let block = u64::from(keys.block_size).max(1);
+    let (first, mut lines, plain) = key_lines(&keys, at)?;
     let last = (u64::from(at) + u64::from(length).max(1) - 1) / block * block;
     let next = first + lines.len() as u64 * block;
     if next <= last {

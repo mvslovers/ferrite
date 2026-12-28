@@ -118,7 +118,7 @@ standard output. The numbers are defined in
 | FE0312E | A script ended early: what a `wait` waited for did not come in time; or a load profile's script did not start (it cannot be read or parsed, or it gives `load` or `script`), and the load goes on without it |
 | FE0313I | A host shell command (`sh`) ended: its exit status and output |
 | FE0314E | `sh` is off (`[diag8] shell` in `cpc.toml`), or the shell could not be started |
-| FE0315I | Storage altered (`alter storage`): per piece the address given, its absolute address and the bytes stored; the SE says it for `alterStorage` |
+| FE0315I | Storage altered (`alter storage`): per piece the address given, its absolute address and the number of bytes stored, in decimal; the SE says it for `alterStorage` |
 | FE0316W | A load script ended early: a new load, a system reset, or the end of the run. Under `ferrite se`, a script ended by its job's cancel or a power off, or a load script by a system reset it gave |
 | FE0317I | `compare`: a compare set, with its number, the reference, the address, the kind of address, the action and the CPU it names; one or every compare ended; or the compares set, each with its matches since it was set. The SE says the CPC process's message of a compare ended for `clearCompare` and `clearCompares` |
 | FE0318I | `rate`: the rate control of a CPU, or of each, at process or instruction step |
@@ -126,6 +126,7 @@ standard output. The numbers are defined in
 | FE0320I | A CPU answered late: its part of the order is done, and what the part did follows, a stop's FE0211I; when no CPU has a part pending any more, the commands that waited go on |
 | FE0321I | For tests only: `FERRITE_TEST_HOLD` holds a CPU for the milliseconds it gives from the start of the loop of the commands |
 | FE0322I | A stopped CPU's registers altered (`alter psw\|gpr\|cr\|fpr\|prefix\|timer\|ckc`): the CPU and the registers altered, each with what it holds after the alter, as the display shows it (the prefix masked, the timers without their low bits); the SE says it for `alterRegisters` |
+| FE0323I | Storage keys altered (`alter key`): for each 2K block its absolute address and its key after the alter, as `display key` shows it; the SE says it for `alterKeys`, once for each block |
 
 ## 04: the media
 

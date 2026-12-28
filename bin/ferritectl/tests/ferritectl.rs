@@ -1918,6 +1918,24 @@ fn do_shows_and_alters_storage() {
         r.out,
         "000800 key 3, fetch protection 0, reference 1, change 1\n"
     );
+    // `alter key` as `alterKeys`; with CPU 1 started, refused.
+    let r = run(&se, &["do", "MVS1", "ak", "800", "F8"]);
+    assert_eq!(r.code, 1, "{}", r.err);
+    assert!(r.err.contains("not-stopped"), "{}", r.err);
+    assert_eq!(se.world().machines[0].keys[1], 0x36);
+    done(&se, &["stop", "1"]);
+    let r = done(&se, &["ak", "900", "F8", "10"]);
+    assert_eq!(
+        r.out,
+        "000800 key F, fetch protection 1, reference 0, change 0\n\
+         001000 key 1, fetch protection 0, reference 0, change 0\n"
+    );
+    assert_eq!(
+        bodies(&se, "alterKeys").last().unwrap(),
+        &serde_json::json!({"address": "900", "block_size": 2048, "keys": ["F8", "10"]})
+    );
+    let r = done(&se, &["alter", "key", "800", "24", "--plain"]);
+    assert_eq!(r.out, "000800\t24\n");
     let r = done(&se, &["display", "key", "FC00", "1000"]);
     assert!(r.out.ends_with("\n010000 beyond storage\n"), "{}", r.out);
 }
@@ -4351,6 +4369,7 @@ fn every_operation_is_reached_by_a_command() {
             &["do", "MVS1", "display", "key", "0", "1"],
             &["displayKeys"],
         ),
+        (&["do", "MVS1", "alter", "key", "0", "00"], &["alterKeys"]),
         (&["do", "MVS1", "dump", "core"], &["dump", "getDumpPart"]),
         (&["do", "MVS1", "compare"], &["listCompares"]),
         (

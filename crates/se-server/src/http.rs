@@ -702,6 +702,7 @@ const BUILT: &[&str] = &[
     "displayStorage",
     "alterStorage",
     "displayKeys",
+    "alterKeys",
     "setRate",
     "listCompares",
     "setCompare",
@@ -1229,6 +1230,10 @@ fn perform(se: &Arc<Se>, p: &Prepared, raw: &[u8]) -> Reply {
             "displayKeys" => {
                 no_body(raw)?;
                 Reply::json(200, &se.keys(&p.query::<api::KeysQuery>()?)?)
+            }
+            "alterKeys" => {
+                let body: api::StorageKeys = required(raw)?;
+                Reply::json(200, &se.alter_keys(&body)?)
             }
             "reset" => {
                 let request: api::ResetRequest = required(raw)?;

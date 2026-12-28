@@ -1339,6 +1339,42 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
         "502": { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [storage]
+      operationId: alterKeys
+      summary: Set the storage keys of the 2K blocks, every CPU stopped
+      description: >-
+        As `alter key`: every CPU stopped, else 409 `not-stopped`; 1 to 32
+        keys, for the 2K block that holds `address` and those after it, as
+        displayKeys gives them. A key is a byte as SSK takes it: the access
+        key, F, R and C in bits 0 to 6, all of them set; another width, or
+        bit 7 on, is 422 at `/keys/n`, a `block_size` other than 2048 at
+        `/block_size`, and a block beyond storage at `/address`. Nothing is
+        altered unless all is. With the facility `storage-key-4k-byte-block`
+        one key sets its whole 4K block, and the reply has both halves; two
+        keys for one block may differ in R and C, as displayKeys can give
+        them, and with another access key or F are 422 at `/keys`. With a
+        CPC process of the control connection's version 5, 409
+        `wrong-state`. FE0323I for each block.
+      x-ferrite-role: system-programmer
+      x-ferrite-command: alter key ADDR KEY ...
+      x-ferrite-disruptive: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StorageKeys" }
+      responses:
+        "200":
+          description: The keys altered, as displayKeys gives them
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StorageKeys" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "502": { $ref: "#/components/responses/Problem" }
 
   /cpcs/{cpc}/images/{image}/dumps:
     parameters:

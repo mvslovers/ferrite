@@ -1,6 +1,6 @@
 //! The image's displays (D229 step 3b): a CPU with its registers, storage
 //! and the storage keys, as `ferrite run`'s `display` gives them (D63),
-//! `alter storage` (D75) and the alter of a stopped CPU's registers
+//! `alter storage` (D75), `alter key` (D268) and the alter of a stopped CPU's registers
 //! (D244), carried out by the CPC process over the control connection.
 //!
 //! For a display the CPC pauses its CPUs at an instruction boundary, so
@@ -10,7 +10,8 @@
 //! one, or storage's end, ends the bytes, and none at all is 422. An
 //! alter of storage needs every CPU stopped (409 `not-stopped`), stores
 //! at most X'1000' bytes and maps every address before it stores a
-//! byte, so that one it cannot map changes nothing (422). An alter of
+//! byte, so that one it cannot map changes nothing (422). An alter of the
+//! storage keys needs the same and sets all or none. An alter of
 //! registers needs its CPU stopped and takes the whole set, as the
 //! display gives it.
 
@@ -32,12 +33,20 @@ const LENGTH: u32 = 256;
 const ALTER_MOST: usize = 0x1000;
 /// The size of the block a storage key protects.
 const KEY_BLOCK: u32 = 2048;
+/// The most keys one alter sets.
+const KEYS_MOST: usize = 32;
+/// The version of the control connection from which on a CPC process has
+/// [`OrderKind::AlterKeys`].
+const ALTER_KEYS_FROM: u32 = 6;
 /// `ferrite run`'s message for storage altered (docs/messages.md,
 /// FE0315I): the SE says it as the console does.
 const ALTERED: u16 = 315;
 /// `ferrite run`'s message for registers altered (FE0322I, D244), which
 /// the SE says for `alterRegisters`.
 const ALTERED_REGISTERS: u16 = ferrite_command::message::number::ALTER_REGISTERS;
+/// `ferrite run`'s message for storage keys altered (FE0323I, D268), which
+/// the SE says for `alterKeys`, one for each block.
+const ALTERED_KEYS: u16 = ferrite_command::message::number::ALTER_KEY;
 
 /// A query's parameter refused.
 fn parameter(name: &str, detail: impl Into<String>) -> Problem {
@@ -164,6 +173,21 @@ fn keys(lines: &[KeyLine]) -> Vec<Hex> {
         .collect()
 }
 
+/// 409 `not-stopped` unless every CPU of `cpus` is stopped.
+fn all_stopped(cpus: &[api::CpuState]) -> Result<(), Problem> {
+    match cpus.iter().find(|c| c.state != CpuStateName::Stopped) {
+        None => Ok(()),
+        Some(c) => Err(problem(
+            ProblemType::NotStopped,
+            409,
+            format!(
+                "CPU {:X} is not stopped: alter needs every CPU stopped",
+                c.address.0
+            ),
+        )),
+    }
+}
+
 /// How FE0315I names a piece: with its real address for a virtual one,
 /// and with its absolute address but for an absolute one (as the
 /// console's `alter storage`).
@@ -178,7 +202,10 @@ fn altered_text(space: control::Space, p: &Altered) -> String {
             p.absolute
         ),
     };
-    format!("{at}  {:X} bytes altered", p.count)
+    format!(
+        "{at}  {}",
+        ferrite_command::inspect::count_altered(p.count as usize)
+    )
 }
 
 impl Se {
@@ -435,6 +462,87 @@ impl Se {
             address: Hex::from_u64(u64::from(at & !(KEY_BLOCK - 1))),
             block_size: KEY_BLOCK,
             keys,
+            extra: Extra::default(),
+        })
+    }
+
+    /// Sets the storage keys of the 2K blocks (`alterKeys`, D268) from the
+    /// block that holds the address, all or none: every CPU stopped, else
+    /// 409 `not-stopped`; the keys after it, with FE0323I for each.
+    pub fn alter_keys(&self, body: &StorageKeys) -> Result<StorageKeys, Problem> {
+        let at = address(&body.address).ok_or_else(|| member("address", "above X'FFFFFFFF'"))?;
+        if body.block_size != KEY_BLOCK {
+            return Err(member("block_size", "2048: a key for each 2K block"));
+        }
+        if body.keys.is_empty() || body.keys.len() > KEYS_MOST {
+            return Err(member("keys", format!("1 to {KEYS_MOST} keys")));
+        }
+        let mut given = Vec::with_capacity(body.keys.len());
+        for (n, key) in body.keys.iter().enumerate() {
+            match key.to_bytes().as_deref() {
+                Some(&[k]) if k & 1 == 0 => given.push(k),
+                _ => {
+                    let at = Pointer::root().child("keys").child(&n.to_string());
+                    return Err(Problem::invalid(vec![FieldError::member(
+                        &at,
+                        "a key: two hexadecimal digits, bit 7 off",
+                    )]));
+                }
+            }
+        }
+        self.refresh();
+        let cpc = {
+            let s = self.state();
+            let cpc = self.serving(&s)?;
+            all_stopped(&s.cpus)?;
+            if s.held
+                .as_ref()
+                .is_some_and(|h| h.protocol < ALTER_KEYS_FROM)
+            {
+                return Err(problem(
+                    ProblemType::WrongState,
+                    409,
+                    "the CPC process is of an older version of Ferrite, which cannot alter \
+                     storage keys; one started by a power-on reset can",
+                ));
+            }
+            cpc
+        };
+        let kind = OrderKind::AlterKeys {
+            address: at,
+            keys: given,
+        };
+        let lines = match cpc.order(Order::new(self.next_order(), kind)) {
+            Ok(reply) => match reply.kind {
+                ReplyKind::Keys(lines) => lines,
+                other => return Err(unexpected(&other)),
+            },
+            // Refused before a key was set: a block beyond storage, or two
+            // keys for one 4K block.
+            Err(r) if r.text.ends_with("beyond storage; nothing altered") => {
+                return Err(member("address", r.text));
+            }
+            Err(r) if r.text.ends_with("nothing altered") => return Err(member("keys", r.text)),
+            Err(r) => return Err(refusal(&r)),
+        };
+        for line in &lines {
+            self.say(api::Message {
+                id: format!("FE{ALTERED_KEYS:04}I"),
+                severity: api::Severity::Info,
+                text: ferrite_command::inspect::keys_text(std::slice::from_ref(line)),
+                time: Some(crate::now()),
+                cpu: None,
+                device: None,
+                acting_user: None,
+                request_id: None,
+                line: None,
+            });
+        }
+        Ok(StorageKeys {
+            address: Hex::from_u64(lines.first().map_or(u64::from(at), |l| l.address)),
+            block_size: KEY_BLOCK,
+            keys: keys(&lines),
+            extra: Extra::default(),
         })
     }
 
@@ -465,16 +573,7 @@ impl Se {
             if usize::from(cpu.0) >= s.cpus.len() {
                 return Err(no_cpu(cpu, s.cpus.len()));
             }
-            if let Some(c) = s.cpus.iter().find(|c| c.state != CpuStateName::Stopped) {
-                return Err(problem(
-                    ProblemType::NotStopped,
-                    409,
-                    format!(
-                        "CPU {:X} is not stopped: alter needs every CPU stopped",
-                        c.address.0
-                    ),
-                ));
-            }
+            all_stopped(&s.cpus)?;
             (cpc, cpu)
         };
         let shown = space(&block.space);

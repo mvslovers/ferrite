@@ -569,6 +569,18 @@ pub static OPERATIONS: &[Operation] = &[
         false,
     ),
     op(
+        "alterKeys",
+        Method::Put,
+        V1,
+        "/cpcs/{cpc}/images/{image}/keys",
+        Some(Role::SystemProgrammer),
+        Some("alter key ADDR KEY ..."),
+        Disruptive::No,
+        &[],
+        false,
+        false,
+    ),
+    op(
         "listDumps",
         Method::Get,
         V1,

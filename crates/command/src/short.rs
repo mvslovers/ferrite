@@ -11,7 +11,7 @@
 /// None for the commands that end or disturb a system (`quit`, `reset`,
 /// `load`, `stop` and the like) or are rare; `q` is CP's QUERY for who
 /// forgets the `/`.
-pub const COMMANDS: [(&str, &[&str]); 16] = [
+pub const COMMANDS: [(&str, &[&str]); 17] = [
     ("d", &["display"]),
     ("a", &["alter"]),
     ("c", &["compare"]),
@@ -28,6 +28,7 @@ pub const COMMANDS: [(&str, &[&str]); 16] = [
     ("aa", &["alter", "storage", "absolute"]),
     ("ar", &["alter", "storage", "real"]),
     ("av", &["alter", "storage", "virtual"]),
+    ("ak", &["alter", "key"]),
 ];
 
 /// What `display` and `alter` show or change.
@@ -103,6 +104,7 @@ mod tests {
             ("ar 54B200 4040", "alter storage real 54B200 4040"),
             ("a s v 0 00", "alter storage virtual 0 00"),
             ("dk 800", "display key 800"),
+            ("ak a f8", "alter key a f8"),
             ("dg cpu 1", "display gpr cpu 1"),
             ("c i 201f08", "compare instruction 201f08"),
             ("c s 100 r stop all", "compare store 100 real stop all"),

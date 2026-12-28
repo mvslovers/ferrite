@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ferrite_se_api::{
-    Cpc, CpuStateName, Device, Fault, Job, JobState, Method, Problem, ProblemType, StorageBlock,
+    Cpc, CpuStateName, Device, Fault, Hex, Job, JobState, Method, Problem, ProblemType,
+    StorageBlock, StorageKeys,
 };
 use ferrite_se_client::{Client, Error, Options, Request, Response, Tcp};
 use ferrite_se_fake::{FakeSe, World};
@@ -177,6 +178,43 @@ fn storage_as_the_real_se_answers_it() {
         .unwrap();
     assert_eq!(shown.address.0, "100");
     assert_eq!(shown.data.0, "0102");
+}
+
+/// `alterKeys` as the real SE does it: FE0323I for each block, and the
+/// refusals' status and place.
+#[test]
+fn an_alter_of_storage_keys() {
+    let se = FakeSe::start(World::default().with_cpc("MVS1", 1)).unwrap();
+    let c = client(&se);
+    let target = format!("{MVS1}/keys");
+    let put = |body| send(&c, Method::Put, &target, Some(body));
+    let r = put(json!({ "address": "900", "block_size": 2048, "keys": ["36", "F8"] }));
+    assert_eq!(r.status, 200);
+    let shown: StorageKeys = c.get(&format!("{target}?address=800&length=4096")).unwrap();
+    assert_eq!(shown.address.0, "800");
+    assert_eq!(shown.keys, [Hex::new("36"), Hex::new("F8")]);
+    assert_eq!(
+        said(&se, "FE0323I"),
+        [
+            (
+                "000800 key 3, fetch protection 0, reference 1, change 1".to_owned(),
+                None
+            ),
+            (
+                "001000 key F, fetch protection 1, reference 0, change 0".to_owned(),
+                None
+            ),
+        ]
+    );
+    for body in [
+        json!({ "address": "0", "block_size": 4096, "keys": ["00"] }),
+        json!({ "address": "0", "block_size": 2048, "keys": ["01"] }),
+        json!({ "address": "F800", "block_size": 2048, "keys": ["00", "00"] }),
+        json!({ "address": "0", "block_size": 2048, "keys": [] }),
+    ] {
+        let p = refused(&c, Method::Put, &target, Some(body.clone()));
+        assert_eq!(p.status, Some(422), "{body}");
+    }
 }
 
 /// F3: a compare set is 201 with where it is.

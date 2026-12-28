@@ -467,6 +467,9 @@ fn run(
             number::ALTER_REGISTERS,
             &crate::inspect::alter_registers(cpc, args)?,
         ),
+        ("alter", [key, rest @ ..]) if key.eq_ignore_ascii_case("key") => {
+            done(number::ALTER_KEY, &crate::inspect::alter_keys(cpc, rest)?)
+        }
         ("alter", _) => done(number::ALTER, &crate::inspect::alter(cpc, args)?),
         ("store", [status, rest @ ..]) if status.eq_ignore_ascii_case("status") => done(
             number::STORE_STATUS,
@@ -617,6 +620,48 @@ mod tests {
         let why = refused("alter", &["storage", "abs", "0", "00"]).unwrap();
         assert!(why.starts_with("alter controls the machine"), "{why}");
         assert_eq!(refused("display", &["storage", "abs", "0"]), None);
+        for line in ["alter key 800 F0", "ak 800 F0"] {
+            let (order, reply) = given(line, Origin::Program);
+            assert_eq!(order, None, "{line}");
+            let Ok(Action::Continue(Some(m))) = reply else {
+                panic!("{line}: {reply:?}");
+            };
+            assert_eq!(m.number, number::REFUSED, "{line}");
+        }
+    }
+
+    /// `alter key`: a key for each block, two hex digits with the bit that
+    /// is no part of a key off (D268).
+    #[test]
+    fn the_keys_of_alter_key() {
+        for (line, keys) in [
+            ("alter key 1a00 f8", vec![0xF8]),
+            ("AK 1A00 00 36 fe", vec![0, 0x36, 0xFE]),
+        ] {
+            assert_eq!(
+                given(line, Origin::Operator).0,
+                Some(OrderKind::AlterKeys {
+                    address: 0x1A00,
+                    keys
+                }),
+                "{line}"
+            );
+        }
+        for (line, why) in [
+            ("ak", "alter key ADDR KEY ..."),
+            ("ak 800", "alter key ADDR KEY ..."),
+            ("ak 800.1000 F0", "address \"800.1000\" is not hexadecimal"),
+            ("ak 800 F", "\"F\": a key is two hex digits"),
+            ("ak 800 F0F0", "\"F0F0\": a key is two hex digits"),
+            ("ak 800 +8", "\"+8\": a key is two hex digits"),
+            (
+                "ak 800 F0 F1",
+                "\"F1\": a key's second digit is even, the sum of 8 fetch protection, 4 reference and 2 change",
+            ),
+        ] {
+            let (order, reply) = given(line, Origin::Operator);
+            assert_eq!((order, reply), (None, Err(why.into())), "{line}");
+        }
     }
 
     /// Nor put a CPU into the check-stop state (D118 Q4).
@@ -670,6 +715,7 @@ mod tests {
                 "201f0.8 cpu 1",
                 "54B200 4040c1d900",
                 "gpr 1 00000001",
+                "800 F8 F8",
                 "i 201f08",
             ] {
                 let line = format!("{command} {operands}");
@@ -825,7 +871,7 @@ mod tests {
             }
         }
         refused.sort_unstable();
-        assert_eq!(refused, ["a", "aa", "ar", "av", "c", "s"]);
+        assert_eq!(refused, ["a", "aa", "ak", "ar", "av", "c", "s"]);
         // The others look only, as `display`.
         assert!(given("da 0", Origin::Program).0.is_some());
         assert!(given("dp", Origin::Program).0.is_some());

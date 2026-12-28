@@ -19,9 +19,9 @@ use std::time::{Duration, Instant};
 
 use crate::{
     BOUND, Backend, Compare, CompareAction, CompareSpace, ConsoleOutput, ConsoleState, Cpc,
-    CpuState, DeviceState, Ended, Event, LoadFrom, Message, Order, OrderKind, Rate, Reference,
-    ReferenceKind, Refused, RegisterSet, Reply, ReplyKind, Report, Shown, Source, Space, State,
-    StoppedBy, VERSION,
+    CpuState, DeviceState, Ended, Event, KeyLine, LoadFrom, Message, Order, OrderKind, Rate,
+    Reference, ReferenceKind, Refused, RegisterSet, Reply, ReplyKind, Report, Shown, Source, Space,
+    State, StoppedBy, VERSION,
 };
 
 /// The text the program [`Program::Hello`] prints.
@@ -458,6 +458,10 @@ pub fn orders<B: Bed>(bed: &mut B) {
             bytes: Vec::new(),
             cpu: 0,
         },
+        OrderKind::AlterKeys {
+            address: ALTERED,
+            keys: vec![0x10],
+        },
         OrderKind::Answer {
             cpu: 9,
             id: 1,
@@ -574,6 +578,21 @@ pub fn orders<B: Bed>(bed: &mut B) {
             assert_eq!(bytes[..3], [0xC1, 0xC2, 0xC3]);
         }
         other => panic!("display storage: {other:?}"),
+    }
+    // Two blocks' keys, from the block that holds the address.
+    match run.given(OrderKind::AlterKeys {
+        address: ALTERED + 1,
+        keys: vec![0x36, 0x48],
+    }) {
+        ReplyKind::Keys(keys) => {
+            let first = u64::from(ALTERED) & !2047;
+            let line = |address, key| KeyLine {
+                address,
+                key: Some(key),
+            };
+            assert_eq!(keys, [line(first, 0x36), line(first + 2048, 0x48)]);
+        }
+        other => panic!("alter key: {other:?}"),
     }
     assert_eq!(run.done(OrderKind::StoreStatus { cpu: 0 }).len(), 1);
     // The keys, as a CPU order of one CPU each.

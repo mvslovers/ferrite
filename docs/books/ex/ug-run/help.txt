@@ -23,6 +23,7 @@ FE0305I The commands, their short forms in parentheses:
         display cpu [N]            all of a CPU, or of each
         display trace [N]          the trace of the compares
         alter storage ...          change storage, CPUs stopped (aa, ar, av)
+        alter key ADDR KEY ...     change storage keys, CPUs stopped (ak)
         alter psw|gpr|cr|fpr|prefix|timer|ckc ...
                                    change a stopped CPU's registers
         store status [cpu N]       store a stopped CPU's status

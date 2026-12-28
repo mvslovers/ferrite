@@ -22,6 +22,8 @@ pub const DISPLAY_CPU: &str = "display cpu [N]";
 pub const DISPLAY_TRACE: &str = "display trace [N]";
 /// `alter storage`.
 pub const ALTER_STORAGE: &str = "alter storage absolute|real|virtual ADDR HEX [cpu N]";
+/// `alter key`.
+pub const ALTER_KEY: &str = "alter key ADDR KEY ...";
 /// `alter` of registers.
 pub const ALTER_REGISTERS: &str = "alter psw|gpr|cr|fpr|prefix|timer|ckc [R] HEX ... [cpu N]";
 /// `store status`.
@@ -450,6 +452,32 @@ pub const TOPICS: &[Topic] = &[
             (
                 "alter storage virtual 201f0 4700",
                 "two bytes at the virtual address",
+            ),
+        ],
+    },
+    Topic {
+        words: &["alter", "key"],
+        label: ALTER_KEY,
+        summary: "change storage keys, CPUs stopped",
+        forms: &[(
+            ALTER_KEY,
+            "set the storage key of the 2K block at ADDR, and those of the blocks after it, every CPU stopped",
+        )],
+        operands: &[
+            (
+                "ADDR",
+                "an absolute address in the first block, in hexadecimal",
+            ),
+            (
+                "KEY",
+                "two hex digits, a KEY for each block, 32 at most: the access key, then the sum of 8 fetch protection, 4 reference and 2 change",
+            ),
+        ],
+        examples: &[
+            ("ak 20000 80", "key 8 for the 2K at 20000, all bits off"),
+            (
+                "ak 20000 F8 F8",
+                "key F with fetch protection for the 4K at 20000",
             ),
         ],
     },

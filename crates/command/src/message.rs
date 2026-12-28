@@ -236,6 +236,8 @@ pub mod number {
     pub const TEST_HOLD: u16 = 321;
     /// A stopped CPU's registers altered (I; D244 Q3).
     pub const ALTER_REGISTERS: u16 = 322;
+    /// Storage keys altered (I; D268).
+    pub const ALTER_KEY: u16 = 323;
 
     /// A deck placed in a card reader (I).
     pub const DECK: u16 = 401;
