@@ -14,10 +14,12 @@
 //! the window until the run continues (SIGCONT), when the window comes
 //! back. Without a terminal (scripts) there is no window: messages
 //! go to standard error, the console's output to standard output, and
-//! commands come from standard input, a line each.
+//! commands come from standard input, a line each. Either way what is shown
+//! goes to the run's log as well ([`crate::run_log`]).
 
 use std::collections::VecDeque;
 use std::io::{self, Write};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
@@ -31,6 +33,7 @@ use crossterm::{cursor, queue};
 use ferrite_cpc::{Input, Interrupt};
 
 use crate::message::{Message, Severity, number};
+use crate::run_log::{self, RunLog};
 use crate::transcript::Transcript;
 
 /// The lines the upper part keeps.
@@ -62,6 +65,8 @@ pub struct Screen {
     window: Option<Window>,
     /// What was shown, for the waits of scripts.
     transcript: Transcript,
+    /// The log of the run, if it has one.
+    log: Option<RunLog>,
 }
 
 /// The window's thread, and what it sends when it has ended.
@@ -80,6 +85,7 @@ impl Screen {
         Self {
             window: None,
             transcript: Transcript::default(),
+            log: None,
         }
     }
 
@@ -119,7 +125,56 @@ impl Screen {
                 thread: Arc::new(Mutex::new(Some((thread, done)))),
             }),
             transcript: Transcript::default(),
+            log: None,
         })
+    }
+
+    /// With the log of the run in the CPC directory `dir`, headed with
+    /// `title`, and the message for the operator: where it is (FE0238I),
+    /// or why there is none (FE0239W), which is also said when it ends
+    /// before the run.
+    pub fn logged(mut self, dir: &Path, title: &str) -> (Self, Message) {
+        let file = dir.join(run_log::DIRECTORY).join(run_log::FILE);
+        let file = std::path::absolute(&file).unwrap_or(file);
+        let shown = file.display().to_string();
+        let without = move |e: &str| {
+            Message::warning(
+                number::NO_RUN_LOG,
+                format!("the run goes on without its log: {shown}: {e}"),
+            )
+        };
+        let (screen, ended) = (self.clone(), without.clone());
+        let said = match RunLog::open(dir, title, move |e| screen.message(ended(&e))) {
+            Ok(log) => {
+                log.log_panics();
+                self.log = Some(log);
+                Message::info(
+                    number::RUN_LOG,
+                    format!(
+                        "the messages, the console and what is typed are logged in {}, \
+                         passwords too where they are shown or typed",
+                        file.display()
+                    ),
+                )
+            }
+            Err(e) => without(&e.to_string()),
+        };
+        (self, said)
+    }
+
+    /// The log of the run, if it has one.
+    pub fn log(&self) -> Option<&RunLog> {
+        self.log.as_ref()
+    }
+
+    /// A line typed or given by a script is carried out: the window has
+    /// shown it, or the terminal; the log has it from here.
+    pub fn entered(&self, line: &str) {
+        if let Some(log) = &self.log
+            && !line.trim().is_empty()
+        {
+            log.entered(line);
+        }
     }
 
     /// Whether this is the window, not plain lines.
@@ -154,6 +209,9 @@ impl Screen {
                 self.transcript.line(line.to_string());
             }
         }
+        if let Some(log) = &self.log {
+            log.message(&m.to_string());
+        }
         match &self.window {
             Some(_) => self.send(Event::Message(m)),
             // Not a panic when standard error is gone, as after SIGHUP.
@@ -168,6 +226,9 @@ impl Screen {
     pub fn printed(&self, text: String, typed: bool) {
         if !typed {
             self.transcript.printed(&text);
+        }
+        if let Some(log) = &self.log {
+            log.printed(&text);
         }
         match &self.window {
             Some(_) => self.send(Event::Printed(text, typed)),
@@ -212,8 +273,12 @@ impl Screen {
     /// Ends the window: the terminal is as before, with the last lines of
     /// the window printed on it. A window that does not end within
     /// `CLOSING` is left: after a hang-up (SIGHUP) the terminal's reader
-    /// can keep its thread, and the run ends without it (D183).
+    /// can keep its thread, and the run ends without it (D183). First the
+    /// log of the run is written; it takes what is said after this too.
     pub fn close(&self) {
+        if let Some(log) = &self.log {
+            log.flush();
+        }
         if let Some(w) = &self.window {
             let _ = w.events.send(Event::Quit);
             if let Some((t, done)) = w.thread.lock().ok().and_then(|mut t| t.take()) {

@@ -243,7 +243,19 @@ fn test_hold() -> Result<Option<(u16, u64)>, String> {
         })
 }
 
+/// `ferrite run`; an error that ends it is in its log too.
 fn run(args: &[String]) -> Result<ExitCode, String> {
+    let mut shown = None;
+    let result = run_shown(args, &mut shown);
+    if let (Err(e), Some(log)) = (&result, shown.as_ref().and_then(Screen::log)) {
+        log.message(&failure(e));
+        log.flush();
+    }
+    result
+}
+
+/// `ferrite run`, which gives its screen in `shown` once it has one.
+fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, String> {
     let mut dir = None;
     let mut reset = "default".to_string();
     let mut named_load = None;
@@ -313,20 +325,30 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     });
     // The first lines of the run: the build, so that every log names the
     // binary that wrote it; then the directory, where a CPC's name was
-    // given.
-    let stamp = |screen: &Screen| {
+    // given, and the run's own log, unless cpc.toml switches it off. The
+    // log is opened once the CPC has its media, or could not get them: a
+    // second run of the CPC, which is refused them, finds the log taken.
+    let mut begin = |screen: Screen| {
+        let (screen, log) = if dir.cpc.diagnostics.run_log {
+            let title = format!("CPC {}, {}", dir.cpc.name, ferrite::version::line());
+            let (screen, said) = screen.logged(&dir.path, &title);
+            (screen, Some(said))
+        } else {
+            (screen, None)
+        };
+        *shown = Some(screen.clone());
         screen.message(Message::info(number::BUILD, ferrite::version::line()));
-        if let Some(m) = &taken {
+        for m in taken.iter().chain(&log) {
             screen.message(m.clone());
         }
+        screen
     };
     let (cpc, up) =
         match InProcess::power_on_to(dir.clone(), &reset, &ferrite::SlotChoice::default(), sink) {
             Ok(up) => up,
             Err(e) => {
                 // What the CPC said before it failed.
-                let screen = Screen::plain();
-                stamp(&screen);
+                let screen = begin(Screen::plain());
                 while let Ok(Input::Control(Event::Message(m))) = inputs.try_recv() {
                     screen.message(m);
                 }
@@ -351,8 +373,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     } else {
         Screen::plain()
     };
+    let screen = begin(screen);
     let _closing = Closing(screen.clone());
-    stamp(&screen);
     let cpus = cpc.cpus();
     let cpc = Arc::new(cpc);
     let shared = api.then(|| Arc::clone(&cpc));
@@ -378,6 +400,10 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         };
         match ferrite::api::bind(&dir, run, token) {
             Ok((server, said)) => {
+                // FE0840I may show the token: the log never has it.
+                if let Some(log) = screen.log() {
+                    log.keep_out(server.token().as_str());
+                }
                 for m in said {
                     screen.message(m);
                 }
@@ -525,6 +551,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             // The CPC's own inputs, which come to its queue (D224).
             _ => continue,
         };
+        screen.entered(&line);
         let result = console::execute(&mut se, &dir, &load_profile, &line);
         if typed && !matches!(result, Ok(Action::Quit { .. })) {
             question.typed(&line);
@@ -882,6 +909,16 @@ fn version() -> Result<ExitCode, String> {
     tell(&ferrite::version::line())
 }
 
+/// The message of an error that ends the command: the error itself where
+/// it is a message already, else FE0001E.
+fn failure(e: &str) -> String {
+    if ferrite::message::is_message(e) {
+        e.to_string()
+    } else {
+        Message::error(number::FAILED, e).to_string()
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
@@ -902,12 +939,7 @@ fn main() -> ExitCode {
     result.unwrap_or_else(|e| {
         // Not a panic when standard error is gone, as after SIGHUP.
         use std::io::Write;
-        let text = if ferrite::message::is_message(&e) {
-            e
-        } else {
-            Message::error(number::FAILED, e).to_string()
-        };
-        let _ = writeln!(std::io::stderr().lock(), "{text}");
+        let _ = writeln!(std::io::stderr().lock(), "{}", failure(&e));
         ExitCode::FAILURE
     })
 }

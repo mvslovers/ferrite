@@ -35,8 +35,9 @@
 //! - each source, `iocds/<slot>.iocp`, by its build: errors refuse, and
 //!   warnings as the caller says ([`Warnings`]).
 //!
-//! It writes `.gitignore` with the SE API's token's file, `se.token`, or
-//! adds that line to a `.gitignore` among the files (D248).
+//! It writes `.gitignore` with the SE API's token's file, `se.token`, and
+//! the logs' directory, `logs/`, or adds those lines to a `.gitignore`
+//! among the files (D248).
 //!
 //! What it does not check: the paths the files name, of volumes, tapes,
 //! decks, print and punch files, IPL lists and scripts. They are written
@@ -302,7 +303,7 @@ fn write(
     for d in directories {
         make(&temp.join(d))?;
     }
-    ignore_token(temp)?;
+    ignore_private(temp)?;
     let dir = CpcDirectory {
         path: temp.to_path_buf(),
         cpc: checked.cpc,
@@ -333,32 +334,42 @@ fn write(
 /// `ferrite_se_api::token::FILE_NAME`.
 pub const TOKEN_FILE: &str = "se.token";
 
-/// The token's line in `.gitignore` of the new directory `dir` (D248): a
-/// CPC directory kept in git never takes the SE API's token, which stays
-/// valid while it is kept. The SE writes the token at its first start;
-/// `.gitignore` is written here, or the line added to one among the
-/// files that lacks it.
-fn ignore_token(dir: &Path) -> Result<(), Refused> {
+/// The directory of the logs in a CPC directory: the SE's, and that of
+/// `ferrite run`, which can have passwords in it.
+pub const LOGS: &str = "logs/";
+
+/// The lines of `.gitignore` in the new directory `dir` for what is not to
+/// go into a repository with it: the SE API's token (D248), which stays
+/// valid while it is kept, and the logs. The SE writes the token at its
+/// first start; `.gitignore` is written here, or the lines added to one
+/// among the files that lacks them.
+fn ignore_private(dir: &Path) -> Result<(), Refused> {
     let p = dir.join(".gitignore");
-    let text = match fs::read_to_string(&p) {
+    let mut text = match fs::read_to_string(&p) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(io(&p, &e)),
     };
-    let listed = text.lines().any(|l| {
-        let l = l.trim();
-        l == TOKEN_FILE || l.strip_prefix('/') == Some(TOKEN_FILE)
-    });
-    if !listed {
-        let mut text = text;
-        if !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
-        }
-        text.push_str(TOKEN_FILE);
-        text.push('\n');
-        fs::write(&p, text).map_err(|e| io(&p, &e))?;
+    let lacking: Vec<&str> = [TOKEN_FILE, LOGS]
+        .into_iter()
+        .filter(|name| {
+            !text.lines().any(|l| {
+                let l = l.trim();
+                l.strip_prefix('/').unwrap_or(l) == *name
+            })
+        })
+        .collect();
+    if lacking.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    for name in lacking {
+        text.push_str(name);
+        text.push('\n');
+    }
+    fs::write(&p, text).map_err(|e| io(&p, &e))
 }
 
 /// Writes `dir`'s files, and on Unix its directories' entries, through to

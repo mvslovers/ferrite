@@ -71,6 +71,7 @@ pub mod inprocess;
 pub mod inspect;
 pub use ferrite_command::message;
 pub mod orders;
+pub mod run_log;
 pub mod screen;
 pub mod script;
 pub mod se;

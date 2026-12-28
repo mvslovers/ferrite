@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+jiff.workspace = true
 crossterm = "0.29"
 ferrite-arch-s370.workspace = true
 ferrite-ccw.workspace = true
@@ -36,6 +37,10 @@ signal-hook = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 ctrlc = "3.5"
+
+[target.'cfg(unix)'.dev-dependencies]
+# A terminal for a run's standard error.
+rustix = { workspace = true, features = ["pty"] }
 
 [dev-dependencies]
 # The control interface's suite (D224 Q9).
