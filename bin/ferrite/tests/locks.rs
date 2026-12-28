@@ -169,7 +169,7 @@ fn run(dir: &Path) {
     sigterm(&child);
     let status = ended(&mut child, &seen);
     seen.extend(received.iter());
-    assert!(status.success(), "{status:?}: {seen:?}");
+    assert_eq!(status.code(), Some(4), "{seen:?}");
     assert_eq!(state(&vol), (true, false), "{seen:?}");
     assert!(lock(&f, Lock::Exclusive).is_ok());
 }

@@ -98,6 +98,7 @@ standard output. The numbers are defined in
 | FE0237I | A channel program's reference matched an `io` compare that stops: the compare, the reference (`io-read`, `io-write`, `ccw`, `idaw`), the device, the absolute address, and the CPU that stops, or every CPU, at the end of its current instruction |
 | FE0238I | At the start of `ferrite run`: the file of the run's log, `logs/run.log` of the CPC directory, which has the messages, what the integrated console prints and what is typed, passwords too where they are shown or typed ([commands](reference/commands.md#the-log-of-a-run)). Not with `[diagnostics] run_log = false` in `cpc.toml` |
 | FE0239W | The run has no log, or goes on without it, and why: the file cannot be written (the host's error), at the start or later, as on a full disk; the file system refuses it the mode 0600 (`chmod`), which keeps others from reading it; or another run writes it. Said once: the run does not log again, also when the disk has room again |
+| FE0240W | A system was still up, with the state of its CPUs, when SIGTERM, SIGHUP, SIGQUIT or a Ctrl-C that the commands did not answer ended the run (FE0223I): the media are written and closed next, but the system may have to recover at its next IPL. The run's exit code is then 4, unless a medium cannot take its changes (1) or further signals end the run at once (FE0225E) ([commands](reference/commands.md#its-exit-code)) |
 
 ## 03: the operator's commands
 

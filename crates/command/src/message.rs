@@ -186,6 +186,8 @@ pub mod number {
     pub const RUN_LOG: u16 = 238;
     /// The run goes on without its log, whose file cannot be written (W).
     pub const NO_RUN_LOG: u16 = 239;
+    /// A system was up when a signal ended the run (W; D266).
+    pub const STILL_UP: u16 = 240;
 
     /// A command that failed (E).
     pub const COMMAND: u16 = 300;
@@ -360,7 +362,7 @@ pub mod number {
     pub const NOT_ON_IPV6: u16 = 847;
 
     /// All numbers, for the test that they differ.
-    pub const ALL: [u16; 123] = [
+    pub const ALL: [u16; 124] = [
         FAILED,
         IOCP,
         NO_PATH,
@@ -420,6 +422,7 @@ pub mod number {
         IO_COMPARE_STOP,
         RUN_LOG,
         NO_RUN_LOG,
+        STILL_UP,
         COMMAND,
         CPU,
         LOAD,

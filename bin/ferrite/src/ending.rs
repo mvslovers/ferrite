@@ -22,6 +22,14 @@
 //! signals and what comes during the end are decided at once, on the
 //! thread that takes them.
 //!
+//! A run that a signal, or such a Ctrl-C, ends while a system is up has
+//! an exit code of its own ([`STILL_UP`], D266): its media are in order,
+//! but the system may not have been shut down. An end that somebody
+//! ordered, by `quit` or by the power-off of the SE of `ferrite run
+//! --api`, has not. What began the end decides ([`End::interrupted`]),
+//! not the input at which the loop of the commands ends: one that came
+//! before the signal can be the one.
+//!
 //! The CPC process, `ferrite cpc`, ends so as well ([`End::signal`]):
 //! having no loop of commands, it takes a Ctrl-C as the signals, each
 //! beginning its end, a power-off as by its service element.
@@ -59,6 +67,23 @@ pub fn exit_code(i: Interrupt) -> i32 {
     }
 }
 
+/// The exit code of a run that a signal ended while a system was up, its
+/// media written and closed (D266): 4, as the other commands end with a
+/// warning.
+pub const STILL_UP: u8 = 4;
+
+/// The warning of such an end, with the state of the CPUs. It comes before
+/// the media close and names no exit code: a medium that cannot take its
+/// changes, or further signals, can still give the run another one.
+pub fn still_up(state: &str) -> Message {
+    Message::warning(
+        number::STILL_UP,
+        format!(
+            "a system was still up ({state}) when the run was ended: it may have to recover at its next IPL"
+        ),
+    )
+}
+
 /// What a Ctrl-C or a signal does ([`End::interrupt`]).
 #[derive(Debug, PartialEq, Eq)]
 pub enum Verdict {
@@ -88,12 +113,22 @@ pub enum Verdict {
 struct State {
     /// The Ctrl-Cs and signals since the end began; none before.
     ending: Option<u32>,
+    /// A Ctrl-C or a signal began the end, not an order.
+    interrupted: bool,
     /// When each Ctrl-C passed to the loop of the commands and not taken
     /// by it yet came, the oldest first.
     passed: VecDeque<Instant>,
     /// The disk images the run writes that are not closed yet, by I/O
     /// address.
     open: BTreeMap<u16, PathBuf>,
+}
+
+impl State {
+    /// A Ctrl-C or a signal begins the end.
+    fn interrupted_now(&mut self) {
+        self.ending = Some(0);
+        self.interrupted = true;
+    }
 }
 
 /// The end of the run, shared by the loop of the commands, the signals
@@ -128,6 +163,12 @@ impl End {
         self.state().ending.is_some()
     }
 
+    /// Whether a Ctrl-C or a signal began the end (FE0223I), not an order
+    /// ([`Self::begin`]).
+    pub fn interrupted(&self) -> bool {
+        self.state().interrupted
+    }
+
     /// The device at an I/O address has closed its medium.
     pub fn closed(&self, address: u16) {
         self.state().open.remove(&address);
@@ -155,7 +196,7 @@ impl End {
         {
             let mut s = self.state();
             if s.ending.is_none() {
-                s.ending = Some(0);
+                s.interrupted_now();
                 return Verdict::Begin;
             }
         }
@@ -168,7 +209,7 @@ impl End {
         match s.ending {
             None if i == Interrupt::CtrlC => match s.passed.front() {
                 Some(&first) if now.saturating_duration_since(first) >= UNANSWERED => {
-                    s.ending = Some(0);
+                    s.interrupted_now();
                     Verdict::Unanswered(Message::info(
                         number::ENDING,
                         format!(
@@ -183,7 +224,7 @@ impl End {
                 }
             },
             None => {
-                s.ending = Some(0);
+                s.interrupted_now();
                 Verdict::Begin
             }
             Some(n) => {
@@ -244,7 +285,7 @@ impl End {
                 ),
             )),
             (None, None) => {
-                s.ending = Some(0);
+                s.interrupted_now();
                 Verdict::Begin
             }
         }
@@ -329,6 +370,39 @@ mod tests {
         assert!(up(true, &[false, true], &[false, false]));
         assert!(up(true, &[false, false], &[false, true]));
         assert!(!up(true, &[false, false], &[false, false]));
+    }
+
+    /// What began the end is kept, whatever comes after it (D266).
+    #[test]
+    fn whether_a_signal_began_the_end() {
+        // Ordered; a signal during the end changes nothing.
+        let end = End::default();
+        assert!(!end.interrupted());
+        end.begin();
+        end.interrupt(Interrupt::Terminate);
+        assert!(!end.interrupted());
+        // A signal; the loop then ends at an earlier input.
+        for i in [Interrupt::Terminate, Interrupt::HangUp, Interrupt::Quit] {
+            let end = End::default();
+            assert_eq!(end.interrupt(Interrupt::CtrlC), Verdict::Pass);
+            assert!(!end.interrupted());
+            assert_eq!(end.interrupt(i), Verdict::Begin);
+            assert_eq!(end.ctrl_c(Some("operating")), Verdict::Begun);
+            end.begin();
+            assert!(end.interrupted(), "{i:?}");
+        }
+        // A Ctrl-C that warned did not; one that is not answered did.
+        let end = End::default();
+        let t = Instant::now();
+        assert_eq!(end.interrupt_at(Interrupt::CtrlC, t), Verdict::Pass);
+        assert!(matches!(end.ctrl_c(Some("operating")), Verdict::Warn(_)));
+        assert!(!end.interrupted());
+        assert_eq!(end.interrupt_at(Interrupt::CtrlC, t), Verdict::Pass);
+        assert!(matches!(
+            end.interrupt_at(Interrupt::CtrlC, t + UNANSWERED),
+            Verdict::Unanswered(_)
+        ));
+        assert!(end.interrupted());
     }
 
     #[test]

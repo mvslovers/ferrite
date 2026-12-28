@@ -127,6 +127,28 @@ the answer comes after it. If the run has not taken a Ctrl-C for 2 s, the
 next one ends the run as SIGTERM does (FE0223I, "the commands do not
 answer").
 
+#### Its exit code
+
+| Exit code | When |
+|---|---|
+| 0 | An end by `quit`, `quit force`, the end of standard input or the SE's power off, whether a system was up or not; an end by a signal or Ctrl-C while none was up |
+| 1 | An error: the run did not start, or a medium could not take its changes (FE0505E), also where 4 would hold otherwise |
+| 4 | SIGTERM, SIGHUP, SIGQUIT, or a Ctrl-C that the commands did not answer ended the run while a system was up (FE0240W). The media are written and closed, but the system may have to recover at its next IPL |
+| 128 and the signal's number | Ended at once, by the second further Ctrl-C or signal during the end (FE0225E): the images are not closed. The first further one (FE0224W) changes nothing |
+
+- **0 does not prove a shutdown.** A system that has crashed into a disabled
+  wait or the check-stop state is not up either.
+- **4 can come after a shutdown** that leaves the CPU running. MVS does so
+  after `Z EOD` until `QUIESCE`, which ends in a disabled wait.
+- `systemd` shows a service that runs `ferrite run` as failed when it ends
+  with 4. `SuccessExitStatus=4` in the unit's `[Service]` counts it as
+  success.
+- On Windows, which has none of these signals, 4 comes only after a Ctrl-C
+  that the commands did not answer. Closing the console window ends the
+  process at once, without closing the media.
+
+#### Signals of the terminal
+
 SIGHUP comes when the terminal or its connection goes, as when an SSH
 session drops: start a long run in `tmux` or `screen` so that it does
 not. SIGTSTP (Ctrl-Z with `--plain` on a terminal) stops the run with
@@ -194,7 +216,8 @@ to standard error: the build first (FE0004I), the CPC's messages, which it
 gives to its Support Element too, and its own; the control connection's
 messages (FE0701W to FE0707E) go to the Support Element alone.
 
-SIGTERM, SIGHUP, SIGQUIT and Ctrl-C end it as they end `ferrite run`: the
+SIGTERM, SIGHUP, SIGQUIT and Ctrl-C end it as they end `ferrite run`, but
+for the exit code 4, which it does not have, system up or not: the
 CPC is powered off as by its Support Element, the media closed and both
 files removed (FE0716I, then FE0715I), and the process ends with success,
 or with failure as above. The Support Element connected gets the
