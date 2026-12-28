@@ -1160,6 +1160,20 @@ impl Cpu {
         self.interrupt_key_pending = true;
     }
 
+    /// The end of a load, whose new PSW is `psw`, as `end_load` does it. A
+    /// PSW that is not valid on this CPU does not complete the load: the
+    /// CPU is in the load state, its load indicator on (p. 6-9), and its
+    /// current PSW stays as it was.
+    pub fn end_load_checked(&mut self, psw: Psw, rate: RateControl) -> Result<(), crate::IplError> {
+        if !self.accepts(&psw) {
+            self.state = RunState::Load;
+            self.publish();
+            return Err(crate::IplError::InvalidPsw);
+        }
+        self.end_load(psw, rate);
+        Ok(())
+    }
+
     /// The end of a load that loaded `psw` (pp. 4-3, 4-36): the CPU leaves
     /// the load state for the operating state with the rate control at
     /// the process position, or for the stopped state at the
@@ -1167,7 +1181,7 @@ impl Cpu {
     /// stop, D179) or where the CPU's rate control is set there (D218
     /// Q6). The new state is published once, so that the other CPUs and
     /// SIGNAL PROCESSOR never see a CPU operating that stays stopped.
-    pub fn end_load(&mut self, psw: Psw, rate: RateControl) {
+    pub(crate) fn end_load(&mut self, psw: Psw, rate: RateControl) {
         self.psw = psw;
         self.psw_altered = false;
         self.tests.stepping = false;

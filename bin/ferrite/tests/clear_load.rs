@@ -17,6 +17,7 @@ use ferrite::console::{Action, execute, load_by};
 use ferrite::inprocess::Direct;
 use ferrite::{PoweredOn, load, orders, place_deck, power_on_reset};
 use ferrite_arch_s370::{Psw, Reset, RunState};
+use ferrite_control::StoppedBy;
 use ferrite_cpc::{Ended, Input, Report};
 use ferrite_mem::StorageKey;
 use ferrite_se::config::CpcDirectory;
@@ -145,11 +146,14 @@ fn a_normal_load_keeps_storage_keys_and_registers() {
     let (d, dir) = cpc("normal");
     let mut on = power_on_reset(&dir, "default", channel().0).unwrap();
     let before = mark(&on);
+    on.stopped_by = vec![Some(StoppedBy::Operator); 2];
     // From the printer: the load fails, CPU 0 stays in the load state.
+    // Both CPUs have been reset, so nobody stopped them any more.
     let e = load(&mut on, &dir, &dir.load_profile("printer").unwrap()).unwrap_err();
     assert!(e.contains("IPL from 00E failed"), "{e}");
     assert_eq!(seen(&on), KEPT);
     assert_eq!(on.machine.with_cpu(0, |c, _| c.state), RunState::Load);
+    assert_eq!(on.stopped_by, [None, None]);
     tod_kept(&on, before);
     drop(on);
     let _ = std::fs::remove_dir_all(d);
@@ -361,6 +365,8 @@ fn a_load_that_is_refused_changes_nothing() {
         c.psw = Psw::from_bytes(u64::from(RESTARTED).to_be_bytes());
     });
     on.machine.mem.write(FAR, &[0xAB]).unwrap();
+    let stopped_by = vec![None, Some(StoppedBy::Operator)];
+    on.stopped_by.clone_from(&stopped_by);
     for clear in [false, true] {
         for (address, ldipl) in [
             (Some("0FF"), None),
@@ -379,6 +385,7 @@ fn a_load_that_is_refused_changes_nothing() {
                 assert_eq!(state, RunState::Operating, "CPU {cpu}: {e}, clear {clear}");
             }
             assert_eq!(on.machine.mem.read_u8(FAR).unwrap(), 0xAB, "{e}");
+            assert_eq!(on.stopped_by, stopped_by, "{e}");
         }
     }
     drop(on);

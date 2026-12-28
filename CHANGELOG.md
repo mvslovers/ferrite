@@ -82,6 +82,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
   at the new PSW, just before it executed the step's instruction.
 - A CPU that another one starts with SIGNAL PROCESSOR no longer hangs where
   its first instruction is the operator command of DIAGNOSE X'008'.
+- After a load that failed, `status` no longer names who had stopped a CPU
+  before it: the load has reset that CPU.
+- A list-directed load (`ldipl`) checks the PSW at location 0, as a load from
+  a device does. If it is not valid, the load fails, and the CPU stays in the
+  load state.
 
 ## [1.1.0] - 2026-12-27
 

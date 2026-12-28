@@ -1733,12 +1733,7 @@ impl Cpu {
             let _ = mem.write(2, &[hi, lo]);
             psw[2..4].copy_from_slice(&[hi, lo]);
         }
-        let new = Psw::from_bytes(psw);
-        if !self.accepts(&new) {
-            return Err(IplError::InvalidPsw);
-        }
-        self.end_load(new, rate);
-        Ok(())
+        self.end_load_checked(Psw::from_bytes(psw), rate)
     }
 
     /// The channel-address word at real location 72, fetched where START
