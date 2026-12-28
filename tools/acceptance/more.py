@@ -3,7 +3,10 @@
 The workflow "Release archives" makes them on Windows.
 
   U   a CPC directory made by an earlier release's programs (--old DIRECTORY)
-      runs unchanged with these ones: MVS/CE. On every host.
+      runs unchanged with these ones: MVS/CE. On every host. Its run writes
+      logs/run.log, which is changed for a new file during the IPL while
+      another program follows it: `tail -F`, on Windows PowerShell's
+      `Get-Content -Wait`.
   W   Windows: TK5 at the window of wc3270 (--wc3270 DIRECTORY). What is
       typed goes to its console as key events, and what it shows is read
       from the console's screen buffer, with the colors: a logon, ISPF and
@@ -11,7 +14,7 @@ The workflow "Release archives" makes them on Windows.
 
     python more.py U W --old DIR --wc3270 DIR --programs DIR [accept.py's options]
 """
-import argparse, ctypes, hashlib, json, os, re, subprocess, sys, time
+import argparse, collections, ctypes, hashlib, json, os, re, shutil, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import accept as a
@@ -157,6 +160,96 @@ def files(directory):
     return found
 
 
+# ---------------------------------------------------------------- the log of a run
+
+LIMIT = 8 << 20             # at this size run.log becomes run.log.1
+ROOM = 3 << 10              # what the run writes before: less than an IPL
+FILLER = '00:00:00  a line of an earlier run'
+
+
+def read(path):
+    with open(path, encoding='utf-8', newline='\n') as f:
+        return f.read()
+
+
+def fill(log, room=ROOM):
+    """An earlier run's log, full but for `room`. Its group can read it, and the
+    run is to take that away."""
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    line = FILLER + '\n'
+    with open(log, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(line * ((LIMIT - room) // len(line)))
+    if not a.WINDOWS:
+        os.chmod(log, 0o640)
+
+
+def commands(log):
+    """The programs that the reference names, from the log's last line on."""
+    if not a.WINDOWS:
+        return {'tail': ['tail', '-n', '1', '-F', log]}
+    # Windows' own PowerShell, and the newer one where it is installed. The
+    # older one reads and writes UTF-8 only when told to.
+    script = ('[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; '
+              "Get-Content -LiteralPath '%s' -Encoding UTF8 -Wait -Tail 1"
+              % log.replace("'", "''"))
+    found = {shell: [shell, '-NoProfile', '-Command', script]
+             for shell in ('powershell', 'pwsh') if shutil.which(shell)}
+    if not found:
+        raise a.Failed('no PowerShell found')
+    return found
+
+
+def follow(run, wanted):
+    """Starts these programs. Each has shown the log's last line."""
+    found = {name: a.Program(run, command, name) for name, command in wanted.items()}
+    for name, program in found.items():
+        a.until('a line of the log by ' + name, 60, lambda: program.find('^' + FILLER))
+    return found
+
+
+def shown(line):
+    """A line of the terminal as the log has it."""
+    return ''.join(c if c >= ' ' and not '\x7f' <= c <= '\x9f' or c == '\t' else '.'
+                   for c in line)
+
+
+def texts(log):
+    """The log's lines without their times."""
+    return [line if line.startswith('*** ') else line[10:] for line in log.splitlines()]
+
+
+def all_logged(program, log):
+    """Each line that the program showed is in the log, as often."""
+    left = collections.Counter(shown(l).rstrip() for l in program.lines)
+    left.subtract(l.rstrip() for l in texts(log))
+    missing = [l for l, n in left.items() if l and n > 0]
+    if missing:
+        raise a.Failed('%d lines are not in the log, the first: %s' % (len(missing), missing[0]))
+
+
+def followed(name, program, before, after):
+    """What a follower showed of the two files. It goes on in the new one.
+    On Windows, where the file is copied and emptied, it can miss the last
+    lines before that, which is told."""
+    old = [l for l in before.splitlines() if l != FILLER]
+    new = after.splitlines()
+    end = time.monotonic() + 20 * a.OPT.slow    # it looks about once a second
+    while new[-1] not in program.lines and time.monotonic() < end:
+        time.sleep(0.3)
+    seen = collections.Counter(program.lines)
+    count = lambda lines: sum(1 for l in lines if seen[l])
+    last = next((n for n, l in enumerate(reversed(old)) if seen[l]), len(old))
+    a.LOG.say('  %s showed %d of %d lines of this run before the change of files, not the last %d, '
+              '%d of %d after it%s' % (
+                  name, count(old), len(old), last, count(new), len(new),
+                  '' if program.running()
+                  else '; it ended, exit code %s' % program.proc.returncode))
+    if last and not a.WINDOWS:
+        raise a.Failed('%s did not show the last lines before the change' % name)
+    if count(new) < len(new):
+        raise a.Failed('%s did not go on in the new file' % name)
+
+
 def run_u(run, _):
     old = os.path.join(os.path.abspath(ARGS.old), os.path.basename(a.OPT.ferrite))
     with run.step('U1 a CPC made by the earlier release'):
@@ -173,8 +266,12 @@ def run_u(run, _):
     line = 'FERRITE ACCEPTANCE OLD %d' % time.time()
     with run.step('U2 checked by the new program'):
         run.ferrite('cpc', 'check', 'OLD').has(r'FE0837I')
-    with run.step('U3 the IPL'):
+    log = os.path.join(cpc.dir, 'logs', 'run.log')
+    fill(log)
+    with run.step('U3 the IPL, its log followed by another program'):
+        programs = follow(run, commands(log))
         cpc.power_on()
+        cpc.wait(r'FE0238I', 60)
         a.ipl(cpc)
     with run.step('U4 work from the reader'):
         a.job(cpc, line, True)
@@ -186,6 +283,63 @@ def run_u(run, _):
         changed = sorted(k for k in {**before, **after} if before.get(k) != after.get(k))
         if changed:
             raise a.Failed('changed: ' + ', '.join(changed))
+    with run.step('U7 the log, in two files'):
+        first = cpc.program
+        before, after = read(log + '.1'), read(log)
+        if not before.startswith(FILLER) or len(before.encode()) > LIMIT + 4096:
+            raise a.Failed('run.log.1 is not the file before')
+        if 'goes on from run.log.1' not in after.splitlines()[0]:
+            raise a.Failed('run.log does not say that it goes on')
+        if first.find(r'FE0239W'):
+            raise a.Failed(first.find(r'FE0239W').string)
+        all_logged(first, before + after)
+        if not any(l.startswith('==> /S SHUTDOWN') for l in texts(after)):
+            raise a.Failed('what was typed is not in the log')
+        if not texts(after)[-1].startswith('FE0220I '):
+            raise a.Failed('the last line is not FE0220I')
+        if not a.WINDOWS:
+            for path in (log, log + '.1'):
+                if os.stat(path).st_mode & 0o777 != 0o600:
+                    raise a.Failed('others can read ' + path)
+    with run.step('U8 what the other program showed'):
+        for name, program in programs.items():
+            followed(name, program, before, after)
+            if not program.find(r'IEA'):
+                raise a.Failed('%s showed nothing of the IPL' % name)
+            program.kill()
+    with run.step('U9 the next run, ended by Ctrl-C'):
+        second = a.Program(run, [a.OPT.ferrite, 'run', 'OLD', '--plain', '--no-load'], 'CPC',
+                           stdin=True)
+        a.until('FE0204I', 60, lambda: second.find(r'FE0204I'))
+        a.interrupt(second.proc)
+        code = second.ended(60)
+        if code != 0:
+            raise a.Failed('exit code %s' % code)
+        now = read(log)
+        if not now.startswith(after):
+            raise a.Failed('the log was not gone on with')
+        all_logged(second, now[len(after):])
+        if not any(l.startswith('FE0223I') for l in texts(now[len(after):])):
+            raise a.Failed('no FE0223I in the log')
+        if not texts(now)[-1].startswith('FE0220I '):
+            raise a.Failed('the last line is not FE0220I')
+    # On Windows it is the program that follows the log which decides whether
+    # the file is renamed or copied, so each has a run for itself.
+    for name, command in commands(log).items():
+        with run.step('U10 a change of files with %s alone' % name):
+            os.remove(log + '.1')
+            fill(log, 200)
+            program = follow(run, {name: command})[name]
+            third = a.Program(run, [a.OPT.ferrite, 'run', 'OLD', '--plain', '--no-load'], 'CPC',
+                              stdin=True)
+            a.until('FE0204I', 60, lambda: third.find(r'FE0204I'))
+            third.type('help')
+            third.type('quit')
+            code = third.ended(60)
+            if code != 0:
+                raise a.Failed('exit code %s' % code)
+            followed(name, program, read(log + '.1'), read(log))
+            program.kill()
 
 
 def picture(what):
