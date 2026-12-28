@@ -171,6 +171,12 @@ impl Bed {
     }
 }
 
+/// Stops the CPUs, or starts them: a pause does not run while they are
+/// stopped, so that a slow host cannot end a deck between two cards.
+fn hold(b: &Bed, stopped: bool) {
+    b.stopped.store(stopped, Ordering::SeqCst);
+}
+
 fn files(dir: &Path) -> Vec<String> {
     let mut all: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
@@ -189,6 +195,7 @@ fn files(dir: &Path) -> Vec<String> {
 fn a_deck_goes_out_whole_after_the_pause() {
     let (listener, to) = receiver();
     let mut b = bed("punch-whole", None, to, limits());
+    hold(&b, true);
     assert!(b.card("//A JOB"));
     let mut first = next(&listener);
     first
@@ -196,6 +203,7 @@ fn a_deck_goes_out_whole_after_the_pause() {
         .unwrap();
     assert!(first.read(&mut [0; 1]).is_err(), "a card before the end");
     assert!(b.card("LAST"));
+    hold(&b, false);
     first.set_read_timeout(Some(SOON)).unwrap();
     assert_eq!(whole(first), "//A JOB\nLAST\n");
     assert!(b.taken("2 cards").contains("no card came for"));
@@ -213,6 +221,7 @@ fn a_client_gets_the_decks_of_a_port() {
     let mut b = bed("punch-port", Some(listener), to, limits());
     // One that came and went before there was a deck gets none.
     drop(TcpStream::connect(at).unwrap());
+    hold(&b, true);
     assert!(b.card("ONE"));
     let why = b.not_ready();
     assert!(why.ends_with("nobody is connected"), "{why}");
@@ -220,6 +229,7 @@ fn a_client_gets_the_decks_of_a_port() {
     let client = TcpStream::connect(at).unwrap();
     b.ready();
     assert!(b.card("TWO"));
+    hold(&b, false);
     assert_eq!(whole(client), "ONE\nTWO\n");
     b.taken("2 cards");
 }
@@ -238,9 +248,11 @@ fn a_socket_reader_takes_a_deck() {
     let hopper = Arc::new(Mutex::new(CardReader::default()));
     serve_reader(listener, &reader, hopper, events);
     let mut b = bed("punch-reader", None, to, limits());
+    hold(&b, true);
     for card in ["//A JOB", "//S EXEC PGM=IEFBR14"] {
         assert!(b.card(card));
     }
+    hold(&b, false);
     let Ok(Input::Deck { cards, .. }) = inputs.recv_timeout(SOON) else {
         panic!("no deck");
     };
@@ -254,13 +266,13 @@ fn a_socket_reader_takes_a_deck() {
 fn stopped_cpus_do_not_end_a_deck() {
     let (listener, to) = receiver();
     let mut b = bed("punch-stopped", None, to, limits());
-    b.stopped.store(true, Ordering::SeqCst);
+    hold(&b, true);
     assert!(b.card("ONE"));
     let stream = next(&listener);
     std::thread::sleep(3 * PAUSE);
     assert!(b.told.try_recv().is_err());
-    b.stopped.store(false, Ordering::SeqCst);
     assert!(b.card("TWO"));
+    hold(&b, false);
     assert_eq!(whole(stream), "ONE\nTWO\n");
     b.taken("2 cards");
 }
@@ -273,14 +285,52 @@ fn a_missing_other_end_makes_the_punch_not_ready() {
     let at = listener.local_addr().unwrap();
     drop(listener);
     let mut b = bed("punch-missing", None, to, limits());
+    hold(&b, true);
     assert!(b.card("ONE"));
     let why = b.not_ready();
     assert!(why.starts_with(&format!("{at}: ")), "{why}");
     assert!(!b.card("TWO"));
-    std::thread::sleep(2 * PAUSE);
+    hold(&b, false);
+    std::thread::sleep(3 * PAUSE);
+    hold(&b, true);
     let listener = TcpListener::bind(at).unwrap();
     b.ready();
     assert!(b.card("TWO"));
+    hold(&b, false);
+    assert_eq!(whole(next(&listener)), "ONE\nTWO\n");
+    b.taken("2 cards");
+}
+
+/// An attempt to connect that gets no answer lasts longer than the other
+/// end may be missing: the punch does not wait for its end, and the pause
+/// does not run meanwhile. A listener whose queue is full does not answer
+/// on Linux.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_attempt_without_an_answer_does_not_end_a_deck() {
+    let listener = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None);
+    let listener = listener.unwrap();
+    let any: std::net::SocketAddr = "127.0.0.1:0".parse().unwrap();
+    listener.bind(&any.into()).unwrap();
+    listener.listen(0).unwrap();
+    let listener = TcpListener::from(listener);
+    let at = listener.local_addr().unwrap();
+    let full = TcpStream::connect(at).unwrap();
+    let mut b = bed(
+        "punch-no-answer",
+        None,
+        Endpoint::Connect(at.to_string()),
+        limits(),
+    );
+    assert!(b.card("ONE"));
+    assert_eq!(b.not_ready(), format!("{at}: no connection yet"));
+    std::thread::sleep(3 * PAUSE);
+    hold(&b, true);
+    drop(full);
+    drop(next(&listener));
+    b.ready();
+    assert!(b.card("TWO"));
+    hold(&b, false);
     assert_eq!(whole(next(&listener)), "ONE\nTWO\n");
     b.taken("2 cards");
 }
@@ -291,10 +341,25 @@ fn a_missing_other_end_makes_the_punch_not_ready() {
 fn a_connection_that_ends_before_the_cards_is_made_again() {
     let (listener, to) = receiver();
     let mut b = bed("punch-early", None, to, limits());
-    assert!(b.card("ONE"));
+    hold(&b, true);
+    assert!(b.card("A"));
     drop(next(&listener));
-    assert_eq!(whole(next(&listener)), "ONE\n");
-    b.taken("1 card");
+    // With the first card after the punch has seen it, whenever that is.
+    let mut cards = 1;
+    let end = Instant::now() + SOON;
+    let stream = loop {
+        assert!(b.card("A"));
+        cards += 1;
+        if let Ok((stream, _)) = listener.accept() {
+            stream.set_nonblocking(false).unwrap();
+            break stream;
+        }
+        assert!(Instant::now() < end, "no connection");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    hold(&b, false);
+    assert_eq!(whole(stream), "A\n".repeat(cards));
+    b.taken(&format!("{cards} cards"));
 }
 
 /// A deck of `cards` cards of 80 columns, more than the sockets hold.
@@ -322,6 +387,8 @@ fn a_deck_that_breaks_off_is_sent_again() {
         text.contains("it is sent again") && !text.contains("twice"),
         "{text}"
     );
+    // One break does not make the punch not ready.
+    assert!(b.punch.flush(None).failure.is_none());
     assert_eq!(whole(next(&listener)).len(), size);
     b.taken("200000 cards");
 }
@@ -390,9 +457,14 @@ fn the_cards_kept_have_a_most() {
             ..limits()
         },
     );
+    hold(&b, true);
     assert!(b.card("1") && b.card("2"));
+    hold(&b, false);
     let mut first = next(&listener);
-    first.read_exact(&mut [0; 4]).unwrap();
+    let mut deck = Vec::new();
+    first.read_to_end(&mut deck).unwrap();
+    assert_eq!(deck, b"1\n2\n");
+    hold(&b, true);
     // Not confirmed yet: with the third card of two decks it is full.
     assert!(b.card("3"));
     let why = b.not_ready();
@@ -413,8 +485,10 @@ fn the_cards_kept_have_a_most() {
 fn a_reset_breaks_a_deck_off() {
     let (listener, to) = receiver();
     let mut b = bed("punch-reset", None, to, limits());
+    hold(&b, true);
     assert!(b.card("HALF"));
     b.punch.reset();
+    hold(&b, false);
     let (fate, text) = b.next();
     assert_eq!(fate, Fate::NotSent);
     assert!(
@@ -424,13 +498,47 @@ fn a_reset_breaks_a_deck_off() {
     );
     assert_eq!(b.files(), ["HALF\n"]);
     assert!(b.card("NEXT"));
-    // The connection that was made for the first may serve the second.
-    let mut got = whole(next(&listener));
-    if got.is_empty() {
+    // The connection that was made for the first may serve the second, or
+    // it was reset, without a card.
+    let mut got = String::new();
+    if next(&listener).read_to_string(&mut got).is_err() {
+        assert_eq!(got, "");
         got = whole(next(&listener));
     }
     assert_eq!(got, "NEXT\n");
     b.taken("1 card");
+}
+
+/// The run ends right after a reset: the deck broken off is whole in its
+/// file, and told once, by whichever side wrote it.
+#[test]
+fn a_reset_just_before_the_end_of_the_run() {
+    for i in 0..100 {
+        let (_listener, to) = receiver();
+        let mut b = bed("punch-reset-end", None, to, limits());
+        hold(&b, true);
+        assert!(b.card("HALF"));
+        b.punch.reset();
+        if i % 2 == 0 {
+            // Time for the punch's thread to begin.
+            std::thread::sleep(Duration::from_micros(20 * i));
+        }
+        b.sending.end(true);
+        let mut told = b.sending.finish(Instant::now());
+        assert_eq!(b.files(), ["HALF\n"]);
+        while let Ok(input) = b.told.try_recv() {
+            match input {
+                Input::Punched {
+                    text,
+                    fate: Fate::NotSent,
+                    ..
+                } => told.push(text),
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("broken off by a reset"), "{told:?}");
+    }
 }
 
 /// The end of the run with a deck open: sent if nothing more can come,
@@ -640,6 +748,8 @@ mod run {
             .unwrap();
         let mut child = started(&dir, &address, 1, CARDS as u32);
         let mut stream = next(&listener);
+        // Punching so many cards takes a debug build on a busy host long.
+        stream.set_read_timeout(Some(6 * SOON)).unwrap();
         stream.read_exact(&mut [0; 100]).unwrap();
         std::thread::sleep(Duration::from_millis(300));
         child.kill().unwrap();

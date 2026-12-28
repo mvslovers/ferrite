@@ -362,37 +362,47 @@ with `port` a client connects to the punch, one for each deck. Whoever connects
 to that port gets the output, and nothing is encrypted; it is on `localhost`
 unless `bind` says otherwise.
 
-**The end of a deck.** A punch gives no sign of it (GA24-3312-9, GA21-9124-5),
-so a deck ends when no card was punched for `pause` seconds. That time runs
-only while a CPU is not stopped and the punch is ready, and begins anew after
-either. A deck ends too with 1,000,000 cards, and with the run. FE0406I names each deck that was
-taken, with its number of cards and why it ended. The pause has two limits:
+**The end of a deck.** A punch gives no sign of it: end of file is for a reader, or
+for a punch that reads (GA24-3312-9 p. 22, GA21-9124-5 p. 90). So a deck ends
+when no card was punched for `pause` seconds. That time runs only while a CPU
+is not stopped, the punch is ready and it does not wait for a connection, and
+begins anew after each. A deck ends too with 1,000,000 cards, and with the run. FE0406I names each deck that
+was taken, with its number of cards and why it ended. The pause has two limits:
 
 - What is punched without a pause between is one deck. For JES2 two jobs in a
   deck are two jobs. CP looks for a user on the first card alone
   (SY20-0886-1 p. 1-143): of two files in one deck the first user gets both.
-  Punch files for CP's reader one by one, with the pause between them.
+  Punch files for CP's reader one by one, with the pause between them. (CP
+  itself, with its punch started by `START 00D CLASS * NOSEP`, asks for a
+  START before each file.)
 - A program that punches without a spool, and computes for longer than the pause
   between two cards, has its deck cut in two. Give a longer `pause` there.
 
 **The connection** is made with the first card, and the cards are sent when the
 deck has ended, all at once. So a receiver never takes a part for the whole:
 if the run is killed before the last byte is sent, the connection breaks. While
-nobody is there, for longer than a second, the punch is not ready: every
-command but Sense gets intervention required, and FE0505E says why. It is
-tried again about every second; then the punch presents device end, and FE0506I comes.
+nobody is there the punch is not ready. It waits a second before that if a
+connection has just ended, so that the next receiver can come, or if an
+attempt to connect gets no answer. The cards punched meanwhile are kept: a
+short job can be over for the system before anybody has its cards. While
+the punch is not ready, every command but Sense gets intervention required,
+and FE0505E says why. It is
+tried again about every second; then the punch presents device end, and
+FE0506I comes.
 
 **Each deck arrives at least once.** The punch keeps it until the other end has
 closed the connection after the punch has. If the connection breaks before,
 the deck is sent again on a new one (FE0514W), after 1 second, then 2, 4 and so
-on up to 60. Where all of it had been sent already, it may arrive twice, and the
+on up to 60; from the second break in a row on the punch is not ready until
+there is a connection again. Where all of it had been sent already, it may arrive twice, and the
 message says so. One deck is on its way at a time, in order. A receiver that
 does not close, or takes no more, for 60 seconds is told of once by FE0514W; the
 decks after it wait. With 1,000,000 cards kept, in all decks, the punch is not
 ready. **A receiver has to**
 
 - read to the end of the connection and close it then, not before: a client
-  that closes its sending side at once has given up;
+  that closes its sending side at once has given up. `ncat` does so when its
+  input ends, as under `cron`: use `ncat --recv-only`;
 - drop what it has if the connection breaks.
 
 **What is not sent** is written to a file of its own in the CPC directory,
@@ -401,7 +411,8 @@ It can be sent by hand, `nc -N host port < file`. These are:
 
 - a deck that was still open at a system reset, a load, or a CLEAR CHANNEL;
 - a deck that was still open at the end of the run, if a CPU was operating
-  or stopped by the operator: it may be half a job. Without a system up it is complete, and is sent;
+  or stopped by the operator: it may be half a job. Without a system up it is
+  complete, and is sent;
 - a deck that nobody has taken, or confirmed, 2 seconds after the end of the
   run began.
 

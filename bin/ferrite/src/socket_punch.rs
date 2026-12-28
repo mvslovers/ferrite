@@ -1,14 +1,17 @@
 //! A card punch that sends its cards over TCP (`socket-punch`, D270), the
 //! counterpart of the socket reader: a connection carries one deck.
 //!
-//! - **The end of a deck.** The punch has no mark for it (GA24-3312-9,
-//!   GA21-9124-5), so a deck ends when no card was punched for the `pause`
-//!   of the device's entry. That time runs only while a CPU is not stopped
-//!   and the punch is ready, and begins anew after either, or after a gap
-//!   in the host's time. [`MOST`] cards end a deck too.
+//! - **The end of a deck.** The punch has no mark for it: the end of file is a
+//!   reader's, or of the feature that reads in the punch (GA24-3312-9 p. 22,
+//!   GA21-9124-5 p. 90). So a deck ends when no card was punched for the
+//!   `pause` of the device's entry. That time runs only while a CPU is not
+//!   stopped, the punch is ready and no connection is waited for, and
+//!   begins anew after each, or after a gap in the host's time. [`MOST`]
+//!   cards end a deck too.
 //! - **The connection** is made with the first card, so that a missing other
-//!   end is noticed while the system still has the job: without one the
-//!   punch is not ready, as one whose file cannot be written (D259). The
+//!   end is noticed at once, and not after a job that the system has done
+//!   with by then: without one the punch is not ready, as one whose file
+//!   cannot be written (D259). The
 //!   cards go out when the deck has ended, never before: a receiver takes
 //!   the end of the connection for the end of the deck, and the host of a
 //!   sender that is killed ends it in order. For the same reason the
@@ -50,9 +53,10 @@ pub struct Limits {
     pub pause: Duration,
     /// The cards kept at most.
     pub cards: usize,
-    /// How long the other end may be missing before the punch is not ready:
-    /// a script that takes one connection after the other is away between
-    /// two.
+    /// How long after a connection the other end may be missing before the
+    /// punch is not ready, as a script that takes one connection after the
+    /// other is away between two; and how long an attempt to connect may be
+    /// without an answer.
     pub missing: Duration,
     /// How long the other end may take no byte, or not close, before the
     /// operator is told.
@@ -144,13 +148,24 @@ struct State {
     decks: VecDeque<Deck>,
     /// The decks that a reset broke off, on their way to a file.
     broken_off: Vec<Deck>,
+    /// Some of these are being written, outside the lock.
+    writing: bool,
+    /// What the end of the run is to tell of those written after it began.
+    written: Vec<String>,
     /// The cards of `decks` and `broken_off`.
     cards: usize,
     /// A card came since the connection ended: another is wanted before the
     /// deck's end.
     wanted: bool,
-    /// Why there is no connection where one is wanted.
+    /// Why the last connections broke, until there is another.
     trouble: Option<String>,
+    /// Since when a connection is wanted and there is none, and why. An
+    /// attempt that has no answer lasts longer than the other end may be
+    /// missing (on Windows also one that is refused), so the time counts
+    /// and not the attempt's end.
+    seeking: Option<(Instant, String)>,
+    /// When the last connection ended.
+    ended: Option<Instant>,
     /// The device is not ready.
     not_ready: bool,
     /// The time without a card, as counted.
@@ -184,6 +199,11 @@ impl State {
     fn blocked(&self, limits: &Limits) -> Option<String> {
         if self.trouble.is_some() {
             return self.trouble.clone();
+        }
+        if let Some((since, why)) = &self.seeking
+            && since.elapsed() >= limits.missing
+        {
+            return Some(why.clone());
         }
         (self.cards >= limits.cards).then(|| {
             format!(
@@ -470,11 +490,6 @@ impl SocketPunch {
         thread::spawn(move || sender.run(&tell));
     }
 
-    /// Whether a deck is open: more cards of it may come.
-    pub fn is_open(&self) -> bool {
-        self.shared.state().open().is_some()
-    }
-
     /// The run ends, and the CPUs have. An open deck ends with it, but not
     /// if a system is `up`: then it may be half a job, and is not sent.
     pub fn end(&self, up: bool) {
@@ -499,11 +514,18 @@ impl SocketPunch {
             }
             state = shared.wait(state, left);
         }
+        // A file that is being written is finished, however long it takes,
+        // as those written below are.
+        while state.writing {
+            state = shared.wait(state, TICK);
+        }
         // From here on the thread neither sends nor ends a deck.
         state.closed = true;
+        let written = std::mem::take(&mut state.written);
         let broken_off = std::mem::take(&mut state.broken_off);
         let decks = std::mem::take(&mut state.decks);
-        let trouble = state.trouble.take();
+        let seeking = state.seeking.take().map(|(_, why)| why);
+        let trouble = state.trouble.take().or(seeking);
         drop(state);
         shared.changed.notify_all();
         let not_sent = match trouble {
@@ -522,7 +544,7 @@ impl SocketPunch {
             };
             shared.keep(d, why)
         });
-        broken_off.chain(decks).collect()
+        written.into_iter().chain(broken_off).chain(decks).collect()
     }
 
     fn close(&self) {
@@ -542,12 +564,20 @@ fn count(shared: &Shared, stopped: &impl Fn() -> bool, tell: &impl Fn(String, Fa
     while !state.closed {
         if !state.broken_off.is_empty() {
             let decks = std::mem::take(&mut state.broken_off);
+            state.writing = true;
             drop(state);
-            for d in &decks {
-                tell(shared.keep(d, BROKEN_OFF), Fate::NotSent);
-            }
+            let texts: Vec<_> = decks.iter().map(|d| shared.keep(d, BROKEN_OFF)).collect();
             state = shared.state();
+            state.writing = false;
             state.cards -= decks.iter().map(|d| d.cards).sum::<usize>();
+            if state.ending {
+                state.written.extend(texts);
+            } else {
+                for text in texts {
+                    tell(text, Fate::NotSent);
+                }
+            }
+            shared.changed.notify_all();
             continue;
         }
         if state.open().is_none() {
@@ -561,7 +591,7 @@ fn count(shared: &Shared, stopped: &impl Fn() -> bool, tell: &impl Fn(String, Fa
         let now = Instant::now();
         let step = now - last;
         last = now;
-        if step > GAP || state.not_ready || stopped() {
+        if step > GAP || state.not_ready || state.seeking.is_some() || stopped() {
             state.rested = Duration::ZERO;
         } else {
             state.rested += step;
@@ -602,7 +632,10 @@ impl Sender {
                 return;
             };
             let Some(deck) = self.ended(&stream) else {
-                if self.shared.state().closed {
+                drop(stream);
+                let mut state = self.shared.state();
+                state.ended = Some(Instant::now());
+                if state.closed {
                     return;
                 }
                 continue;
@@ -610,6 +643,7 @@ impl Sender {
             let (bytes, count) = deck;
             let result = self.send(&stream, &bytes, &count, tell);
             drop(stream);
+            self.shared.state().ended = Some(Instant::now());
             let (why, again) = match result {
                 Ok(()) => {
                     wait = RETRY;
@@ -632,9 +666,11 @@ impl Sender {
                 ),
                 Fate::Waiting,
             );
-            let mut state = self.shared.state();
-            state.trouble = Some(format!("{}: {why}", self.name));
-            drop(state);
+            // One break is not yet a missing end: the next connection comes
+            // in a second. From the second in a row on it is.
+            if wait > RETRY {
+                self.shared.state().trouble = Some(format!("{}: {why}", self.name));
+            }
             if !self.shared.pass(wait) {
                 return;
             }
@@ -677,12 +713,11 @@ impl Sender {
     /// after one that ended with the next card or the deck's end. None if
     /// the threads are to end.
     fn connected(&self) -> Option<TcpStream> {
-        let mut since = None;
         loop {
-            {
+            let since = {
                 let mut state = self.shared.state();
                 while !state.closed && !state.wants_connection() {
-                    since = None;
+                    state.seeking = None;
                     state.trouble = None;
                     state = self
                         .shared
@@ -693,8 +728,9 @@ impl Sender {
                 if state.closed {
                     return None;
                 }
-            }
-            let since = *since.get_or_insert_with(Instant::now);
+                let none = || (Instant::now(), format!("{}: no connection yet", self.name));
+                state.seeking.get_or_insert_with(none).0
+            };
             // A client that comes is taken soon; an address that refuses is
             // asked every second.
             let (made, again) = match &self.endpoint {
@@ -702,21 +738,29 @@ impl Sender {
                 Endpoint::Listen(..) => (self.accept(), LOOK),
             };
             let made = made.and_then(|s| prepare(&s).map(|()| s).map_err(|e| e.to_string()));
-            let missing = since.elapsed() >= self.shared.limits.missing;
-            {
+            let missing = {
                 let mut state = self.shared.state();
+                let missing = state
+                    .ended
+                    .is_none_or(|e| e.elapsed() >= self.shared.limits.missing);
                 match made {
                     Ok(stream) => {
                         state.trouble = None;
+                        state.seeking = None;
                         state.wanted = false;
+                        state.rested = Duration::ZERO;
                         return Some(stream);
                     }
-                    Err(why) if missing => {
-                        state.trouble = Some(format!("{}: {why}", self.name));
+                    Err(why) => {
+                        let why = format!("{}: {why}", self.name);
+                        state.seeking = Some((since, why.clone()));
+                        if missing {
+                            state.trouble = Some(why);
+                        }
                     }
-                    Err(_) => {}
                 }
-            }
+                missing
+            };
             if !self.shared.pass(if missing { again } else { LOOK }) {
                 return None;
             }

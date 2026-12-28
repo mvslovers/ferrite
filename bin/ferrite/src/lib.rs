@@ -4414,7 +4414,9 @@ pub fn power_off(
 /// some CPU operates, an enabled wait included, or was stopped by the
 /// operator, or does not answer.
 pub fn deck_goes_on(on: &PoweredOn) -> bool {
-    if !on.socket_punches.iter().any(SocketPunch::is_open) {
+    // Asked also while no deck is open: a first card can still come before
+    // the CPUs end.
+    if on.socket_punches.is_empty() {
         return false;
     }
     let held =
