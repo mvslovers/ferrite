@@ -398,7 +398,7 @@ the message with its number and an M:
 From now on a job that asks for the volume #cmd("TAPE01") gets this file.
 
 If the empty tape is in the drive already, for example by an entry in #cmd("emio.toml"), MVS
-finds no label on it. It says #cmd("IEF503I INCORRECT VOLUME LABEL") and takes the tape off. Then
+finds no label on it. It says #cmd("IEF503I INCORRECT VOLUME LABEL OR I/O ERROR") and takes the tape off. Then
 #cmd("IEC701D") comes as above, and you mount the same file once more.
 
 *Writing to it.* A job that writes asks for its tape in the same way. Mount the tape without
@@ -539,6 +539,9 @@ Do not mix the two in one file. If you change #cmd("format"), change #cmd("path"
 *A punch has no TCP port.* #idx("card punch", "TCP port")Only a reader can have one, and a punch always writes to a file. To
 bring its cards to another system, send the file to a port of a reader there.
 
+Do not forget the entry in #cmd("emio.toml"). Without it the punch works, but its cards are
+thrown away, and no message says so.
+
 *During a run* a punch needs no command. This job punches two cards, which are a job
 themselves:
 
@@ -626,7 +629,7 @@ path = \"printers/prt01e.txt\"")
 
 #cmd("path") is the only key. Ferrite makes the file if it is not there. If it is, Ferrite adds to it; it does
 not begin a new one at each start, as Hercules does. A printer always writes text, and like a
-punch it has no TCP port.
+punch it has no TCP port. Without an entry in #cmd("emio.toml") what it prints is lost too.
 
 #idx("1403 printer", "character set feature")
 #idx("UCS feature")
