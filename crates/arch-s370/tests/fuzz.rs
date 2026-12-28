@@ -6438,17 +6438,40 @@ impl Ended {
 
 /// Whether a difference that [`compare`] found is one that the manuals
 /// allow, or a known one of Hercules, which is seen by how it ended the
-/// case. Asked after the difference, so that all other cases are compared.
-fn explained_difference(oracle: &mut Client, case: &Case) -> bool {
+/// case. `what` is the difference. Asked after it, so that all other cases
+/// are compared; what a case has beside its explanation is compared in one
+/// like it without that.
+fn explained_difference(oracle: &mut Client, case: &Case, what: &str) -> bool {
     let Some(t) = executed(case) else {
         return false;
     };
+    // Ferrite ended without a result, and the oracle was not asked.
+    if what.starts_with("Ferrite: ") {
+        return what.contains("interruption loop") && loop_by_a_stored_psw(oracle, case);
+    }
     let ours = Ended::on_ferrite(case);
     let theirs = Ended::from_low_core(case, &oracle.read_storage(0, 0x98).unwrap());
     other_access_exception(case, &t, &ours, &theirs)
-        || clm_decided_before_the_exception(case, &t, &ours, &theirs)
-        || conversion_past_the_first_byte(case, &t, &ours, &theirs)
+        || clm_decided_before_the_exception(oracle, case, &t, &ours, &theirs)
+        || conversion_past_the_first_byte(oracle, case, &t, &ours, &theirs)
         || xts_block_too_long(case, &t, &ours, &theirs)
+}
+
+/// An instruction that stores over the program new PSW and has a PER
+/// event: the interruption takes the PSW stored, and if that is invalid,
+/// its specification exception takes it again, without an end. Without PER
+/// the case has to be the same on both, the PSW stored among it.
+fn loop_by_a_stored_psw(oracle: &mut Client, case: &Case) -> bool {
+    if per_events(case) == 0 {
+        return false;
+    }
+    let mut quiet = case.clone();
+    quiet.psw[0] &= !0x40;
+    let (mut cpu, mem) = setup(&quiet);
+    cpu.step(&mem);
+    let mut new_psw = [0u8; 8];
+    mem.read(0x68, &mut new_psw).unwrap();
+    new_psw != WAIT_PROGRAM && compare(oracle, &quiet).is_none()
 }
 
 /// Hercules ended the case with another of the access exceptions that its
@@ -6490,8 +6513,10 @@ fn other_access_exception(case: &Case, t: &[u8; 6], ours: &Ended, theirs: &Ended
 /// 2K, with an access exception for the bytes after it and unequal bytes
 /// before: "it is unpredictable whether access exceptions are indicated for
 /// those portions of a fetch-type operand which are not required for
-/// completing the operation" (GA22-7000-10, p. 6-30). Hercules completes it.
+/// completing the operation" (GA22-7000-10, p. 6-30). Hercules completes
+/// it, which has to give the PSW of the comparison of the bytes before.
 fn clm_decided_before_the_exception(
+    oracle: &mut Client,
     case: &Case,
     t: &[u8; 6],
     ours: &Ended,
@@ -6517,19 +6542,31 @@ fn clm_decided_before_the_exception(
     alone.insn = *t;
     alone.insn[1] = t[1] & 0xF0 | first;
     let (mut cpu, mem) = setup(&alone);
-    cpu.step(&mem) == Step::Executed && cpu.psw.cc != 0
+    cpu.step(&mem) == Step::Executed
+        && cpu.psw.cc != 0
+        && oracle.get_state().unwrap().psw[..8] == cpu.psw.to_bytes()
+        && compare(oracle, &alone).is_none()
 }
 
 /// CU14 or CUTFU that stores into PER's storage area, but not with the
 /// first byte of its first operand: the storage-alteration event is for
 /// any byte stored (GA22-7000-10, p. 4-19). Hercules reports it for the
-/// first byte and a few others at a boundary of 2K (H230).
-fn conversion_past_the_first_byte(case: &Case, t: &[u8; 6], ours: &Ended, theirs: &Ended) -> bool {
+/// first byte and a few others at a boundary of 2K (H230). With the event
+/// masked off the case has to be the same on both.
+fn conversion_past_the_first_byte(
+    oracle: &mut Client,
+    case: &Case,
+    t: &[u8; 6],
+    ours: &Ended,
+    theirs: &Ended,
+) -> bool {
     if !matches!((t[0], t[1]), (0xB9, 0xB0) | (0xB2, 0xA7)) || !ours.stored || theirs.stored {
         return false;
     }
     let first = case.gpr[usize::from(t[3] >> 4)] & 0x00FF_FFFF;
-    !in_per_area(case, first)
+    let mut masked = case.clone();
+    masked.per[0] &= !0x2000_0000;
+    !in_per_area(case, first) && compare(oracle, &masked).is_none()
 }
 
 /// PCC's Compute XTS Parameter: Hercules accesses 16 bytes after the
@@ -6546,8 +6583,11 @@ fn xts_block_too_long(case: &Case, t: &[u8; 6], ours: &Ended, theirs: &Ended) ->
     // The key, with its verification pattern for 58 and 60, and four
     // fields of 16 bytes.
     let length = msa_key_bytes(code) + 4 * 16;
-    let end = case.gpr[1].wrapping_add(length);
-    (end.wrapping_sub(1) ^ end.wrapping_add(15)) & 0x00FF_F800 != 0
+    // The exception has to be the one of the bytes after the block.
+    let mut after = case.clone();
+    after.insn = [0xD2, 15, 0x10, 0, 0x10, 0];
+    after.gpr[1] = case.gpr[1].wrapping_add(length) & 0x00FF_FFFF;
+    Ended::on_ferrite(&after).access == theirs.access
 }
 
 /// Whether an address is in the area of PER's control registers 10 and 11.
@@ -6618,14 +6658,6 @@ fn compare(oracle: &mut Client, case: &Case) -> Option<String> {
     if let Step::Unimplemented(what) = &step {
         if execute_type(case) {
             return None; // an EX target outside the implemented set
-        }
-        // The instruction stored over the program new PSW, and an
-        // interruption takes that one: if it is invalid, its specification
-        // exception takes it again, without an end.
-        let mut new_psw = [0u8; 8];
-        mem.read(0x68, &mut new_psw).unwrap();
-        if what.contains("interruption loop") && new_psw != WAIT_PROGRAM {
-            return None;
         }
         return Some(format!("Ferrite: unimplemented: {what}"));
     }
@@ -6926,14 +6958,16 @@ fn dump(oracle: &mut Client, case: &Case) {
     }
 }
 
-/// `FERRITE_FUZZ_SEED`; unset or empty, the fixed seed. One that is no
-/// decimal number is an error: the run would compare other cases than the
-/// ones asked for.
+/// `FERRITE_FUZZ_SEED`, decimal or hexadecimal with `0x`; unset or empty,
+/// the fixed seed. Anything else is an error: the run would compare other
+/// cases than the ones asked for.
 fn seed() -> u64 {
     match std::env::var("FERRITE_FUZZ_SEED") {
-        Ok(s) if !s.is_empty() => s
-            .parse()
-            .unwrap_or_else(|_| panic!("FERRITE_FUZZ_SEED={s} is not a decimal number")),
+        Ok(s) if !s.is_empty() => match s.strip_prefix("0x") {
+            Some(hex) => u64::from_str_radix(hex, 16),
+            None => s.parse(),
+        }
+        .unwrap_or_else(|_| panic!("FERRITE_FUZZ_SEED={s} is not a number")),
         _ => 0x5EED_0370,
     }
 }
@@ -7739,18 +7773,15 @@ fn fuzz(suite: &str, addr: &str, generate: fn(&mut Rng) -> Case, share: usize) {
             continue;
         }
         oracle.case(n);
-        if let Some(what) = compare(&mut oracle, &case) {
-            if explained_difference(&mut oracle, &case) {
-                skipped += 1;
-                continue;
-            }
+        if let Some(mut what) = compare(&mut oracle, &case) {
             // A difference counts when the oracle gives it again: the case
             // is asked once more, from a reset (D116; H116). Ferrite's
             // answer must be the same both times, which is checked. A
             // replayed run asks again where the recorded one did (D120).
             if oracle.again().expect("the recording") {
                 let ferrite = ferrite_answer(&case);
-                if compare(&mut oracle, &case).is_none() {
+                let second = compare(&mut oracle, &case);
+                if second.is_none() {
                     assert_eq!(
                         ferrite,
                         ferrite_answer(&case),
@@ -7764,6 +7795,11 @@ fn fuzz(suite: &str, addr: &str, generate: fn(&mut Rng) -> Case, share: usize) {
                     unsteady.push(n);
                     continue;
                 }
+                what = second.unwrap_or(what);
+            }
+            if explained_difference(&mut oracle, &case, &what) {
+                skipped += 1;
+                continue;
             }
             let entry = failures.entry(mnemonic(&case)).or_default();
             if entry.0 < examples {

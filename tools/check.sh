@@ -25,7 +25,7 @@
 #   FERRITE_HERCULES_BIN  the programs of the Hercules that
 #                         tools/oracle/hercules.sh PREFIX builds, PREFIX/bin
 #   FERRITE_FUZZ_CASES    the cases of the fuzz test [3000]
-#   FERRITE_FUZZ_SEED     their seed, a decimal number [a fixed one]
+#   FERRITE_FUZZ_SEED     their seed, 0x for hexadecimal [a fixed one]
 #
 # It runs under bash 3.2, macOS's /bin/bash.
 set -u
