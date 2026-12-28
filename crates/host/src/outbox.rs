@@ -8,7 +8,7 @@
 //! ([`Client`]), as its output cannot be left out; a device whose output
 //! must not be lost keeps it and is not ready.
 
-use std::io;
+use std::io::{self, Read};
 use std::net::{Shutdown, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -100,12 +100,33 @@ impl Unread {
     }
 }
 
-/// Ends the connection, and wakes the threads that read from it or write to
-/// it. The reading end by itself first: Windows does not wake a thread that
-/// reads by the two together while another one is in a write.
-pub fn end(stream: &TcpStream) {
-    let _ = stream.shutdown(Shutdown::Read);
-    let _ = stream.shutdown(Shutdown::Both);
+/// How often a read looks whether its connection was ended.
+const LOOK: Duration = Duration::from_millis(250);
+
+/// Reads from `stream`, until there is something or `ended` is set: then the
+/// end. A shutdown of another handle does it alone on Linux; on Windows the
+/// thread that reads stayed in its read (seen in CI).
+///
+/// # Errors
+///
+/// The host's.
+pub fn read(mut stream: &TcpStream, buf: &mut [u8], ended: &AtomicBool) -> io::Result<usize> {
+    stream.set_read_timeout(Some(LOOK))?;
+    loop {
+        match stream.read(buf) {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                if ended.load(Ordering::SeqCst) {
+                    return Ok(0);
+                }
+            }
+            read => return read,
+        }
+    }
 }
 
 /// Closes the connection with a reset: its client gets an error, and not
@@ -151,9 +172,9 @@ impl Client {
             Err(Refused::Gone) => false,
             Err(Refused::Full(_)) => {
                 self.ended.store(true, Ordering::SeqCst);
-                // It wakes the session's threads, the writer in its write
-                // among them.
-                end(&self.stream);
+                // It wakes the session's writer in its write; its reader,
+                // see [`read`].
+                let _ = self.stream.shutdown(Shutdown::Both);
                 false
             }
         }

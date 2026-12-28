@@ -158,10 +158,10 @@ stream in `crates/tn3270/src/ds3270.rs`.
   16 records of a client wait for the CPC; one that sends faster has to wait.
   If it closes its connection meanwhile, the display is free within a second,
   or, if it sent more than one record beyond the 16, once they are taken.
-- A client that does not read what the system writes, or too slowly: up to 16 MiB of output
-  wait for it, and the system never does. With more, its session is ended,
-  the display is not ready until the next client connects, and FE0512W names
-  the client (Ferrite's own limit, too).
+- A client that does not read what the system writes, or too slowly: up to 16
+  MiB of output wait for it, and the system never does. With more, its session
+  is ended, the display is not ready until the next client connects, and
+  FE0512W names the client (Ferrite's own limit, too).
 - **A system reset**, a load's too, returns a display in the alternate size
   to 24 by 80 (p. 1-20). Its buffer is empty then, and Ferrite sends the
   client an Erase/Write without data, so that it shows the same (a model

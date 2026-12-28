@@ -11,8 +11,9 @@
 //! the station's thread. [`Held::give_up`] ends that from outside: at a
 //! reset of the line, and when no program drives it any more.
 
-use std::io::{self, Write};
-use std::net::TcpStream;
+use std::io::{self, Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -44,6 +45,8 @@ pub struct Held {
     changed: Condvar,
     /// The connection, to end it.
     stream: TcpStream,
+    /// It was ended, for its reader.
+    ended: AtomicBool,
     most: usize,
 }
 
@@ -71,6 +74,7 @@ impl Held {
             state: Mutex::default(),
             changed: Condvar::new(),
             stream,
+            ended: AtomicBool::new(false),
             most,
         })
     }
@@ -137,7 +141,22 @@ impl Held {
 
     fn end(&self, s: &mut State, why: &str) {
         s.why.get_or_insert_with(|| why.to_string());
-        outbox::end(&self.stream);
+        self.ended.store(true, Ordering::SeqCst);
+        let _ = self.stream.shutdown(Shutdown::Both);
+    }
+}
+
+/// Reads from the connection, until it is given up.
+pub struct Reading<'a> {
+    /// The connection.
+    pub stream: TcpStream,
+    /// Its records that wait.
+    pub held: &'a Held,
+}
+
+impl Read for Reading<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        outbox::read(&self.stream, buf, &self.held.ended)
     }
 }
 

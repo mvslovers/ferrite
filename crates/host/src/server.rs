@@ -254,6 +254,8 @@ const NEGOTIATION_TIME: Duration = Duration::from_secs(30);
 struct Timed {
     stream: TcpStream,
     until: Option<Instant>,
+    /// Set once the connection of the display's session was ended.
+    ended: Arc<AtomicBool>,
 }
 
 impl Timed {
@@ -275,6 +277,9 @@ impl Timed {
     /// come before the end. A time limit and not a non-blocking read: that
     /// would hold for the writer's handle too.
     fn gone(&self) -> bool {
+        if self.ended.load(Ordering::SeqCst) {
+            return true;
+        }
         if matches!(self.stream.take_error(), Ok(Some(_)) | Err(_)) {
             return true;
         }
@@ -303,8 +308,9 @@ impl Read for Timed {
                 return Err(io::ErrorKind::TimedOut.into());
             }
             self.stream.set_read_timeout(Some(left))?;
+            return self.stream.read(buf);
         }
-        self.stream.read(buf)
+        outbox::read(&self.stream, buf, &self.ended)
     }
 }
 
@@ -658,6 +664,7 @@ fn session<T: From<Event>>(
     let mut conn = Connection::new(Timed {
         stream: duplicate(&stream)?,
         until: None,
+        ended: Arc::default(),
     });
     conn.stream().limit(NEGOTIATION_TIME);
     let peer = stream.peer_addr().ok().map(|a| a.to_string());
@@ -781,6 +788,7 @@ fn session<T: From<Event>>(
         let (outbound, records) = outbox();
         let outbound = outbox::Client::new(outbound, duplicate(&stream)?);
         let unread = outbound.ended();
+        conn.stream().ended = Arc::clone(&unread);
         let detached = Arc::new(AtomicBool::new(false));
         let writer = writer(
             duplicate(&stream)?,

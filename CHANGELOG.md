@@ -56,9 +56,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
     the connection of a deck that it refuses, so that the sender gets an
     error.
   - A TN3270 client, or the telnet client of a 3215 or 1052, that does not
-    read, or reads too slowly, loses its session once 16 MiB of output wait for it, and its device is
-    not ready until the next client connects. The new message FE0512W names
-    the client.
+    read, or reads too slowly, loses its session once 16 MiB of output wait for
+    it, and its device is not ready until the next client connects. The new
+    message FE0512W names the client.
   - On a line with `backend = "tcpnje"` up to 16 records of the partner wait
     for the system; a partner that sends faster has to wait, and no record is
     lost by that. A reset of the line, and 60 seconds without a program on it,

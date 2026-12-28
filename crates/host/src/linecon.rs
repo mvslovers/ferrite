@@ -39,7 +39,7 @@ use std::thread;
 use ferrite_arch_s370::Io;
 use ferrite_devices::console::Ibm3215;
 
-use crate::outbox::{Client, outbox};
+use crate::outbox::{self, Client, outbox};
 use crate::telnet::{self, BREAK, DO, DONT, Event, IP, Parser, WILL, WONT};
 
 /// The longest line, in bytes as the client sends them: the largest count of
@@ -300,14 +300,14 @@ pub fn session(
     console.unit.lock().unwrap().set_ready(true);
     console.io.signal();
     let mut keyboard = Keyboard::default();
-    let mut input = stream.try_clone().ok();
+    let input = stream.try_clone().ok();
     loop {
         let event = match pending.pop_front() {
             Some(e) => e,
             None => {
-                let Some(s) = input.as_mut() else { break };
+                let Some(s) = input.as_ref() else { break };
                 let mut buf = [0u8; 4096];
-                match s.read(&mut buf) {
+                match outbox::read(s, &mut buf, &unread) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
                         pending.extend(parser.feed(&buf[..n]));

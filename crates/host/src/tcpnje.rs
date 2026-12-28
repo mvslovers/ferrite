@@ -85,7 +85,7 @@ use std::time::{Duration, Instant};
 use ferrite_devices::ibm2703::{Call, Line, Wrote};
 
 use crate::seldom::Seldom;
-use held::{Held, MOST, Place, Shared};
+use held::{Held, MOST, Place, Reading, Shared};
 use station::{Action, Parser, Station};
 use wire::{CONTROL, Control, HEADER, Kind};
 
@@ -899,7 +899,8 @@ fn open(e: &Endpoint) -> Result<TcpStream, (String, Option<u8>)> {
 
 /// Reads the blocks of the connection of number `n` until it ends; no more
 /// than [`Held`] has room for.
-fn blocks(mut s: TcpStream, n: u64, held: &Arc<Held>, tx: &Sender<Message>) {
+fn blocks(stream: TcpStream, n: u64, held: &Arc<Held>, tx: &Sender<Message>) {
+    let mut s = Reading { stream, held };
     let why = loop {
         let mut h = [0u8; HEADER];
         if let Err(e) = s.read_exact(&mut h) {
