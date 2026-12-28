@@ -494,3 +494,57 @@ fn the_consoles_and_the_tn3270_sessions_of_the_run_through_its_se() {
     seen.extend(said.iter());
     assert!(status.success(), "{status}: {seen:?}");
 }
+
+/// A signal while the SE powers the CPC off, which lasts longer than the
+/// end of the run waits for it: somebody ordered this end, so the exit
+/// code is 0 and FE0240W does not come (D266), whether the signal begins
+/// the end or a `quit` did before it. CPU 0 is held to make it last: the
+/// loop of the commands waits 2 s for it, the end 5 s more (`SETTLE`).
+#[cfg(unix)]
+#[test]
+fn a_signal_while_the_se_powers_the_cpc_off_leaves_exit_code_0() {
+    let run = |quit: bool| {
+        let d = directory(&format!("run-api-signal-{quit}"));
+        common::cpc(&d);
+        let toml = std::fs::read_to_string(d.join("cpc.toml")).unwrap();
+        std::fs::write(
+            d.join("cpc.toml"),
+            toml + "\n[se]\nlisten = \"127.0.0.1:0\"\n",
+        )
+        .unwrap();
+        let hold = Duration::from_millis(9_000);
+        let (mut child, said) =
+            common::start_env(&d, &["--api"], &[("FERRITE_TEST_HOLD", "0:9000")]);
+        let mut seen = Vec::new();
+        let api = se_api(&d, &said, &mut seen);
+        until_line(&said, &mut seen, "FE0321I ");
+        let held = Instant::now();
+        let (status, body) = send(
+            api,
+            "POST",
+            "/api/v1/cpcs/SIGTERM/power-off",
+            r#"{"force":true}"#,
+        );
+        assert_eq!(status, 202, "{body}");
+        thread::sleep(Duration::from_millis(300));
+        if quit {
+            writeln!(child.stdin.as_mut().unwrap(), "quit").unwrap();
+            thread::sleep(Duration::from_millis(300));
+        }
+        common::sigterm(&child);
+        let status = common::ended(&mut child, &seen);
+        seen.extend(said.iter());
+        // The power-off did last that long.
+        assert!(held.elapsed() + Duration::from_millis(500) > hold);
+        assert_eq!(status.code(), Some(0), "quit {quit}: {seen:?}");
+        let has = |m: &str| seen.iter().any(|l| l.starts_with(m));
+        assert!(!has("FE0240W"), "quit {quit}: {seen:?}");
+        assert_eq!(has("FE0224W SIGTERM"), quit, "{seen:?}");
+        assert_eq!(has("FE0223I SIGTERM"), !quit, "{seen:?}");
+    };
+    // Side by side, as each waits for its CPU.
+    thread::scope(|s| {
+        s.spawn(|| run(false));
+        s.spawn(|| run(true));
+    });
+}
