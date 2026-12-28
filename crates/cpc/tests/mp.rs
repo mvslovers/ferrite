@@ -7,7 +7,7 @@ use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ferrite_arch_s370::{Psw, RunState};
+use ferrite_arch_s370::{Answer, Psw, RateControl, RunState};
 use ferrite_cpc::{Ended, Input, Machine, Report, Request, host_tod};
 use ferrite_mem::MainStorage;
 
@@ -234,5 +234,69 @@ fn no_cpu_runs_while_all_carry_out_one_thing() {
             );
             thread::sleep(Duration::from_micros(100));
         }
+    }
+}
+
+/// A CPU that another one starts, whose first instruction is DIAGNOSE
+/// X'008', asks the service element as any other: at the process position
+/// and at instruction step, where it stops with the answer.
+#[test]
+fn a_cpu_started_by_another_at_diagnose_8_asks_the_service_element() {
+    for rate in [RateControl::Process, RateControl::InstructionStep] {
+        let mem = MainStorage::new(64 * 1024);
+        // LA 3,1; SIGP 2,3,X'04' (start); a disabled wait.
+        mem.write(
+            0x800,
+            &[
+                0x41, 0x30, 0x00, 0x01, 0xAE, 0x23, 0x00, 0x04, 0x82, 0x00, 0x0F, 0x08,
+            ],
+        )
+        .unwrap();
+        // DIAG 3,4,8 of "HELP", and BC 15 to itself.
+        mem.write(0x900, &[0x83, 0x34, 0x00, 0x08, 0x47, 0xF0, 0x09, 0x04])
+            .unwrap();
+        mem.write(0xA00, &[0xC8, 0xC5, 0xD3, 0xD7]).unwrap();
+        mem.write(0xF08, &[0, 0x02, 0, 0, 0, 0xAA, 0xAA, 0xAA])
+            .unwrap();
+        let mut facilities = ferrite_arch_s370::S370_STANDARD_FACILITIES;
+        let diag8 = ferrite_arch_s370::S370_FACILITIES
+            .iter()
+            .find(|f| f.id == "diag8")
+            .unwrap();
+        facilities.insert(diag8.index);
+        let (reports, received) = channel();
+        let watch = reports.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_secs(10));
+            let _ = watch.send(Input::Operator("too late".into()));
+        });
+        let mut m = Machine::new(2, 0, facilities, host_tod(), mem, reports);
+        m.configuration().set_rate(Some(1), rate).unwrap();
+        m.with_cpu(1, |cpu, _| {
+            cpu.psw = Psw::from_bytes([0, 0, 0, 0, 0, 0, 0x09, 0x00]);
+            cpu.gpr[3] = 0xA00;
+            cpu.gpr[4] = 4;
+        });
+        m.with_cpu(0, |cpu, _| {
+            cpu.psw = Psw::from_bytes([0, 0, 0, 0, 0, 0, 0x08, 0x00]);
+            cpu.state = RunState::Operating;
+        });
+        let id = loop {
+            match m.next(&received, &[true, true]) {
+                Some(Request::Diagnose { cpu: 1, request }) => break request.id,
+                Some(Request::Command(_)) => panic!("{rate:?}: no DIAGNOSE"),
+                _ => {}
+            }
+        };
+        // While it waits the CPU still carries out jobs.
+        assert!(m.with_cpu(1, |cpu, _| cpu.awaits_answer()));
+        m.answer(1, id, Answer::default());
+        let (state, address) = m.with_cpu(1, |cpu, _| (cpu.state, cpu.psw.address));
+        assert_eq!(address, 0x904, "{rate:?}");
+        let expected = match rate {
+            RateControl::Process => RunState::Operating,
+            RateControl::InstructionStep => RunState::Stopped,
+        };
+        assert_eq!(state, expected, "{rate:?}");
     }
 }

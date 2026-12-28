@@ -6,7 +6,7 @@
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-use ferrite_arch_s370::{Psw, RunState, S370_STANDARD_FACILITIES};
+use ferrite_arch_s370::{Psw, RateControl, RunState, S370_STANDARD_FACILITIES};
 use ferrite_cpc::{Machine, host_tod};
 use ferrite_mem::MainStorage;
 
@@ -117,4 +117,28 @@ fn the_jobs_after_a_stop_come_at_once() {
         slowest = slowest.max(began.elapsed());
     }
     assert!(slowest < Duration::from_millis(200), "{slowest:?}");
+}
+
+/// A restart from the stopped state at instruction step is a step: the
+/// interruption, one instruction, the stop. A job after it finds all of it
+/// done, not the CPU operating between the interruption and the
+/// instruction.
+#[test]
+fn a_job_after_a_restart_at_instruction_step_finds_the_step_ended() {
+    let m = machine();
+    m.configuration()
+        .set_rate(Some(0), RateControl::InstructionStep)
+        .unwrap();
+    let hold = m.hold(0);
+    let restart = m.queue(0, |c, _| c.restart(), || {});
+    let state = m.queue(0, |c, _| (c.state, c.stepped().cloned()), || {});
+    drop(hold);
+    let until = Instant::now() + LONG;
+    assert_eq!(restart.within(until), Some(()));
+    let (state, step) = state.within(until).unwrap();
+    assert_eq!(state, RunState::Stopped);
+    let step = step.expect("the step's record");
+    assert_eq!(step.before.len(), 1, "{step:?}");
+    assert_eq!(step.executed.len(), 1, "{step:?}");
+    assert_eq!(step.executed[0].address, 0x800);
 }

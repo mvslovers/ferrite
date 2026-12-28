@@ -53,6 +53,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - A step whose instruction is the operator command of DIAGNOSE X'008' ends
   with it. The CPU executed one more instruction before it stopped.
 - A step in a disabled wait is told by FE0211I each time, as any other is.
+- A restart at instruction step is one step for whoever asks: a `status`, or
+  the Support Element's answer to the restart, could show the CPU operating
+  at the new PSW, just before it executed the step's instruction.
+- A CPU that another one starts with SIGNAL PROCESSOR no longer hangs where
+  its first instruction is the operator command of DIAGNOSE X'008'.
 
 ## [1.1.0] - 2026-12-27
 
