@@ -1,0 +1,17 @@
+*** 2026-12-28 20:20:52 +00:00, CPC VMDEV, ferrite 1.1.0 (6688cba, x86_64-unknown-linux-gnu, rustc 1.100.1)
+*** This log has what the console printed and what was typed, and passwords can be
+*** among it. Look through it before you give it to somebody.
+20:20:52  FE0004I ferrite 1.1.0 (6688cba, x86_64-unknown-linux-gnu, rustc 1.100.1)
+
+20:20:58  20:20:58 CP
+20:20:59  ==> c i 3f750 real
+20:20:59  FE0317I compare 1: instruction 03F750 real, stop
+20:21:00  ==> /query time
+20:21:00  FE0502I 009: REQUEST pressed, the line goes to the next read
+20:21:00  FE0236I the CPU stopped by compare 1: instruction 03F750 real, PSW 000C1000 0003F750
+20:21:01  ==> dg
+20:21:01  FE0306I GPR 0-3 00000000 00F13000 00000404 00014950
+20:21:01          GPR 4-7 8000545E 00000000 00000000 00028E18
+20:21:01          GPR 8-B 00014950 00F13000 00F05A40 000505C8
+20:21:01          GPR C-F 0003F750 FFFFF998 FFFFFA58 0003F750
+20:21:02  ==> s

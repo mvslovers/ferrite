@@ -54,6 +54,51 @@ With #cmd("/") the CPC directory can move to another host.
 
 #cmd("FERRITE_HOME") does not move the tokens. Their files end in #cmd(".se.token").
 
+== A CPC in a Place of Your Own <ug-windows-own-place>
+
+#idx("CPC directory", "in a place of your own")
+#idx("ferrite cpc new", "--dir")
+#idx("ferrite cpc new", "--standalone")
+Ferrite puts its CPCs below #cmd("%LOCALAPPDATA%"), a directory that the Explorer hides, and that is easy to
+forget in a backup. You can have a CPC wherever you like, for example one directory for each system that you
+work on:
+
+#screen("PS> ferrite cpc new VMDEV --from vm370ce --fetch --dir D:\\VMDEV --standalone
+PS> ferrite run D:\\VMDEV")
+
+#cmd("--dir") names the directory for the CPC. It must not exist yet. #cmd("--standalone") puts the
+volumes of the release into it too. Without this option they stay in the shared library below #cmd("%LOCALAPPDATA%"), and the CPC does not
+run without them.
+
+Now everything that you may want to look at or change is in #cmd("D:\\VMDEV"): #cmd("cpc.toml") and
+#cmd("emio.toml"), the volumes in #cmd("images"), printed output in #cmd("printers"), the log of the runs in #cmd("logs"),
+and each dump that you take. Outside the directory there are only these:
+
+- the downloaded release, in #cmd("%LOCALAPPDATA%\\Ferrite\\downloads"). You may delete it, or keep it for the next CPC of
+  this system, which then needs no #cmd("--fetch")\;
+- the token of the Support Element, and a note about each one that runs, if you use #cmd("ferrite se").
+
+Give the directory where this book gives the name of a CPC to the command #cmd("ferrite"). The name alone works
+only for a CPC in the usual place.
+
+*To back it up*, end the run and copy the whole directory. *To move it*, end the run and move it, to
+another disk or another computer. Nothing in it has to be changed:
+
+#screen("PS> Copy-Item -Recurse D:\\VMDEV D:\\VMDEV-backup
+PS> Move-Item D:\\VMDEV D:\\Work\\VMDEV
+PS> ferrite run D:\\Work\\VMDEV")
+
+A copy has the same ports as the original, so do not run both at once (@ug-own-second).
+
+A CPC of this kind takes a few hundred megabytes more, as it does not share the volumes of the release with
+others. There are two other ways:
+
+- *Everything of Ferrite in another place*, for example because the disk C: is small. Set #cmd("FERRITE_HOME"),
+  as shown in @ug-windows-shell. The CPCs still share their volumes, and you go on using their names. CPCs that you have already
+  stay where they are, and Ferrite no longer finds them by name.
+- *Only some parts in another place*, such as the volumes or the dumps. Name the directories for them in
+  #cmd("ferrite.toml"), as @ug-media-roots shows. They count for CPCs that you make from then on.
+
 == The Firewall <ug-windows-firewall>
 
 #idx("firewall", "of Windows")

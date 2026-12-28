@@ -544,7 +544,7 @@ pub const TOPICS: &[Topic] = &[
         forms: &[("quit [force]", "end, closing all media")],
         operands: &[(
             "force",
-            "without the question that a quit typed asks once while a system is up",
+            "also while a system is up: without it a quit that is typed asks once then, and one by ferritectl do is refused",
         )],
         examples: &[("quit", "end; type it again if it asks")],
     },

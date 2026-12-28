@@ -213,16 +213,24 @@ You type these in the window of #cmd("ferrite run"). @ug-run explains them, and
       the name.],
     [#cmd("devinit 480 *")], [#cmd("unmount 480")], [],
     [#cmd("psw"), #cmd("gpr"), #cmd("cr")], [#cmd("display psw"),
-      #cmd("display gpr"), #cmd("display cr")], [#cmd("status") has the PSW
-      too.],
-    [#cmd("r") #var("address")], [#cmd("display storage real") #var("address")],
-      [],
+      #cmd("display gpr"), #cmd("display cr")], [In short #cmd("dp"),
+      #cmd("dg"), #cmd("dc"). #cmd("status") has the PSW too.],
+    [#cmd("r") #var("address")], [#cmd("dr") #var("address")],
+      [#cmd("display storage real"). The length after a point is the same,
+      as in #cmd("dr 1000.20").],
     [#cmd("abs") #var("address"), #cmd("v") #var("address")],
-      [the same with #cmd("absolute") or #cmd("virtual")], [],
-    [#cmd("b") #var("address")], [#cmd("compare instruction") \ #var("address")],
-      [Stops the CPU at an instruction.],
+      [#cmd("da") #var("address"), #cmd("dv") #var("address")],
+      [#cmd("display storage absolute") and #cmd("virtual").],
+    [#cmd("r") #var("address")#cmd("=")#var("data")],
+      [#cmd("ar") #var("address data")], [#cmd("alter storage real"), with all
+      CPUs stopped. #cmd("aa") and #cmd("av") for the other two.],
+    [#cmd("b") #var("address")], [#cmd("c i") #var("address")],
+      [#cmd("compare instruction"). Stops the CPU at an instruction.],
     [#cmd("b-") #var("address")], [#cmd("compare off")], [Ends it. With several,
       add the number of the compare.],
+    [#cmd("s+"), then #cmd("start")], [#cmd("rate step"), then #cmd("s")], [One
+      instruction for each #cmd("s"), which stands for #cmd("start").
+      @ug-run-debug shows a session.],
     [#cmd("savecore") #var("file")], [#cmd("dump") #var("file")], [Writes all of
       storage, and two more files with the storage keys and the CPUs.],
     [#cmd("script") #var("file")], [#cmd("script") #var("file")], [In Ferrite's

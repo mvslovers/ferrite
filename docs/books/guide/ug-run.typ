@@ -87,9 +87,13 @@ The command #cmd("cancel") is the cancel key of this typewriter. It ends the
 line that the system waits for without sending it.
 
 #idx("help")
-#cmd("help") lists all commands of Ferrite:
+#cmd("help") lists all commands of Ferrite. The letters in parentheses are
+short forms, which you may type instead:
 
-#shot("ug-run/help", "…", ("display psw|gpr", "quit typed"))
+#shot("ug-run/help")
+
+#cmd("help") and a command, as in #cmd("help mount"), explains this command
+alone, with its operands and some examples to copy.
 
 #idx("status")
 #cmd("status") shows each CPU, with its state and its PSW, and how many
@@ -242,11 +246,10 @@ console has failed: it moves to another console, and if there is none, it no
 longer takes your commands. VM/370 logs its operator off after
 #cmd("interrupt"), and after #cmd("restart") it ends and loads itself again.]
 
-There are more commands, for people who look into a system: #cmd("display")
-shows storage and registers, #cmd("alter") changes them, #cmd("compare") and
-#cmd("rate step") stop at an address or after each instruction, and
-#cmd("dump") writes all of storage to a file. #cmd("help") names them, and
-#cmd("docs/reference/commands.md") describes them.
+There are more commands, for people who look into a system: they show and
+change storage and registers, and stop at an address or after each instruction.
+@ug-run-debug shows how to work with them. #cmd("docs/reference/commands.md") in
+Ferrite's repository describes every command in full.
 
 == Ending a Run <ug-run-end>
 
@@ -368,3 +371,261 @@ This is for your own shell scripts, for a log in a file, and for terminals that
 cannot show the window. When the input comes from a pipe or a file,
 #cmd("quit") does not ask. At the end of the input the run goes on until all
 CPUs have stopped, so that a system that shuts itself down can finish.
+
+== The Log of a Run <ug-run-log>
+
+#idx("log", "of ferrite run")
+#idx("run.log")
+The window keeps its last 10,000 lines, and they are gone when the run ends. So Ferrite also
+writes everything to a file, #cmd("logs/run.log") in the CPC directory: its own messages, what the
+console prints, and what you type. You need not switch it on. Each line has the time in front of
+it, and #cmd("==>") marks what you typed. This is the beginning of a run, and a piece from the
+middle of it:
+
+#shot("ug-run/debug-log", ("*** 2026", "FE0004I"), "…", ("==> c i", end))
+
+The file grows while the CPC runs. Open a second terminal beside the first one, go to the CPC
+directory, and follow the file there:
+
+#screen("$ tail -F logs/run.log")
+
+In PowerShell the same is #cmd("Get-Content logs\\run.log -Wait"). You can also open the file in an
+editor at any time. An editor such as Notepad shows it as it was at that moment; open it again to
+see more. In this way an earlier display of storage stays in view while you go on in the window.
+
+The next run writes on in the same file. When it has 8 MiB, it becomes #cmd("run.log.1"), and a new
+one begins.
+
+#note[Passwords can be in this file: those that the system shows at its console, and those that you
+type there. Ferrite cannot tell them from other text. Look through the file before you give it to
+somebody. If you do not want the log, put #cmd("run_log = false") into the section
+#cmd("[diagnostics]") of #cmd("cpc.toml").]
+
+== Debugging a System <ug-run-debug>
+
+#idx("debugging")
+With Ferrite you can stop the CPU at an instruction of your choice, look at registers and storage,
+go on instruction by instruction, change something, and let the system run again. This section does
+all of it once, in VM/370 Community Edition. The example is a small one that you can repeat in a few
+minutes: the operator enters #cmd("QUERY TIME"), and we catch the control program, CP, just before
+it writes the answer. To follow it, make a CPC as in @ug-vm-vm370 and run it. The addresses in your
+system may be others.
+
+What you do here, you do to the whole machine. When the CPU is stopped, every user of VM and
+every job of MVS stands still. The clocks go on. So use a system that nobody else needs at the
+moment.
+
+=== Short Forms <ug-run-debug-short>
+
+#idx("short forms of commands")
+#idx("commands", "short forms")
+You type the same few commands again and again when you debug, so these have short forms:
+
+#tab(caption: [Short forms for debugging])[
+  #table(columns: (1.35in, 2.1in, 1fr),
+    table.header([You type], [It stands for], [What it does]),
+    [#cmd("dr 3f750.20")], [#cmd("display storage real")], [Shows storage: X'20' bytes from
+      the address 3F750 on.],
+    [#cmd("dv"), #cmd("da")], [#cmd("display storage virtual"), #cmd("absolute")], [The same, for the
+      other kinds of address.],
+    [#cmd("dp"), #cmd("dg"), #cmd("dc"), #cmd("df")], [#cmd("display psw"), #cmd("gpr"), #cmd("cr"),
+      #cmd("fpr")], [Shows the PSW, or the general, control or floating-point registers.],
+    [#cmd("dk 3f000")], [#cmd("display key")], [Shows storage keys.],
+    [#cmd("ar"), #cmd("av"), #cmd("aa")], [#cmd("alter storage real"), #cmd("virtual"),
+      #cmd("absolute")], [Changes storage.],
+    [#cmd("a gpr 0 00000011")], [#cmd("alter gpr")], [Changes registers, here register 0.],
+    [#cmd("c i 3f750 real")], [#cmd("compare instruction")], [Stops the CPU at an address.],
+    [#cmd("s")], [#cmd("start")], [Lets the CPU go on.],
+    [#cmd("h dr")], [#cmd("help")], [Explains a command.],
+  )
+]
+
+Addresses and lengths are hexadecimal. The length follows the address after a point, as in CP's own
+commands; without one you get X'40' bytes. #cmd("stop"), #cmd("rate"), #cmd("dump") and the commands that
+end or load a system have no short form.
+
+If you have forgotten what a command takes, ask #cmd("help"), as in #cmd("help dr").
+
+=== Which Kind of Address <ug-run-debug-addresses>
+
+#idx("address", "real, virtual, absolute")
+Storage has three kinds of address, and the command says which one you mean:
+
+#deflist(width: 0.9in,
+  [Virtual (#cmd("dv"))], [What a program sees that runs with address translation. Nearly everything in
+    MVS does, and so does every program in a virtual machine of VM. Ferrite translates the address as the
+    CPU would do it at this moment. After a stop these are the addresses of the program that was stopped.],
+  [Real (#cmd("dr"))], [What the CPU uses without translation. CP runs in this way, so for CP it is the right
+    one. The addresses in channel programs and in page tables are real too.],
+  [Absolute (#cmd("da"))], [The place in the storage of the machine. It differs from the real address only in
+    the first 4 KiB and in one other block of this size: each CPU has its own prefix, so that two CPUs do not
+    share their PSWs at location 0. Take it when you look at the storage of one CPU from another.],
+)
+
+#idx("PSW", "reading")
+The PSW tells you which one you need. Look at its second digit: with 4 to 7 translation is on, with 0 to 3
+it is off. #cmd("000C1000 0003F750") is CP without translation, so you take #cmd("dr").
+#cmd("07ED0000 00020034") is a program with translation, so you take #cmd("dv"). This holds for the PSW in EC
+mode, which MVS and VM use themselves. The last six digits are the address of the next instruction.
+
+=== Stopping at an Instruction <ug-run-debug-stop>
+
+#idx("address compare", "example of")
+#idx("LOCATE command of CP")
+First you need an address. CP has a routine that writes a line to a terminal, with the name
+DMKQCNWT. In VM/370 Community Edition the command #cmd("LOCATE") tells you where it is. Get the
+attention of CP with a slash alone, then ask:
+
+#screen("/
+/locate dmkqcnwt")
+
+#shot("ug-run/debug-stop", "DMKQCNWT =")
+
+#cmd("RESIDENT") is good news: this part of CP is always at the same place. A module that is
+#cmd("PAGEABLE") can be somewhere else the next time. For other systems take the address from a load map or a
+listing.
+
+Now set the compare. Get the attention of CP before that, so that its answer to the attention does not stop the CPU:
+
+#screen("/
+c i 3f750 real
+/query time")
+
+#shot("ug-run/debug-stop", ("==> c i", end))
+
+#cmd("real") says which kind of address this is. CP is at real addresses, so only CP stops the CPU here.
+Without the word the compare takes the address as each program uses it, and it would also stop when a program in some
+virtual machine comes to its own address 3F750.
+
+#cmd("FE0236I") says that the CPU has come to the address and has stopped _before_ the instruction there. Now you
+can look at everything in peace. For DMKQCNWT register 1 has the address of the text, and register 0 its length.
+
+The first time the length is 0. That is an empty line, and not what we are looking for. #cmd("s") lets CP go
+on, and at once it stops again: this time the length is X'24', and the address is F0E908. A compare stays until
+you end it, so you will often enter #cmd("s") a few times until the right call comes.
+
+=== Looking, and Going On Step by Step <ug-run-debug-step>
+
+#idx("rate step", "example of")
+CP runs without translation, so #cmd("dr") shows the text. After #cmd("rate step") each
+#cmd("s") executes one instruction:
+
+#shot("ug-run/debug-step")
+
+There it is, the answer that nobody has seen yet. A display of storage begins at a multiple of 16, and has the
+text at the right.
+
+Each step tells you what the CPU has done. Below #cmd("FE0211I") you find the address of the instruction, its bytes, and
+the instruction as you would write it in Assembler, with decimal numbers. Then come the registers that it used, and an
+arrow where it changed one:
+
+- #cmd("STM") has stored the registers 0 to 11 at 16 bytes behind the address in register 13. That address is
+  FFF9F8, as the CPU uses only the last six digits, so they are at FFFA08. #cmd("dr") shows them there.
+- #cmd("L") has changed register 12 from 3F750 to 3F5F8.
+
+The PSW in the first line is already that of the next instruction. To repeat a step, press the key Up and then Enter.
+
+While you step, the CPU can never run away: it executes one instruction for each #cmd("s") and nothing
+more, wherever the program goes. If an interruption comes between two instructions, the CPU takes it, as it
+always does, and the step shows it with a line such as #cmd("external interruption 1004"). You are
+then in the interruption handler of the system.
+
+#idx("compare", "after a step")
+You need not step through everything. If you know where it becomes interesting, set another compare there, enter
+#cmd("rate process") and #cmd("s"), and the CPU runs up to that address.
+
+=== Changing Something <ug-run-debug-alter>
+
+#idx("alter", "example of")
+The text is still in storage, and CP has not written it yet. So we can change it. #cmd("ar") takes an address and
+the new bytes, in hexadecimal and in EBCDIC; C3D3D6C3 D2407A is #cmd("CLOCK :"):
+
+#shot("ug-run/debug-alter")
+
+#cmd("rate process") ends the steps, and #cmd("s") lets CP run. The compare is still there, so the CPU stops at
+the second line of the answer, which has a length of X'36'. This time we change the register: with a length of X'11' CP should write
+only the first 17 characters.
+
+Both changes are in what the operator gets. The first line begins with #cmd("CLOCK"), and the second one ends after
+the time. You see also how long we have looked at it: the time in front of the line is that of the writing.
+
+#cmd("compare off") ends the compare. #cmd("c") alone lists those that are set. Always end them when you are
+done, or the system stops again when nobody expects it.
+
+=== Writing Down Instead of Stopping <ug-run-debug-trace>
+
+#idx("compare", "with trace")
+#idx("display trace")
+Sometimes a stop is no help: the routine is called a thousand times, or the fault goes away when the
+system waits. Put #cmd("trace") at the end of the compare. The CPU then runs on, and Ferrite writes down
+the PSW and the general registers each time:
+
+#shot("ug-run/debug-trace")
+
+The registers stand in their order, from 0 to 15. In the last two entries you recognize the two lines of the answer, by their lengths X'24' and
+X'36' in register 0.
+
+#cmd("display trace") and a number shows the last entries, up to that number. #cmd("dump") writes the whole trace to a file, here
+#cmd("qcn.trace"), beside the storage, the storage keys and the registers of all CPUs
+(@ug-trouble-dump). So you can end the run, or let the system go on, and look for the fault later.
+
+#idx("compare", "kinds of")
+A compare can wait for something else than an instruction. The most useful one is #cmd("c s"), which stands for
+#cmd("compare store"): the CPU stops when it has changed the storage at an address. With it you find out who
+destroys a field. The control blocks of CP are at real addresses too, so put #cmd("real") behind the address of one.
+#cmd("help compare") shows all kinds.
+
+=== A Program in a Virtual Machine <ug-run-debug-guest>
+
+#idx("guest", "debugging")
+#idx("debugging", "a program under VM")
+Ferrite is the machine. It knows nothing of the users of VM and does not see which one of them the CPU is working for.
+This has consequences when you debug a program under CMS, or a guest system.
+
+The user CMSUSER has a small program, HELLO, whose main routine begins at the address 20034. We set a compare
+there, and the user starts the program:
+
+#shot("ug-run/debug-guest", ("==> c i", "PSW 07ED"), ("==> dv", "020050 (absolute"))
+
+The PSW has translation on, so #cmd("dv") shows the program. You recognize it by the name #cmd("MAIN") at the right. In parentheses is
+the real address, 9AF030, where CP has put this page. At the real address 20030, which #cmd("dr") shows, there is
+something else, a part of CP.
+
+- *A compare without #cmd("real") stops for everybody.* Each virtual machine has an address 20034 of its own. The CPU stops whichever of them
+  executes an instruction there, and also for CP itself. Look at the PSW and the storage first to see whether it is your
+  program. If not, enter #cmd("s").
+
+- *You can give the real address.* When the program is in storage, #cmd("c i 9af034 real") stops for this
+  one page only. It is right until CP moves the page to another place.
+
+- *Steps lead into CP.* While you look, the clocks go on, and a time that CP has set runs out. The next step
+  then takes the external interruption for it, and you are in CP:
+
+  #shot("ug-run/debug-guest", "==> rate step", ("==> s", "GPR 12"))
+
+  Enter #cmd("rate process") and #cmd("s"). CP comes back to the program by itself, and in our case
+  the CPU stopped at 20034 once more, as the instruction there had not been executed yet. If you have already gone past
+  the address of the compare, the program runs on to its end. So set the next compare further on in the program first.
+
+#idx("ADSTOP command of CP")
+For a program in one virtual machine, CP's own commands are often the better tool. They stop only this machine,
+and nobody else notices. The user loads the program, sets the stop, and starts it:
+
+#screen("load hello
+cp adstop 20034
+start")
+
+The display then shows #cmd("ADSTOP AT 020034") and #cmd("CP READ"). Here #cmd("display g0-3") shows registers,
+and #cmd("begin") goes on. ADSTOP puts an instruction of its own into the program, so the program must be loaded before.
+The compare of Ferrite changes nothing in storage, and you can set it at any time. Take it for CP itself, for what
+happens between CP and a guest, and wherever CP's commands do not reach.
+
+=== With MVS, and with Two CPUs <ug-run-debug-mvs>
+
+#idx("CPU", "two")
+All of this works with MVS too. Take #cmd("dv") there, as MVS runs with translation. What has been said of the virtual machines
+holds for its address spaces: the same address is a different place in each of them, except in the areas that all of them share.
+
+MVS/CE has two CPUs. A compare stops the CPU that comes to the address, and the other one runs on. If both are to stand
+still, put #cmd("stop all") at the end, as in #cmd("c i c998 stop all"). To look at the second CPU, add #cmd("cpu 1") to
+the command, as in #cmd("dg cpu 1"). #cmd("alter") for storage needs all CPUs stopped. @ug-trouble-inside has an example with MVS.

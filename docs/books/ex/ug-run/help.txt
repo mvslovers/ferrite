@@ -1,30 +1,35 @@
-        display storage absolute|real|virtual ADDR [LEN] [cpu N]
-                                   storage in hex and EBCDIC (real: the CPU's
-                                   prefix; virtual: its CR0 and CR1)
-        display key ADDR [LEN]     the storage keys of the 2K blocks
+==> help
+FE0305I The commands, their short forms in parentheses:
+        /<text>                    type a line at the integrated console
+        cancel                     press CANCEL at the integrated console
+        start [cpu]                start a CPU, or those stopped (s)
+        stop [cpu]                 stop a CPU, or all
+        restart [cpu]              PSW restart
+        interrupt [cpu]            the interrupt key
+        checkstop [cpu]            put a CPU into the check-stop state
+        load [profile] ...         load (IPL) by a load profile
+        reset normal|clear         system reset
+        mount <device> <file> ...  place a deck in a reader, or mount a tape
+        unmount <device>           unload a tape
+        offload <device>           a disk's usage counts owe an offload
+        fault <device> ...         errors of a disk's medium: set, list, clear
+        status [cpu]               each CPU's state, PSW and rate control
+        compare ...                address compares: set, list, end (c)
+        rate step|process [cpu N]  execute step by step, or run
+        display storage ...        storage in hex and EBCDIC (da, dr, dv)
+        display key ADDR[.LEN]     storage keys (dk)
         display psw|gpr|cr|fpr|prefix|timer|ckc [cpu N]
-                                   a CPU's register (CPU 0 without an address)
-        display cpu [N]            all of a CPU, or of each CPU
-        display trace [N]          the last N entries of the compares' trace (20)
-        alter storage absolute|real|virtual ADDR HEX [cpu N]
-                                   store the bytes HEX from ADDR, every CPU
-                                   stopped (real: the CPU's prefix; virtual:
-                                   its CR0 and CR1)
-        alter psw|gpr|cr|fpr|prefix|timer|ckc [R] HEX ... [cpu N]
-                                   a stopped CPU's registers, from register R
-                                   (0 without): 8 hex digits for each GPR, CR
-                                   and the prefix, 16 for the PSW, each FPR,
-                                   the CPU timer and the clock comparator
-        store status [cpu N]       store a stopped CPU's status at X'D8'-X'1FF'
-        dump FILE                  all of storage to FILE, the keys to FILE.keys,
-                                   the CPUs' states to FILE.txt, the compares'
-                                   trace to FILE.trace
-        script FILE                run the steps of FILE in the background: commands,
-                                   /text, pause N, wait TEXT [SECONDS],
-                                   reply TEXT ANSWER, # comments
-        sh COMMAND                 a host shell command in the CPC directory, with
-                                   [diag8] shell = true in cpc.toml
-        quit [force]               end, closing all media; while a system is up
-                                   a quit typed asks once, quit force does not
- Ferrite  MVSCE  |  CPU0 operating, CPU1 operating  |  0.0 million/s
-==>
+                                   a CPU's registers (dp, dg, dc, df)
+        display cpu [N]            all of a CPU, or of each
+        display trace [N]          the trace of the compares
+        alter storage ...          change storage, CPUs stopped (aa, ar, av)
+        alter psw|gpr|cr|fpr|prefix|timer|ckc ...
+                                   change a stopped CPU's registers
+        store status [cpu N]       store a stopped CPU's status
+        dump FILE                  write all of storage to files
+        script FILE                run the commands of a file
+        sh COMMAND                 a host shell command
+        help [COMMAND]             the commands, or one with examples (h)
+        quit [force]               end, closing all media
+        d is display, and a is alter.
+        help COMMAND shows operands and examples: help compare, help dr

@@ -249,7 +249,8 @@ jobs that were running are gone or run again. VM/370 asks how to start (@ug-vm-v
 
 #idx("display", "storage and registers")
 #idx("display psw")
-You can look at the machine as the operator could at its panel. Stop it first, or what you see
+You can look at the machine as the operator could at its panel. This section shows the commands on
+MVS, in short. @ug-run-debug takes you through a whole session, and has the short forms. Stop it first, or what you see
 changes while you read. #cmd("stop") stops all CPUs:
 
 #shot("ug-trouble/display", ("==> stop", end))

@@ -1,0 +1,37 @@
+==> c i 20034
+FE0317I compare 1: instruction 020034 logical, stop
+FE0236I the CPU stopped by compare 1: instruction 020034 logical, PSW 07ED0000 00020034
+==> dv 20034.20
+FE0306I 020030 (real 9AF030, absolute 9AF030)  000200A8 47F0F00A 04D4C1C9 D50090EC  *...y.00..MAIN...*
+        020040 (real 9AF040, absolute 9AF040)  D00C18CF 58F0D04C 50D0F004 50F0D008  *}....0}<&}0.&0}.*
+        020050 (real 9AF050, absolute 9AF050)  18DF41F0 F06050FD 004C47F0 C02C0000  *...00-&..<.0{...*
+==> dr 20034.20
+FE0306I 020030 (absolute 020030)  00040000 20000408 00020030 00020030  *................*
+        020040 (absolute 020040)  00029B08 00000000 00000000 00000000  *................*
+        020050 (absolute 020050)  00000000 00000000 000403C8 00000000  *...........H....*
+==> rate step
+FE0318I rate control at instruction step
+==> s
+FE0301I start
+FE0211I the CPU stopped, instruction step, PSW 000C0000 00000954
+        external interruption 1004, new PSW 000C0000 00000950
+        000950  900F0B98      STM   0,15,2968(0)
+        GPR 0 00040134  1 0002CF3C  2 00000001  3 000003F0
+        GPR 4 00027DE2  5 000000FD  6 00000000  7 00000001
+        GPR 8 00000848  9 00000E08  10 00028918  11 0002CE00
+        GPR 12 00027E7A  13 0002CEE4  14 400287E0  15 00020034
+==> s
+FE0301I start
+FE0211I the CPU stopped, instruction step, PSW 000C1000 00000958
+        000954  96080348      OI    840(0),X'08'
+==> rate process
+FE0318I rate control at process
+==> s
+FE0301I start
+FE0236I the CPU stopped by compare 1: instruction 020034 logical, PSW 07ED0000 00020034
+==> c
+FE0317I compare 1: instruction 020034 logical, stop; 2 matches
+==> compare off
+FE0317I every compare ended
+==> s
+FE0301I start
