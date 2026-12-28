@@ -179,7 +179,8 @@ and a system that looks for it at 152 does not find it.
 
 The numbers of the channel path (01) and of the control unit (011) are not part of the device number. By them the
 statements refer to each other. Give a channel path the number of its channel, as the samples in this book do. For
-the channels 0 to 7 this always works; other path numbers are limited, as on the real machine. The number of a
+the channels 0 to 7 this works, but a byte multiplexer can only be on the paths 00 to 03. Other path numbers are
+limited too, as on the real machine. The number of a
 control unit is your choice.
 
 === The Four Statements <ug-own-iocds-statements>
@@ -247,7 +248,7 @@ The layout is that of a punched card, and it matters:
 
 - A statement begins after column 1. The samples begin in column 10.
 - If it does not fit in columns 1 to 71, end the line after a comma and put an #cmd("X") in
-  column 72. The next line goes on in column 16, not before.
+  column 72. The next line goes on exactly in column 16.
 - A line with an asterisk in column 1 is a comment.
 
 #note[Anything in column 72 continues a line, also in a comment. A comment that is too long swallows the
@@ -614,7 +615,8 @@ needed, so #cmd("cpc.toml") stays as it is. #cmd("FE0113I") names the second con
 #screen("FE0113I device 1A0: also at 2A0 (control unit 0F0), further channel paths to the drive")
 
 In DMKRIO this is the operand #cmd("ALTCU") of the device. The Community Edition has a control unit
-at 2A0 already, so this one statement is all that changes:
+at 2A0 already. So if you start from the DMKRIO of the release, without the change for #cmd("ALTCH") above, this one
+statement is all that changes:
 
 #screen("         RDEVICE  ADDRESS=(1A0,16),DEVTYPE=3380,ALTCU=2A0")
 
