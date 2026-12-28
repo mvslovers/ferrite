@@ -48,7 +48,8 @@
 
 This book shows how to install Ferrite and how to run a System/370 on it:
 how to make a CPC, load an operating system on it, operate it from a
-terminal or through its Support Element, change its configuration, bring a
+terminal or through its Support Element, change its configuration, choose the
+facilities of its CPU, bring a
 system over from Hercules, look after its disks and tapes, connect it to
 other systems, and find out what is wrong when it does not run. The complete
 lists of commands, configuration keys, devices and messages are in the
@@ -74,11 +75,12 @@ through a first session with MVS, and gives every command that you need there.
   [Chapter 4], [“Operating a CPC with ferrite run”.],
   [Chapter 5], [“The Support Element and ferritectl”.],
   [Chapter 6], [“Building Your Own CPC”.],
-  [Chapter 7], [“Moving Over from Hercules”.],
-  [Chapter 8], [“Disks, Tapes and Other Media”.],
-  [Chapter 9], [“Connections”.],
-  [Chapter 10], [“VM and Its Guests”.],
-  [Chapter 11], [“When Something Goes Wrong”.],
+  [Chapter 7], [“The Facilities of the CPU”.],
+  [Chapter 8], [“Moving Over from Hercules”.],
+  [Chapter 9], [“Disks, Tapes and Other Media”.],
+  [Chapter 10], [“Connections”.],
+  [Chapter 11], [“VM and Its Guests”.],
+  [Chapter 12], [“When Something Goes Wrong”.],
   [Appendix A], [“Ferrite on Windows”.],
   [Appendix B], [“Glossary”.],
 )
@@ -108,7 +110,8 @@ These are in Ferrite's repository, not in the archive with the programs:
   [#cmd("docs/reference/configuration.md")], [Every file and key of a CPC
     directory.],
   [#cmd("docs/reference/devices.md")], [The devices that Ferrite models.],
-  [#cmd("docs/reference/facilities.md")], [The facilities of the CPU.],
+  [#cmd("docs/reference/facilities.md")], [The facilities of the CPU, each with its
+    instructions, limits and manual.],
   [#cmd("docs/messages.md")], [Every message, with what to do about it.],
   [#cmd("docs/se-api/openapi.yaml")], [The API of the Support Element.],
   [#cmd("docs/known-limits.md")], [What Ferrite does not do.],
@@ -125,6 +128,7 @@ These are in Ferrite's repository, not in the archive with the programs:
 #part("ug-run.html", include "guide/ug-run.typ")
 #part("ug-se.html", include "guide/ug-se.typ")
 #part("ug-own.html", include "guide/ug-own.typ")
+#part("ug-facilities.html", include "guide/ug-facilities.typ")
 #part("ug-hercules.html", include "guide/ug-hercules.typ")
 #part("ug-media.html", include "guide/ug-media.typ")
 #part("ug-connect.html", include "guide/ug-connect.typ")

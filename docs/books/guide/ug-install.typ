@@ -83,7 +83,8 @@ no 3270 client: they go through Ferrite's own window.
 
 #idx("Linux")
 + Download the archive for your processor and the file with the same name and
-  #cmd(".sha256") at its end from the release's page.
+  #cmd(".sha256") at its end from the release's page. Your browser may ask whether to keep the file, as it does
+  not know it. Keep it: the next step shows whether it is the right one.
 
 + Check that the archive arrived whole:
 
@@ -114,7 +115,8 @@ operate CPCs of other hosts needs #cmd("ferritectl") alone.
 
 #idx("macOS")
 + Download the archive for macOS and its #cmd(".sha256") file from the
-  release's page.
+  release's page. Your browser may ask whether to keep the file, as it does
+  not know it. Keep it: the next step shows whether it is the right one.
 
 + Check the archive in a terminal, and unpack it:
 
@@ -145,7 +147,8 @@ $ install -m 755 ferrite ferritectl ~/.local/bin/")
 
 #idx("Windows", "installing")
 + Download the zip for Windows and its #cmd(".sha256") file from the release's
-  page.
+  page. Your browser may ask whether to keep the file, as it does
+  not know it. Keep it: the next step shows whether it is the right one.
 
 + Compare the checksum, in PowerShell, with the one in the #cmd(".sha256")
   file:
@@ -186,7 +189,10 @@ They are then in #cmd("target/release/"). Copy them to a directory on your
 == Checking the Installation <ug-install-check>
 
 #idx("version")
-Ask both programs for their version:
+#idx("double-click")
+Both programs belong in a terminal, on Windows in PowerShell. Do not start them with a double-click: they take their orders from the
+command line, and without one they only show how to use them. Open a terminal, and ask both for their
+version:
 
 #shot("ug-install/version")
 

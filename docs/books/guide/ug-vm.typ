@@ -111,8 +111,7 @@ CP finds the assists at its load. To see whether it uses them, ask at the consol
 
 A system uses them only if its CP was generated for them. The assists for CP must fit it too:
 #cmd("cp-assist") is for VM/370, and the CPs of the VM/SP line have #cmd("cp-assist-vmsp").
-#cmd("docs/reference/facilities.md") in Ferrite's repository says what each one does and for which
-system.
+@ug-facilities-assists says what each one does.
 
 == Building the CP Nucleus <ug-vm-nucleus>
 

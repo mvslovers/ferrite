@@ -26,7 +26,7 @@ These are the terms of this book, in the sense in which it uses them.
     it has ended, or when it cannot go on.],
   [Disk image], [A file on your host that holds the contents of a disk.],
   [EMIO map], [The file #cmd("emio.toml"). It connects each device with its backend.],
-  [Facility], [A feature of the CPU that a machine can have or not, such as an assist.],
+  [Facility], [A feature of the CPU that a machine can have or not, such as an assist (@ug-facilities).],
   [Guest], [An operating system that runs in a virtual machine of VM.],
   [Image], [An operating system on a CPC, with its volumes.],
   [IOCDS], [I/O configuration data set. The channels, control units and devices of a CPC, as the
