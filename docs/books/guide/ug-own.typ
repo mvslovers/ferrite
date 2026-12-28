@@ -121,8 +121,8 @@ change:
     (@ug-own-facilities).],
 )
 
-#cmd("model") is a remark. Nothing follows from it, except that the check of a
-system compares it with the model that the system was accepted on.
+#cmd("model") is mostly a remark. The check of a system compares it with the model that the system was accepted
+on, and with some models one facility cannot be removed (@ug-facilities-remove). Nothing else follows from it.
 
 After them come tables, each with its name in brackets. #cmd("[tn3270]") has the
 port for the displays, and #cmd("[se]") the address of the Support Element. A
@@ -663,46 +663,16 @@ the feature #cmd("ALTCTRL") for the second control unit.
 The number of paths that each control unit can have, and the features for more than two, are in
 #cmd("docs/reference/configuration.md").
 
-== Optional Facilities <ug-own-facilities>
+== Facilities <ug-own-facilities>
 
-#idx("facility")
-#idx("ferrite facilities")
-System/370 machines were not all alike. Beyond the base, a model could have
-facilities that others lacked, and an installation could order some of them. Ferrite
-has such a list, and #cmd("facilities") in #cmd("cpc.toml") chooses from it:
+#idx("cpc.toml", "facilities")
+System/370 machines were not all alike. Beyond the base, a model could have _facilities_ that others lacked, such
+as the assists for VM. #cmd("facilities") in #cmd("cpc.toml") says which ones this machine has beyond the standard:
 
 #screen("facilities = [\"tcpip\", \"diag8\"]")
 
-#cmd("ferrite facilities") lists them all, and #cmd("docs/reference/facilities.md")
-in Ferrite's repository describes each one. #cmd("standard") in the list means that every CPC has it,
-#cmd("optional") that you can add it, and #cmd("absent") that Ferrite does not
-have it, so that you cannot add it either. With the directory of a CPC behind it, the command also shows what is
-installed there.
-
-The templates have what their systems need. Add something only if a
-program asks for it. These are the ones that you may meet:
-
-#deflist(width: 1.9in,
-  [#cmd("tcpip")], [Hercules' instruction for TCP/IP. FTP and Web servers for
-    MVS 3.8j use it (@ug-connect-tcpip).],
-  [#cmd("diag8")], [Lets a program in the system give commands to Ferrite. The
-    shutdown procedures of MVS/CE, TK4- and TK5 use it.],
-  [#cmd("hercules-370-extension")], [Later instructions that Hercules offers to
-    S/370 programs. Some programs on TK5 need them.],
-  [#cmd("mvs-assists")], [The assists that later releases of MVS want. The template
-    of TK4- has them.],
-  [#cmd("vm-assist"), #cmd("cp-assist")], [The assists for VM/370, which make its
-    guests faster. The template of VM/370 Community Edition has them.],
-)
-
-A facility that requires another one installs that one with it, and a message says
-so. A name that is not in the list stops the start, and the message has all
-names.
-
-#idx("diag8", "and the host's shell")
-#note[#cmd("diag8") can go further, and let programs in the system run commands of
-your host, with your rights. This is off, and a system cannot turn it on. Set
-#cmd("shell = true") under #cmd("[diag8]") only for a system that you trust.]
+The templates have what their systems need, so leave this line as it is until a program or a system asks for
+more. @ug-facilities shows how you notice that, how to add or remove a facility, and what each one is for.
 
 == Two CPUs <ug-own-mp>
 

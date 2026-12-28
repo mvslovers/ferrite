@@ -136,7 +136,7 @@ of your host nevertheless.
 #idx("FTP")
 #idx("tcpip", "facility")
 *An instruction that Hercules introduced.* Programs such as the FTP and HTTP servers of
-MVS/CE and TK5 use it. The facility #cmd("tcpip") switches it on, and the templates of
+MVS/CE and TK5 use it. The facility #cmd("tcpip") (@ug-facilities-host) switches it on, and the templates of
 these systems have it. There is nothing to set up. Start the FTP server of MVS/CE at the
 command line:
 

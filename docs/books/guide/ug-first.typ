@@ -59,7 +59,7 @@ what differs from the release as it runs on Hercules.
 #idx("ferrite run", "first use")
 #idx("IEA101A")
 + Give the terminal at least 80 columns and 24 lines, better 100 and 30.
-  Start the CPC:
+  Start the CPC by typing the command there, not with a double-click on the program:
 
   #shot("ug-first/run-start")
 

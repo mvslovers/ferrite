@@ -11,6 +11,8 @@ command here.
 Ferrite is two programs: `ferrite`, the emulator with its SE, and
 `ferritectl`, the operator's commands for an SE. An archive of a release
 holds both; the [README](../README.md#installing) says what to do with it.
+Type every command of this page in a terminal; a double-click on
+`ferrite` starts no system.
 Or build them (Rust 1.89 or newer and a C compiler):
 
 ```sh

@@ -183,8 +183,8 @@ is published.
 - *It is not for production.* Ferrite comes without support and without a
   promise that it is right. Do not entrust data to it that you have nowhere
   else.
-- *It is a System/370, and nothing newer.* Version 1.0 runs programs and
-  systems for System/370. 370-XA and ESA/370 are to come.
+- *It is a System/370, and nothing newer.* It runs programs and
+  systems for System/370. 370-XA and ESA/370 are planned, and no version has them yet.
 - *It has no graphical console.* You operate it in a terminal. The
   API of the Support Element is there for whoever wants to write a graphical
   one (@ug-se-client).
