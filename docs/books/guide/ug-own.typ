@@ -221,8 +221,8 @@ channel 6, define the channels 1 to 5 too, even if nothing is on them.
   [#cmd("UNITADD=")], [The unit addresses it answers to: the first one, and how many.
     #cmd("UNITADD=((50,4))") is 50 to 53. It may have more addresses than devices, and several groups:
     #cmd("UNITADD=((50,4),(60,8))").],
-  [#cmd("SHARED=")], [Always code #cmd("N"), so that the devices of the control unit can work side by side. With
-    #cmd("Y") only one of them could work at a time.],
+  [#cmd("SHARED=")], [Always code #cmd("N"), so that the devices of the control unit can work side by side. On the
+    real machine only one of them could work at a time with #cmd("Y").],
 )
 
 #idx("IODEVICE statement")
@@ -233,7 +233,7 @@ channel 6, define the channels 1 to 5 too, even if nothing is on them.
     #cmd("ADDRESS=(150,4)"). The count is decimal, the number is hexadecimal: #cmd("(400,32)") is 400 to 41F.],
   [#cmd("UNIT=")], [The type of the device, as it was called: 3350, 3420, 3278.],
   [#cmd("MODEL=")], [The model, where a type has several. For a display it is the size of the
-    screen. Leave it out for disks; the image file decides then.],
+    screen that the system expects; a client with a larger or smaller one keeps its own size. Leave it out for disks; the image file decides then.],
   [#cmd("CUNUMBR=")], [The control unit that the device is on, by its number.],
 )
 
@@ -566,7 +566,8 @@ features = [\"two-channel-switch-pair\"]")
 The model 3 is the 3880 for 3380 disks. The disks themselves are made and entered in #cmd("emio.toml") as in
 @ug-own-disk, once each, as 1A0 and 1A1:
 
-#screen("ferrite dasd init dasd/disk00.3380 3380 --volser PATHA
+#screen("mkdir dasd
+ferrite dasd init dasd/disk00.3380 3380 --volser PATHA
 ferrite dasd init dasd/disk01.3380 3380 --volser PATHB")
 
 At the start #cmd("FE0113I") names the second address of each:
