@@ -6379,18 +6379,17 @@ fn spx_high_bits(case: &Case) -> bool {
     case.data[o] & 0x7F != 0
 }
 
-/// Whether an operand may touch the S/370 interval timer at location 80,
-/// which the oracle decrements in real time.
-fn touches_interval_timer(case: &Case) -> bool {
+/// Whether an operand of `insn`, the case's instruction or EXECUTE's
+/// target, may touch the S/370 interval timer at location 80, which the
+/// oracle decrements in real time (N2).
+fn touches_interval_timer(case: &Case, insn: &[u8; 6]) -> bool {
     // What looks like a base and a displacement is an immediate.
-    if !case.facilities.is_empty() && x370_without_storage(&case.insn) {
+    if !case.facilities.is_empty() && x370_without_storage(insn) {
         return false;
     }
-    operand_windows(&case.insn, &case.gpr)
-        .iter()
-        .any(|&(a, n)| {
-            0x50u32.wrapping_sub(a) & 0x00FF_FFFF < n || a.wrapping_sub(0x50) & 0x00FF_FFFF < 4
-        })
+    operand_windows(insn, &case.gpr).iter().any(|&(a, n)| {
+        0x50u32.wrapping_sub(a) & 0x00FF_FFFF < n || a.wrapping_sub(0x50) & 0x00FF_FFFF < 4
+    })
 }
 
 /// Clears the BC-mode ILC bits of a PSW.
@@ -6448,6 +6447,10 @@ fn explained_difference(oracle: &mut Client, case: &Case, what: &str) -> bool {
     // Ferrite ended without a result, and the oracle was not asked.
     if what.starts_with("Ferrite: ") {
         return what.contains("interruption loop") && loop_by_a_stored_psw(oracle, case);
+    }
+    // Without EXECUTE such a case is not compared at all.
+    if touches_interval_timer(case, &t) {
+        return true;
     }
     let ours = Ended::on_ferrite(case);
     let theirs = Ended::from_low_core(case, &oracle.read_storage(0, 0x98).unwrap());
@@ -7766,7 +7769,7 @@ fn fuzz(suite: &str, addr: &str, generate: fn(&mut Rng) -> Case, share: usize) {
             || substring_deviation(&case)
             || epsw_second_operand(&case)
             || prohibited_fetch_in_the_area(&case)
-            || touches_interval_timer(&case)
+            || touches_interval_timer(&case, &case.insn)
             || unpredictable(&case)
         {
             skipped += 1;
