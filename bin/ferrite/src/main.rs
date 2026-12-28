@@ -599,6 +599,10 @@ fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, St
         // A command may change a test indicator (D218 Q8).
         se.touch();
     }
+    // Ctrl-C and the signals during the end name what is not closed yet.
+    // At once, so that a signal that comes while the SE's job ends does not
+    // count as what ended a run that a quit has ended (D266).
+    end.begin();
     // The SE's power off ends its job before the run ends (D229 step
     // 3e).
     if let Some(s) = &serving {
@@ -606,8 +610,6 @@ fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, St
     }
     // The load script ends with the run (D185 Q6).
     service.end_load_script("the run ends");
-    // Ctrl-C and the signals during the end name what is not closed yet.
-    end.begin();
     // Begun by a signal while a system is up: it is warned of, and the
     // exit code says so (D266). A CPC that the SE has powered off has none.
     let still_up = if end.interrupted() && !se.powered_off() {
