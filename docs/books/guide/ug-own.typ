@@ -217,21 +217,24 @@ backend = \"print-file\"
 path = \"printers/prt00e.txt\"")
 
 The _backend_ is the kind of host side. The other keys belong to it. These are the
-ones that nearly every CPC has:
+ones that nearly every CPC has, and where this book describes them with their keys and an
+example:
 
 #tab(caption: [Common backends])[
-  #table(columns: (1.3in, 1fr),
-    table.header([Backend], [What the device works with]),
-    [#cmd("ckd")], [a disk image, for the disks of MVS and VM],
+  #table(columns: (1.2in, 1fr, 2.1in),
+    table.header([Backend], [What the device works with], [Described in]),
+    [#cmd("ckd")], [a disk image, for the disks of MVS and VM], [@ug-media-disks],
     [#cmd("fba")], [a disk image, for the disks with fixed blocks, such as a 3370],
-    [#cmd("tape")], [a tape image, mounted at the start],
-    [#cmd("card-reader")], [a deck that lies in the reader at the start],
-    [#cmd("socket-reader")], [a TCP port that takes decks],
-    [#cmd("print-file")], [a text file for a printer],
-    [#cmd("punch-file")], [a file for a card punch],
-    [#cmd("tn3270")], [a display for a 3270 client],
+      [@ug-media-disks],
+    [#cmd("tape")], [a tape image, mounted at the start], [@ug-media-tapes],
+    [#cmd("card-reader")], [a deck that lies in the reader at the start], [@ug-media-cards],
+    [#cmd("socket-reader")], [a TCP port that takes decks], [@ug-media-cards],
+    [#cmd("punch-file")], [a file for a card punch, as text or as EBCDIC cards],
+      [@ug-media-punches],
+    [#cmd("print-file")], [a text file for a printer], [@ug-media-printers],
+    [#cmd("tn3270")], [a display for a 3270 client], [@ug-connect-tn3270],
     [#cmd("integrated")], [a typewriter console in the window of
-      #cmd("ferrite run")],
+      #cmd("ferrite run")], [@ug-run-lines],
   )
 ]
 
