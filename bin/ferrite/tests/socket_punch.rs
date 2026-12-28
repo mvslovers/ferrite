@@ -594,8 +594,12 @@ mod run {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
-    /// Punches `count` cards and then waits enabled for ever.
-    fn program(count: u32) -> Vec<u8> {
+    /// The PSWs of a wait: with every interruption, or none.
+    const ENABLED: [u8; 8] = [0x01, 0x02, 0, 0, 0, 0, 0, 0];
+    const DISABLED: [u8; 8] = [0, 0x02, 0, 0, 0, 0, 0, 0];
+
+    /// Punches `count` cards and then waits for ever.
+    fn program(count: u32, wait: [u8; 8]) -> Vec<u8> {
         let mut m = vec![0u8; 0x400];
         m[0..8].copy_from_slice(&[0, 0, 0, 0, 0, 0, 0x02, 0x00]);
         m[0x48..0x4C].copy_from_slice(&[0, 0, 0x03, 0x00]);
@@ -610,14 +614,14 @@ mod run {
         ];
         let code = code.concat();
         m[0x200..0x200 + code.len()].copy_from_slice(&code);
-        m[0x228..0x230].copy_from_slice(&[0x01, 0x02, 0, 0, 0, 0, 0, 0]);
+        m[0x228..0x230].copy_from_slice(&wait);
         m[0x230..0x234].copy_from_slice(&count.to_be_bytes());
         m[0x300..0x308].copy_from_slice(&[0x01, 0, 0x03, 0x10, 0x20, 0, 0, 80]);
         m[0x310..0x360].fill(0xC1);
         m
     }
 
-    fn started(dir: &Path, address: &str, pause: u32, count: u32) -> Run {
+    fn started(dir: &Path, address: &str, pause: u32, count: u32, wait: [u8; 8]) -> Run {
         std::fs::create_dir_all(dir.join("iocds")).unwrap();
         std::fs::create_dir_all(dir.join("profiles/load")).unwrap();
         let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
@@ -643,7 +647,7 @@ mod run {
                  pause = {pause}\n"
             ),
         );
-        std::fs::write(dir.join("program.bin"), program(count)).unwrap();
+        std::fs::write(dir.join("program.bin"), program(count, wait)).unwrap();
         write("program.txt", "program.bin 0x0\n");
         write("profiles/load/default.toml", "ldipl = \"program.txt\"\n");
         let child = at_home(&mut Command::new(env!("CARGO_BIN_EXE_ferrite")), dir)
@@ -684,12 +688,11 @@ mod run {
             unreachable!()
         };
         let dir = Scratch::new("run-punch");
-        let mut child = started(&dir, &address, 1, 3);
+        let mut child = started(&dir, &address, 1, 3, ENABLED);
         assert_eq!(
             whole(next(&listener)),
             format!("{}\n", "A".repeat(80)).repeat(3)
         );
-        std::thread::sleep(Duration::from_millis(500));
         child
             .stdin
             .take()
@@ -708,6 +711,39 @@ mod run {
         );
     }
 
+    /// `quit` in a disabled wait with a deck open: it is whole, goes out
+    /// at the end, and the message for it is shown.
+    #[test]
+    fn a_deck_that_goes_out_at_the_end_is_told() {
+        let (listener, to) = receiver();
+        let Endpoint::Connect(address) = to else {
+            unreachable!()
+        };
+        let dir = Scratch::new("run-punch-last");
+        let mut child = started(&dir, &address, 3600, 3, DISABLED);
+        let stream = next(&listener);
+        // The log of the run tells when all is punched.
+        let end = Instant::now() + SOON;
+        let log = dir.join("logs/run.log");
+        while !std::fs::read_to_string(&log).is_ok_and(|t| t.contains("disabled wait")) {
+            assert!(Instant::now() < end, "no disabled wait");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"quit force\n")
+            .unwrap();
+        assert_eq!(whole(stream), format!("{}\n", "A".repeat(80)).repeat(3));
+        let (text, code) = output(child);
+        assert_eq!(code, Some(0), "{text}");
+        assert!(
+            text.contains(" took a deck of 3 cards, ended as the run ends"),
+            "{text}"
+        );
+    }
+
     /// SIGTERM with a system up and a deck open: nothing is sent, the
     /// cards are in a file, and the run ends with 1.
     #[test]
@@ -717,17 +753,24 @@ mod run {
             unreachable!()
         };
         let dir = Scratch::new("run-punch-term");
-        let child = started(&dir, &address, 3600, 3);
+        let child = started(&dir, &address, 3600, 3, ENABLED);
         let mut stream = next(&listener);
-        std::thread::sleep(Duration::from_millis(500));
         kill(&child, "-TERM");
         let (text, code) = output(child);
         assert_eq!(code, Some(1), "{text}");
+        // As many of the three as came before the signal.
+        let line = format!("{}\n", "A".repeat(80));
+        let kept = files(&dir).concat();
+        let cards = kept.len() / line.len();
+        assert!((1..=3).contains(&cards), "{cards}");
+        assert_eq!(kept, line.repeat(cards));
+        let s = if cards == 1 { "" } else { "s" };
         assert!(
-            text.contains("FE0505E 00D: a deck of 3 cards was not complete"),
+            text.contains(&format!(
+                "FE0505E 00D: a deck of {cards} card{s} was not complete"
+            )),
             "{text}"
         );
-        assert_eq!(files(&dir), [format!("{}\n", "A".repeat(80)).repeat(3)]);
         assert!(stream.read(&mut [0; 10]).is_err(), "an end of a deck");
     }
 
@@ -746,7 +789,7 @@ mod run {
         socket2::SockRef::from(&listener)
             .set_recv_buffer_size(4096)
             .unwrap();
-        let mut child = started(&dir, &address, 1, CARDS as u32);
+        let mut child = started(&dir, &address, 1, CARDS as u32, ENABLED);
         let mut stream = next(&listener);
         // Punching so many cards takes a debug build on a busy host long.
         stream.set_read_timeout(Some(6 * SOON)).unwrap();
