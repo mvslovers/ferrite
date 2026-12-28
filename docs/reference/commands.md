@@ -140,6 +140,8 @@ answer").
   wait or the check-stop state is not up either.
 - **4 can come after a shutdown** that leaves the CPU running. MVS does so
   after `Z EOD` until `QUIESCE`, which ends in a disabled wait.
+- **What comes first decides.** A signal that comes while a `quit` still
+  waits to be carried out, as behind a command, has begun the end: 4.
 - `systemd` shows a service that runs `ferrite run` as failed when it ends
   with 4. `SuccessExitStatus=4` in the unit's `[Service]` counts it as
   success.
