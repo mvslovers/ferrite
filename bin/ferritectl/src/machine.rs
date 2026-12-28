@@ -357,7 +357,7 @@ fn storage_cpu(s: control::Space, cpu: u16) -> Option<CpuAddress> {
     (s != control::Space::Absolute || cpu != 0).then(|| address(cpu))
 }
 
-/// `display storage absolute|real|virtual ADDR [LEN] [cpu N]`
+/// `display storage absolute|real|virtual ADDR[.LEN] [cpu N]`
 /// (`displayStorage`): lines of sixteen bytes from the address, as the
 /// console's; where the SE's bytes end before the length, a line says
 /// why they may.
@@ -432,7 +432,7 @@ pub fn alter_storage(
     Ok(End::ok(Value::Null, table, plain).with("status", response.status))
 }
 
-/// `display key ADDR [LEN]` (`displayKeys`): the keys of the 2K blocks
+/// `display key ADDR[.LEN]` (`displayKeys`): the keys of the 2K blocks
 /// from the one that holds the address, as the console's lines; where
 /// the SE's keys end before the length, storage does.
 pub fn display_keys(c: &Client, cpc: &str, image: &str, at: u32, length: u32) -> Result<End, Fail> {
