@@ -427,6 +427,10 @@ There is no message if another IOCDS of the CPC has the device, since one
 #cmd("emio.toml") serves them all. If a new device does not appear, and nothing
 tells you why, see whether you added it to the IOCDS that the CPC uses.
 
+Entries that connect a CPC with another one, and those of telephone lines, are
+stricter: if their device is not in the IOCDS that the CPC uses, the CPC does
+not start, and #cmd("FE0001E") names the device.
+
 #idx("shadow file")
 The disks of a system that Ferrite placed have two more keys:
 

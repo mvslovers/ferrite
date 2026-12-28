@@ -366,7 +366,7 @@ pub mod number {
     pub const NOT_ON_IPV6: u16 = 847;
 
     /// All numbers, for the test that they differ.
-    pub const ALL: [u16; 124] = [
+    pub const ALL: [u16; 125] = [
         FAILED,
         IOCP,
         NO_PATH,
@@ -388,6 +388,7 @@ pub mod number {
         IOCDS_EDITED,
         IOCDS_UNREADABLE,
         IOCDS_NO_SOURCE,
+        ENTRY_LEFT_OVER,
         UP,
         SOCKET_READER,
         INTEGRATED,
