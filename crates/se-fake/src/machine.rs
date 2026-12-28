@@ -640,7 +640,9 @@ fn storage(
                 200,
                 &StorageKeys {
                     address: Hex::from_u64((first * KEY_BLOCK) as u64),
-                    ..body
+                    block_size: KEY_BLOCK as u32,
+                    keys: keys.iter().map(|k| Hex::from_bytes(&[*k])).collect(),
+                    extra: Extra::default(),
                 },
             ))
         }

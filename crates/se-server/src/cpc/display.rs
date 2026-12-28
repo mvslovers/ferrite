@@ -16,7 +16,7 @@
 //! display gives it.
 
 use ferrite_control::{
-    self as control, Altered, KeyLine, Order, OrderKind, ReplyKind, Shown, StorageLine,
+    self as control, Altered, KeyLine, Order, OrderKind, Refused, ReplyKind, Shown, StorageLine,
 };
 use ferrite_se_api::{
     self as api, CpuAddress, CpuDisplay, CpuStateName, Extra, FieldError, Hex, KeysQuery, Pointer,
@@ -171,6 +171,18 @@ fn keys(lines: &[KeyLine]) -> Vec<Hex> {
         .map_while(|l| l.key)
         .map(|k| Hex::from_bytes(&[k]))
         .collect()
+}
+
+/// The problem of an alter that the CPC refused: 409 `not-stopped` for a
+/// CPU that was started after the SE looked, else as [`refusal`] has it.
+/// The CPC's words tell it ("is not stopped: ", `all_stopped` and
+/// `alter_registers` in bin/ferrite/src/inspect.rs).
+fn alter_refused(r: Refused) -> Problem {
+    if r.text.contains(" is not stopped: ") {
+        problem(ProblemType::NotStopped, 409, r.text)
+    } else {
+        refusal(&r)
+    }
 }
 
 /// 409 `not-stopped` unless every CPU of `cpus` is stopped.
@@ -352,9 +364,6 @@ impl Se {
                 ReplyKind::Cpus(mut states) if states.len() == 1 => states.remove(0),
                 other => return Err(unexpected(&other)),
             },
-            Err(r) if r.text.contains(" is not stopped: ") => {
-                return Err(problem(ProblemType::NotStopped, 409, r.text));
-            }
             // A value the CPU refused before it set one: of the values
             // checked here, only a prefix area beyond storage.
             Err(r) if r.text.ends_with("nothing altered") => {
@@ -366,7 +375,7 @@ impl Se {
                 };
                 return Err(Problem::invalid(vec![FieldError::member(&at, r.text)]));
             }
-            Err(r) => return Err(refusal(&r)),
+            Err(r) => return Err(alter_refused(r)),
         };
         self.say(api::Message {
             id: format!("FE{ALTERED_REGISTERS:04}I"),
@@ -518,12 +527,13 @@ impl Se {
                 other => return Err(unexpected(&other)),
             },
             // Refused before a key was set: a block beyond storage, or two
-            // keys for one 4K block.
+            // keys for one 4K block (the words of `alter_keys` in
+            // bin/ferrite/src/inspect.rs).
             Err(r) if r.text.ends_with("beyond storage; nothing altered") => {
                 return Err(member("address", r.text));
             }
             Err(r) if r.text.ends_with("nothing altered") => return Err(member("keys", r.text)),
-            Err(r) => return Err(refusal(&r)),
+            Err(r) => return Err(alter_refused(r)),
         };
         for line in &lines {
             self.say(api::Message {
@@ -596,7 +606,7 @@ impl Se {
             Err(r) if r.text.ends_with("nothing altered") => {
                 return Err(member("address", r.text));
             }
-            Err(r) => return Err(refusal(&r)),
+            Err(r) => return Err(alter_refused(r)),
         };
         for p in &pieces {
             self.say(api::Message {

@@ -128,6 +128,9 @@ pub struct Fake {
     pub orders: Mutex<Vec<OrderKind>>,
     pub later: AtomicBool,
     pub drop_next: AtomicBool,
+    /// Its CPU was started since its last status, which says stopped: the
+    /// alters of storage and keys are refused.
+    pub started_since: AtomicBool,
     pub dir: Mutex<Option<PathBuf>>,
     /// The version of the control connection it speaks, its only one.
     pub protocol: AtomicU32,
@@ -282,6 +285,12 @@ pub fn integrated() -> ConsoleState {
 }
 
 impl Fake {
+    /// Whether an alter finds the CPU running.
+    fn runs_for_an_alter(&self) -> bool {
+        self.started_since.load(Ordering::SeqCst)
+            || self.cpu.lock().unwrap().state != State::Stopped
+    }
+
     pub fn new() -> (Arc<Self>, std::sync::mpsc::Receiver<Event>) {
         let (tx, rx) = channel();
         let fake = Arc::new(Self {
@@ -307,6 +316,7 @@ impl Fake {
             orders: Mutex::new(Vec::new()),
             later: AtomicBool::new(false),
             drop_next: AtomicBool::new(false),
+            started_since: AtomicBool::new(false),
             dir: Mutex::new(None),
             protocol: AtomicU32::new(control::VERSION),
             tn3270: Mutex::new(None),
@@ -595,7 +605,7 @@ impl control::Cpc for Fake {
                 ReplyKind::Keys(lines)
             }
             OrderKind::Alter { address, bytes, .. } => {
-                if self.cpu.lock().unwrap().state != State::Stopped {
+                if self.runs_for_an_alter() {
                     return Err(Refused {
                         id: order.id,
                         text: "CPU 0 is not stopped: alter needs every CPU stopped (stop 0)".into(),
@@ -617,6 +627,12 @@ impl control::Cpc for Fake {
                 }])
             }
             OrderKind::AlterKeys { address, keys } => {
+                if self.runs_for_an_alter() {
+                    return Err(Refused {
+                        id: order.id,
+                        text: "CPU 0 is not stopped: alter needs every CPU stopped (stop 0)".into(),
+                    });
+                }
                 let first = address as usize / 2048;
                 let mut held = self.keys.lock().unwrap();
                 if first + keys.len() > held.len() {

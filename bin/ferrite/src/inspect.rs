@@ -33,7 +33,8 @@ const KEY_MOST: u32 = 0x10000;
 const KEY_BLOCK: u64 = 2048;
 
 /// Refused unless every CPU of `cpus` is stopped, as an alter of what they
-/// share needs it.
+/// share needs it. The SE knows the refusal by "is not stopped: "
+/// (`alter_refused` in crates/se-server/src/cpc/display.rs).
 fn all_stopped(cpus: &[Snapshot]) -> Result<(), String> {
     match cpus.iter().find(|s| s.state != RunState::Stopped) {
         None => Ok(()),
@@ -292,6 +293,8 @@ pub fn alter_keys(
             .step_by(KEY_BLOCK as usize)
             .zip(keys.iter().copied())
             .collect();
+        // The SE tells the two refusals apart by how they end (`alter_keys`
+        // in crates/se-server/src/cpc/display.rs).
         if let Some((at, _)) = blocks.iter().find(|(at, _)| *at >= mem.size()) {
             return Err(format!("{at:06X}: beyond storage; nothing altered"));
         }

@@ -188,8 +188,13 @@ fn an_alter_of_storage_keys() {
     let c = client(&se);
     let target = format!("{MVS1}/keys");
     let put = |body| send(&c, Method::Put, &target, Some(body));
-    let r = put(json!({ "address": "900", "block_size": 2048, "keys": ["36", "F8"] }));
+    let r = put(json!({ "address": "900", "block_size": 2048, "keys": ["36", "f8"] }));
     assert_eq!(r.status, 200);
+    // The keys as the CPC reads them back, not as they were spelled.
+    assert_eq!(
+        r.json::<serde_json::Value>().unwrap(),
+        json!({ "address": "800", "block_size": 2048, "keys": ["36", "F8"] })
+    );
     let shown: StorageKeys = c.get(&format!("{target}?address=800&length=4096")).unwrap();
     assert_eq!(shown.address.0, "800");
     assert_eq!(shown.keys, [Hex::new("36"), Hex::new("F8")]);

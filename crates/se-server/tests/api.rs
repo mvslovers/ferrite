@@ -1131,6 +1131,17 @@ fn the_alter_of_the_storage_keys() {
             g.body
         );
     }
+    // A CPU started after the SE looked: the CPC refuses, of storage too.
+    fake.started_since.store(true, Ordering::SeqCst);
+    let bytes = json!({"address": "0", "space": "absolute", "data": "00"});
+    for (path, body) in [
+        (&path, &keys("0", &["00"])),
+        (&format!("{IMAGE}/storage"), &bytes),
+    ] {
+        let g = se.put(path, body);
+        assert_eq!((g.status(), g.problem()), (409, Some("not-stopped")));
+    }
+    fake.started_since.store(false, Ordering::SeqCst);
     let start = se.post(&format!("{IMAGE}/start"), &Value::Null);
     assert_eq!(start.status(), 200);
     let g = se.put(&path, &keys("0", &["00"]));
