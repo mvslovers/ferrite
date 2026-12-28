@@ -24,6 +24,26 @@ fn hex(text: &str, what: &str) -> Result<u32, String> {
     u32::from_str_radix(text, 16).map_err(|_| format!("{what} {text:?} is not hexadecimal"))
 }
 
+/// The address and the length that the words of `display storage` and
+/// `display key` name: `ADDR`, `ADDR.LEN` or `ADDR LEN`, both hexadecimal,
+/// the length `without` where none is given; `usage` for other words, an
+/// empty length and one given twice among them.
+fn range(args: &[&str], without: u32, usage: &str) -> Result<(u32, u32), String> {
+    let (address, length) = match args {
+        [one] => match one.split_once('.') {
+            Some((address, length)) => (address, Some(length)),
+            None => (*one, None),
+        },
+        [address, length] if !address.contains('.') => (*address, Some(*length)),
+        _ => return Err(usage.into()),
+    };
+    if address.is_empty() || length.is_some_and(str::is_empty) {
+        return Err(usage.into());
+    }
+    let address = hex(address, "address")?;
+    Ok((address, length.map_or(Ok(without), |l| hex(l, "length"))?))
+}
+
 /// The address space a word of `display storage` and `alter storage`
 /// names, by the SE's names.
 fn space(word: &str) -> Result<Space, String> {
@@ -178,18 +198,14 @@ fn unexpected(what: &str, reply: &ReplyKind) -> String {
 }
 
 fn display_storage(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
+    const USAGE: &str = "display storage absolute|real|virtual ADDR[.LEN] [cpu N]";
     let (args, cpu) = cpu_operand(args, cpc.cpus())?;
-    let (space, address, length) = match args {
-        [word, address, rest @ ..] if rest.len() <= 1 => {
-            let space = space(word)?;
-            let length = match rest.first() {
-                Some(l) => hex(l, "length")?,
-                None => STORAGE_LENGTH,
-            };
-            (space, hex(address, "address")?, length)
-        }
-        _ => return Err("display storage absolute|real|virtual ADDR [LEN] [cpu N]".into()),
+    let (word, rest) = match args {
+        [word, rest @ ..] if !rest.is_empty() => (word, rest),
+        _ => return Err(USAGE.into()),
     };
+    let space = space(word)?;
+    let (address, length) = range(rest, STORAGE_LENGTH, USAGE)?;
     if length == 0 || length > STORAGE_MOST {
         return Err(format!("the length is 1 to {STORAGE_MOST:X}"));
     }
@@ -460,11 +476,7 @@ pub fn keys_text(lines: &[KeyLine]) -> String {
 }
 
 fn display_keys(cpc: &mut dyn Orders, args: &[&str]) -> Result<String, String> {
-    let (address, length) = match args {
-        [address] => (hex(address, "address")?, KEY_LENGTH),
-        [address, length] => (hex(address, "address")?, hex(length, "length")?),
-        _ => return Err("display key ADDR [LEN]".into()),
-    };
+    let (address, length) = range(args, KEY_LENGTH, "display key ADDR[.LEN]")?;
     match cpc.order(OrderKind::Display(Shown::Keys { address, length }))? {
         ReplyKind::Keys(lines) => Ok(keys_text(&lines)),
         other => Err(unexpected("display key", &other)),

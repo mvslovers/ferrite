@@ -1225,6 +1225,31 @@ fn a_cpc_left_out_with_an_se() {
     assert_eq!((r.code, r.err.as_str()), (0, ""));
     assert!(r.out.starts_with("image store: "), "{}", r.out);
     assert!(sent(&store, "storeStatus").is_empty());
+    // So with a short form, and a CPC of its name.
+    for (words, id) in [
+        (&["do", "s"][..], "start"),
+        (&["do", "dp"], "displayRegisters"),
+        (&["do", "da", "0.10"], "displayStorage"),
+        (&["do", "s", "c"], "start"),
+    ] {
+        let se = start(World::default().with_cpc("MVS1", 13)).unwrap();
+        let r = run(&se, words);
+        assert_eq!((r.code, r.err.as_str()), (0, ""), "{words:?}");
+        assert_eq!(sent(&se, id).len(), 1, "{words:?}");
+    }
+    for (name, words, id) in [
+        ("s", &["do", "s", "c"][..], "listCompares"),
+        ("s", &["do", "s", "s"], "start"),
+        ("s", &["do", "s", "status"], "getImage"),
+        ("d", &["do", "d", "stop"], "stop"),
+        ("d", &["do", "d", "dp"], "displayRegisters"),
+    ] {
+        let se = World::default().with_cpc("MVS1", 1).with_cpc(name, 1);
+        let se = start(se).unwrap();
+        let r = run(&se, words);
+        assert_eq!((r.code, r.err.as_str()), (0, ""), "{words:?}");
+        assert_eq!(sent(&se, id).len(), 1, "{words:?}");
+    }
     let two = two_cpcs();
     let r = run(&two, &["do", "store", "status"]);
     assert_eq!(r.code, 2, "{}", r.err);

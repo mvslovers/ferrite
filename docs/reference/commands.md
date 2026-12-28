@@ -1257,7 +1257,7 @@ checkout, as from a source archive, the hash is `commit unknown`.
 
 Typed at the input line, or on standard input with `--plain`; `help`
 lists them. A CPU address is hexadecimal; without one a command acts as
-its line says.
+its line says. What is typed most has [short forms](#short-forms).
 
 | Command | Meaning |
 |---|---|
@@ -1282,12 +1282,14 @@ its line says.
 | `compare off [N\|all]` | End the compare N, or every compare |
 | `compare` | The compares, by number, with their matches since each was set |
 | `rate step\|process [cpu N]` | The rate control of the CPU, or of each CPU (FE0318I): at `step`, each start function (`start`, SIGNAL PROCESSOR's start) executes one instruction, or one unit of operation of an interruptible one, and the CPU stops again after the pending interruptions are taken, without an instruction in the wait state (GA22-7000-10 p. 12-4); FE0211I then shows the PSW. A CPU takes a change at its next start. Kept over every reset; a load at `step` ends in the stopped state, as a load and stop does. A restart of a stopped CPU at `step` takes the restart interruption, executes one instruction and stops again, as a start does. Not through DIAGNOSE X'008' |
-| `display storage absolute\|real\|virtual ADDR [LEN] [cpu N]` | Storage in hexadecimal and EBCDIC (real: by the CPU's prefix; virtual: by its CR0 and CR1) |
-| `display key ADDR [LEN]` | The storage keys of the 2K blocks |
+| `display storage absolute\|real\|virtual ADDR[.LEN] [cpu N]` | Storage in hexadecimal and EBCDIC (real: by the CPU's prefix; virtual: by its CR0 and CR1). LEN is hexadecimal, X'40' without one and at most X'1000'; `ADDR LEN` is the same as `ADDR.LEN` |
+| `da\|dr\|dv ADDR[.LEN] [cpu N]` | `display storage absolute`, `real` and `virtual`: `da 0.100`, `dr 412ac.20`, `dv 201f0.8 cpu 1` |
+| `display key ADDR[.LEN]` | The storage keys of the 2K blocks; LEN is hexadecimal, X'1000' without one, also `ADDR LEN` |
 | `display psw\|gpr\|cr\|fpr\|prefix\|timer\|ckc [cpu N]` | A CPU's register (CPU 0 without an address); `psw` as store status stores it, in the BC mode with the interruption code zero, so after a load without the I/O address that `status` shows; `fpr` shows registers 0, 2, 4 and 6, and in three more lines the other twelve when the facility `basic-floating-point-extensions` is installed, and the floating-point-control register in a line `FPC` when `binary-floating-point` is |
 | `display cpu [N]` | All of a CPU, or of each CPU |
 | `display trace [N]` | The last N entries of the compares' trace (20 without N), oldest first, a line each: the sequence number, over all CPUs and channels; the compare; `CPU n` or `device [s:]ddd` (its channel set where not 0); the reference (`instruction`, `fetch`, `store`, `implicit-fetch`, `implicit-store`, `io-read`, `io-write`, `ccw`, `idaw`); the address in the compare's space; and for a CPU its PSW and general registers before the reference. The trace keeps the last 20,000 entries of the configuration, over every reset, until the end of the run |
 | `alter storage absolute\|real\|virtual ADDR HEX [cpu N]` | Store the bytes HEX (hex digits, in one or more words) from ADDR, at most X'1000'; only with every CPU stopped (FE0300E otherwise); not subject to key or low-address protection; real addresses by the CPU's prefix, virtual ones by its CR0 and CR1, each address mapped before a byte is stored, so a command that fails changes nothing; the storage keys stay as they are, and every CPU's TLB is cleared after it |
+| `aa\|ar\|av ADDR HEX [cpu N]` | `alter storage absolute`, `real` and `virtual`: `ar 54B200 4040c1d900` |
 | `alter psw\|gpr\|cr\|fpr\|prefix\|timer\|ckc [R] HEX ... [cpu N]` | Alter a stopped CPU's registers (CPU 0 without an address; FE0300E for a CPU that is not stopped, the check-stop and the load state included), from register R (0 without; for `fpr` in decimal, among those `display fpr` shows), a value for each in turn: 8 hex digits for each GPR and CR and for the prefix, 16 for the PSW, each FPR, the CPU timer and the clock comparator, the 16 also in two words of 8 as `display` shows them. Each register is set as the instruction that sets it: the prefix as SET PREFIX (bits 8-19; FE0300E when its area lies beyond storage), a CR as LOAD CONTROL (the TLB cleared when CR0's translation format changes), the CPU timer and the clock comparator as SET CPU TIMER and SET CLOCK COMPARATOR; the PSW is stored as given, and one that is not valid is an early specification exception at the next start. A command that fails alters nothing; FE0322I shows the registers altered with what they hold after it. `timer` and `ckc` go beyond the manual's list (GA22-7000-10 p. 12-2). Not through DIAGNOSE X'008' |
 | `store status [cpu N]` | Store a stopped CPU's status at X'D8'-X'1FF' |
 | `dump FILE` | All of storage to FILE, the keys to FILE.keys, the CPUs' states to FILE.txt (`FERRITE DUMP 1`), and the compares' trace, when it has entries, to FILE.trace (`FERRITE TRACE 1`, a comment line, then `display trace`'s lines); FILE relative to the CPC directory |
@@ -1296,6 +1298,39 @@ its line says.
 | `help` | The commands |
 | `quit` | End, closing all media; typed by a person while a system is up, it asks once (FE0221W): `quit` again ends (above) |
 | `quit force` | End at once, closing all media, without the question |
+
+### Short forms
+
+| Short | Full | | Short | Full |
+|---|---|---|---|---|
+| `d` | `display` | | `da` | `display storage absolute` |
+| `a` | `alter` | | `dr` | `display storage real` |
+| `c` | `compare` | | `dv` | `display storage virtual` |
+| `s` | `start` | | `aa` | `alter storage absolute` |
+| `h` | `help` | | `ar` | `alter storage real` |
+| `dk` | `display key` | | `av` | `alter storage virtual` |
+| `dp` | `display psw` | | `dg` | `display gpr` |
+| `dc` | `display cr` | | `df` | `display fpr` |
+
+These operands have one too, each in its place alone, after the full
+command or its short form:
+
+| Short | Full | Where |
+|---|---|---|
+| `s` | `storage` | the first operand of `display` and `alter` |
+| `a`, `r`, `v` | `absolute`, `real`, `virtual` | after `storage` |
+| `i`, `s`, `f` | `instruction`, `store`, `fetch` | the first operand of `compare` |
+| `a`, `r`, `l` | `absolute`, `real`, `logical` | after the address of `compare` |
+
+So `d s r 412ac.20` is `dr 412ac.20`, and `c i 201f08` is
+`compare instruction 201f08`. In any other place a letter is what it was:
+`da a` shows storage from the address X'A' on.
+
+A short form does what its full form does, with the same messages, also in
+a script, in `ferritectl do` and through DIAGNOSE X'008', and in any case
+of the letters. The table is fixed: other beginnings of a command are not
+taken. The other commands have no short form on purpose, as they end or
+disturb a system or are rare; `q`, which is QUERY to CP, is none.
 
 ### Scripts
 
@@ -1389,7 +1424,8 @@ Through DIAGNOSE X'008' the commands that control the machine (`quit`,
 `load`, `reset`, `restart`, `start`, `stop`, `interrupt`, `checkstop`,
 `offload`, which makes a disk present a unit check, `fault`, which
 gives a disk errors of the medium, `compare` and `rate`, which stop
-CPUs, and `alter`, which needs every CPU stopped) are refused,
+CPUs, and `alter`, which needs every CPU stopped) are refused, by their
+short forms too (`s`, `c`, `a`, `aa`, `ar`, `av`),
 as Hercules refuses its own (its NODIAG8 group), and a path (`mount`,
 `dump`, `script`) must be relative and stay inside the CPC directory
 (FE0310E); a script it starts may give them. The CPU waits while the
@@ -1658,6 +1694,22 @@ are not, the whole line is the command (`do stop`, `do mount 00C a.jcl`).
 `FERRITE_SE` they are the whole command unless the SE has a CPC `store` or
 `load`; without, they are `status` of a CPC `store` and `stop` of a CPC
 `load`, and `do MVS1 store status` is what was meant.
+
+The console's [short forms](#short-forms) are taken as well: `do MVS1 dp`,
+`do MVS1 dr 412ac.20`. A CPC may have the name of one:
+
+- `do d stop` and `do s status` are commands of a CPC `d` and a CPC `s`, as
+  `display stop` and `start status` are no commands. `do d psw` and `do s 1`
+  are `display psw` and `start 1`, as `psw` and `1` are none; with such a
+  CPC, `do d d psw` and `do s s 1` name it.
+- `do s c` and `do c s 1` can be read both ways, as `do store status`
+  above: `compare` of a CPC `s` or `start c`, `start 1` of a CPC `c` or
+  `compare store 1`. The same rule holds, and `do MVS1 s c` is
+  `start c` in any case.
+- After the full name of a command a short form is its operand where the
+  line is a command so: `do stop c` stops the CPU X'C', and `do script s`
+  runs the file `s`. For a CPC named `stop` or `script`, give the command
+  after it in full: `do stop compare`.
 
 The command's words are joined by single blanks and read by the console's
 grammar, which checks them before anything is sent: a line it refuses, and

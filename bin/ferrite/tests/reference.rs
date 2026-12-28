@@ -301,7 +301,10 @@ fn operator_commands() {
         .nth(1)
         .and_then(|h| h.split("\";").next())
         .expect("HELP");
-    for line in help.lines().filter(|l| !l.starts_with(' ')) {
+    for line in help
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with(' '))
+    {
         // The command, before the two blanks of its description.
         let mut words = line.split("  ").next().unwrap().split_whitespace();
         let mut command = words.next().unwrap().to_string();

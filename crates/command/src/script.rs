@@ -8,6 +8,8 @@
 use std::path::Path;
 use std::time::Duration;
 
+use crate::short;
+
 /// A step of a script.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -158,7 +160,8 @@ pub fn for_load(path: &Path, name: &str) -> Result<Script, String> {
     let script = parse(name, &source)?;
     for (n, step) in &script.steps {
         let Step::Command(line) = step else { continue };
-        let word = line.split_whitespace().next().unwrap_or_default();
+        let words = short::words(line);
+        let word = words.first().copied().unwrap_or_default();
         if word.eq_ignore_ascii_case("load") {
             return Err(format!(
                 "{name}, line {n}: a load profile's script may not load; it starts once its load has been initiated"
@@ -268,6 +271,26 @@ Reply \"SPECIFY SYSTEM PARAMETERS\" CLPA,SQA=2
             let e = parse("f", bad).unwrap_err();
             assert!(e.starts_with("f, line 1: "), "{bad}: {e}");
         }
+    }
+
+    /// A load script may give what the short forms stand for, and no short
+    /// form is a way to `load` or `script`.
+    #[test]
+    fn the_short_forms_in_a_load_script() {
+        let path = std::env::temp_dir().join(format!("ferrite-short-{}", std::process::id()));
+        let refused = |line: &str| {
+            std::fs::write(&path, line).unwrap();
+            for_load(&path, "s").err()
+        };
+        for word in ["load", "script"] {
+            assert!(refused(word).is_some(), "{word}");
+        }
+        for (command, long) in short::COMMANDS {
+            let line = format!("{command} x");
+            let full = format!("{} x", long.join(" "));
+            assert_eq!(refused(&line), refused(&full), "{line}");
+        }
+        std::fs::remove_file(&path).unwrap();
     }
 
     /// A question is answered by its number, once, from its step on.

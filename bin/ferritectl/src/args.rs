@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use ferrite_command::console::{Planned, plan};
+use ferrite_command::short;
 use ferrite_hmc::inventory::se_address;
 use ferrite_se_api::{
     ActivateRequest, AddImage, Compression, DasdCheck, DasdCopy, DasdFormat, DasdInit, DasdType,
@@ -1218,7 +1219,9 @@ fn noun_words<'a>(
 /// `do`'s words: the CPC, and the console command and what it is (D251
 /// Q2). A first word with `/` is the console's, never a CPC; else it is
 /// the CPC where the rest is a command by itself, and where not, the whole
-/// line is the command. Planned here, so that a line the grammar refuses,
+/// line is the command. A full command's name before a short form is the
+/// command, not a CPC, where the whole line is one: `stop c` stops CPU C, as
+/// before there were short forms (D262). Planned here, so that a line the grammar refuses,
 /// or one that is no operation of the SE API, is a usage error with nothing
 /// sent. The CPU addresses are the API's; the SE refuses
 /// one its image does not have.
@@ -1235,6 +1238,9 @@ fn do_words(words: &[String]) -> Result<(Option<String>, Command), String> {
     let after = match rest {
         _ if first.starts_with('/') => None,
         [] => None,
+        [second, ..] if full_command(first) && short::is_command(second) && read(words).is_ok() => {
+            None
+        }
         rest => match read(rest) {
             Ok((line, planned)) => {
                 let whole = read(words).ok().map(|(_, planned)| planned);
@@ -1259,8 +1265,18 @@ fn do_words(words: &[String]) -> Result<(Option<String>, Command), String> {
             };
             Ok((None, command))
         }
-        // The error of the line that was meant.
-        Err(e) if first.starts_with('/') || console_word(first) => Err(e),
+        // The error of the line that was meant: a short form before a
+        // command is taken for the CPC's name (`a start 10`).
+        Err(e)
+            if first.starts_with('/')
+                || full_command(first)
+                || short::is_command(first)
+                    && !rest
+                        .first()
+                        .is_some_and(|w| full_command(w) || short::is_command(w)) =>
+        {
+            Err(e)
+        }
         Err(_) => Err(after.unwrap_or_else(|| DO_USAGE.into())),
     }
 }
@@ -1269,8 +1285,8 @@ fn do_words(words: &[String]) -> Result<(Option<String>, Command), String> {
 const DO_USAGE: &str = "usage: ferritectl do [<cpc>] <command>...";
 
 /// Whether `word` begins a command of `ferrite run`'s console, one of an
-/// operation (`x-ferrite-command`) or one that is none.
-fn console_word(word: &str) -> bool {
+/// operation (`x-ferrite-command`) or one that is none, by its full name.
+fn full_command(word: &str) -> bool {
     let commands = OPERATIONS
         .iter()
         .filter_map(|o| o.command?.split_whitespace().next());
@@ -2093,6 +2109,28 @@ mod tests {
             ("store status", Some("store"), "status", false),
             ("A store status", Some("A"), "store status", true),
             ("load stop", Some("load"), "stop", true),
+            // Short forms, and a CPC of such a name (D262).
+            ("s", None, "s", true),
+            ("s 1", None, "s 1", true),
+            ("d psw", None, "d psw", false),
+            ("dr 412ac.20", None, "dr 412ac.20", false),
+            ("ar 0 00", None, "ar 0 00", true),
+            ("A dp", Some("A"), "dp", false),
+            ("A s", Some("A"), "s", true),
+            ("d stop", Some("d"), "stop", true),
+            ("s status", Some("s"), "status", false),
+            ("d d psw", Some("d"), "d psw", false),
+            ("s s", Some("s"), "s", true),
+            ("d s", Some("d"), "s", true),
+            ("s c", Some("s"), "c", false),
+            ("c s 1", Some("c"), "s 1", true),
+            // The full name of a command before a short form is no CPC.
+            ("stop c", None, "stop c", true),
+            ("compare s 1", None, "compare s 1", true),
+            ("script s", None, "script s", true),
+            ("load c", None, "load c", true),
+            // Unless that is no command.
+            ("store s", Some("store"), "s", true),
         ] {
             let a = args(&format!("do {words}")).unwrap();
             assert_eq!(a.cpc.as_deref(), cpc, "{words}");
@@ -2104,18 +2142,26 @@ mod tests {
                 panic!()
             };
             assert_eq!(read, line);
-            let both = ["store status", "load stop"].contains(&words);
+            let both = ["store status", "load stop", "s c", "c s 1"].contains(&words);
             assert_eq!(whole.is_some(), both, "{words}");
         }
         // The error of the line that was meant.
         for (words, why) in [
             ("", "usage: ferritectl do [<cpc>] <command>"),
-            ("A", "usage: ferritectl do [<cpc>] <command>"),
+            ("MVS1", "usage: ferritectl do [<cpc>] <command>"),
+            // `alter`, `display` and `start`, of which more is missing.
+            ("A", "alter storage absolute|real|virtual"),
+            ("d", "display storage|key|psw"),
+            ("a strage 0 00", "alter storage absolute|real|virtual"),
+            ("s 10", "not a CPU address"),
+            ("h", "help is not an operation"),
+            ("MVS1 s 10", "not a CPU address"),
+            ("d s 10", "not a CPU address"),
             ("start 10", "not a CPU address"),
             ("A start 10", "not a CPU address"),
             ("start 1 2", "unknown command \"start 1 2\""),
             ("A start 1 2", "unknown command \"start 1 2\""),
-            ("A stpo", "unknown command \"stpo\""),
+            ("MVS1 stpo", "unknown command \"stpo\""),
             ("mount", "unknown command \"mount\""),
             ("help", "help is not an operation"),
             ("sh ls", "sh is not an operation"),

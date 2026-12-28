@@ -25,6 +25,7 @@ use std::thread;
 
 use ferrite_command::console::{Action, Orders, Origin as By, execute_as};
 use ferrite_command::message::number as said;
+use ferrite_command::short;
 use ferrite_control::{self as control, OrderKind, Severity};
 use ferrite_media::ebcdic;
 use ferrite_se::config::DEFAULT_LOAD;
@@ -47,10 +48,11 @@ fn commands(text: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// Whether the command line is `script`, in any case.
+/// Whether the command line is `script`, in any case; a short form would
+/// count as its command.
 fn is_script(line: &str) -> bool {
-    line.split_whitespace()
-        .next()
+    short::words(line)
+        .first()
         .is_some_and(|w| w.eq_ignore_ascii_case("script"))
 }
 

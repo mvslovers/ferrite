@@ -160,6 +160,11 @@ fn display_store_status_and_dump() {
         "{out}"
     );
     assert!(out.contains("*PREFIXED"), "{out}");
+    // The same by the short forms.
+    let long = ask(c, r, s, "display storage real 10.8", "FE0306I");
+    for line in ["dr 10.8", "d s r 10.8", "dr 10 8 cpu 0"] {
+        assert_eq!(ask(c, r, s, line, "FE0306I"), long, "{line}");
+    }
     let out = ask(c, r, s, "display storage real 8010 8", "FE0306I");
     assert!(out.contains("008010 (absolute 000010)"), "{out}");
 

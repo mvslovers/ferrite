@@ -3,6 +3,20 @@
 What is new in each version of Ferrite, the latest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Short forms of the operator's commands that are typed most, at the prompt
+  of `ferrite run`, in scripts and with `ferritectl do`: `da`, `dr` and `dv`
+  display absolute, real and virtual storage, `aa`, `ar` and `av` alter it;
+  `d`, `a`, `c`, `s` and `h` are `display`, `alter`, `compare`, `start` and
+  `help`; `dk`, `dp`, `dg`, `dc` and `df` display the storage keys, the PSW
+  and the general, control and floating-point registers. ([Short forms in
+  the reference](docs/reference/commands.md#short-forms))
+- `display storage` and `display key` take the length after a point,
+  `dr 412ac.20`, as well as after a blank.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added

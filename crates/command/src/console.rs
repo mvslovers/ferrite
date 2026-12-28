@@ -1,7 +1,8 @@
 //! The operator's commands of `ferrite run` (D45), one per line until
 //! the HMC and SE exist, with the names of the HMC tasks. Paths are
 //! relative to the CPC directory. A line that begins with `/` goes to the
-//! integrated console.
+//! integrated console. The short forms ([`crate::short`]) are replaced
+//! before anything looks at a command by its name.
 //!
 //! A program gives them by DIAGNOSE X'008' (D71; [`Origin::Program`]):
 //! the commands that control the machine ([`MACHINE_CONTROL`]) are
@@ -16,6 +17,7 @@ use ferrite_se::config::{CpcDirectory, LoadProfile};
 
 use crate::message::{Message, number};
 use crate::script::Script;
+use crate::short;
 
 /// The commands, for `help`.
 pub const HELP: &str = "\
@@ -71,10 +73,13 @@ compare off [N|all]        end the compare N, or all of them
 compare                    list the compares, numbered, with their matches
 rate step|process [cpu N]  the rate control: step, each start executes one
                            instruction; process, it runs
-display storage absolute|real|virtual ADDR [LEN] [cpu N]
+display storage absolute|real|virtual ADDR[.LEN] [cpu N]
                            storage in hex and EBCDIC (real: the CPU's
-                           prefix; virtual: its CR0 and CR1)
-display key ADDR [LEN]     the storage keys of the 2K blocks
+                           prefix; virtual: its CR0 and CR1); LEN in
+                           hex, 40 without one; also ADDR LEN
+da|dr|dv ADDR[.LEN] [cpu N]
+                           display storage absolute, real, virtual
+display key ADDR[.LEN]     the storage keys of the 2K blocks
 display psw|gpr|cr|fpr|prefix|timer|ckc [cpu N]
                            a CPU's register (CPU 0 without an address)
 display cpu [N]            all of a CPU, or of each CPU
@@ -83,6 +88,7 @@ alter storage absolute|real|virtual ADDR HEX [cpu N]
                            store the bytes HEX from ADDR, every CPU
                            stopped (real: the CPU's prefix; virtual:
                            its CR0 and CR1)
+aa|ar|av ADDR HEX [cpu N]  alter storage absolute, real, virtual
 alter psw|gpr|cr|fpr|prefix|timer|ckc [R] HEX ... [cpu N]
                            a stopped CPU's registers, from register R
                            (0 without): 8 hex digits for each GPR, CR
@@ -98,7 +104,13 @@ script FILE                run the steps of FILE in the background: commands,
 sh COMMAND                 a host shell command in the CPC directory, with
                            [diag8] shell = true in cpc.toml
 quit [force]               end, closing all media; while a system is up
-                           a quit typed asks once, quit force does not";
+                           a quit typed asks once, quit force does not
+
+  Short forms: d display, a alter, c compare, s start, h help;
+  dk display key, dp psw, dg gpr, dc cr, df fpr. Operands in their
+  place: s storage, then a absolute, r real, v virtual; for compare
+  i instruction, s store, f fetch, and a absolute, r real, l logical.
+  dr 412ac.20 is d s r 412ac.20; c i 201f08, compare instruction.";
 
 /// Who gives a command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -390,14 +402,14 @@ fn run(
             },
         );
     }
-    let mut words = line.split_whitespace();
-    let Some(command) = words.next() else {
+    // In full words from here on, before any check by a command's name.
+    let words = short::words(line);
+    let Some((command, args)) = words.split_first() else {
         return Ok(Action::Continue(None));
     };
-    let args: Vec<&str> = words.collect();
     let lower = command.to_ascii_lowercase();
     if origin == Origin::Program
-        && let Some(why) = refused(&lower, &args)
+        && let Some(why) = refused(&lower, args)
     {
         return Ok(Action::Continue(Some(Message::error(number::REFUSED, why))));
     }
@@ -413,7 +425,7 @@ fn run(
             .ok_or_else(|| format!("{t:?} is not a CPU address (0 to {:X})", cpus - 1))
     };
     // The CPU orders, as the CPC carries them out (D224).
-    match (lower.as_str(), args.as_slice()) {
+    match (lower.as_str(), args) {
         ("start", [] | [_]) => {
             let cpu = address(args.first())?;
             ordered(cpc, "start", OrderKind::Start { cpu })
@@ -444,7 +456,7 @@ fn run(
         // they are taken from the end, so that a single word is the
         // profile only if it is none of them, as before.
         ("load", [..]) if args.len() <= 4 => {
-            let words = load_words(&args, line)?;
+            let words = load_words(args, line)?;
             let name = words.profile.unwrap_or(default_load);
             let mut profile = dir.ok_or(NO_DIRECTORY)?.load_profile(name)?;
             if let Some(clear) = words.clear {
@@ -541,21 +553,21 @@ fn run(
             done(number::DISPLAY, &crate::compare::display_trace(cpc, rest)?)
         }
         // The operator's look into the machine (D63).
-        ("display", _) => done(number::DISPLAY, &crate::inspect::display(cpc, &args)?),
+        ("display", _) => done(number::DISPLAY, &crate::inspect::display(cpc, args)?),
         // A stopped CPU's registers (D244 Q3).
         ("alter", [set, ..]) if crate::inspect::register_set(set).is_some() => done(
             number::ALTER_REGISTERS,
-            &crate::inspect::alter_registers(cpc, &args)?,
+            &crate::inspect::alter_registers(cpc, args)?,
         ),
-        ("alter", _) => done(number::ALTER, &crate::inspect::alter(cpc, &args)?),
+        ("alter", _) => done(number::ALTER, &crate::inspect::alter(cpc, args)?),
         ("store", [status, rest @ ..]) if status.eq_ignore_ascii_case("status") => done(
             number::STORE_STATUS,
             &crate::inspect::store_status(cpc, rest)?,
         ),
-        ("dump", _) => done(number::DUMP, &crate::inspect::dump(cpc, &args)?),
+        ("dump", _) => done(number::DUMP, &crate::inspect::dump(cpc, args)?),
         // Address compare and the rate control (D218 Q6, Q7).
-        ("compare", _) => done(number::COMPARE, &crate::compare::compare(cpc, &args)?),
-        ("rate", _) => done(number::RATE, &crate::compare::rate(cpc, &args)?),
+        ("compare", _) => done(number::COMPARE, &crate::compare::compare(cpc, args)?),
+        ("rate", _) => done(number::RATE, &crate::compare::rate(cpc, args)?),
         // A script in the background.
         ("script", [file]) => {
             let path = dir.ok_or(NO_DIRECTORY)?.resolve(file);
@@ -564,7 +576,7 @@ fn run(
             Ok(Action::Script(crate::script::parse(file, &source)?))
         }
         // A host shell command, with [diag8] shell:
-        // the rest of the line as it was typed.
+        // the rest of the line as it was typed (`sh` has no short form).
         ("sh", [_, ..]) if dir.is_some_and(|d| d.cpc.diag8.shell) => {
             Ok(Action::Shell(line[command.len()..].trim().to_string()))
         }
@@ -593,7 +605,8 @@ pub enum Planned {
     Order {
         /// The order.
         kind: OrderKind,
-        /// The command's words, as typed.
+        /// The command's words, as typed but for the short forms, which
+        /// are the full words here.
         words: Vec<String>,
     },
     /// `load [profile] [clear|normal] [stop] [noscript]`: the SE resolves
@@ -642,7 +655,7 @@ impl Orders for Recorder {
 /// (D220 Q10: no host shell), and an empty line is no command.
 pub fn plan(line: &str, cpus: u16) -> Result<Planned, String> {
     let line = line.trim_start();
-    let words: Vec<&str> = line.split_whitespace().collect();
+    let words = short::words(line);
     let command = words.first().map(|w| w.to_ascii_lowercase());
     let args = words.get(1..).unwrap_or_default();
     match (command.as_deref(), args) {
@@ -723,6 +736,193 @@ mod tests {
         }
     }
 
+    /// What a line gives: the order, and what the command replies where the
+    /// order is not carried out.
+    fn given(line: &str, origin: Origin) -> (Option<OrderKind>, Result<Action, String>) {
+        let mut cpc = Recorder {
+            cpus: 2,
+            order: None,
+        };
+        let reply = run(&mut cpc, None, "", line, origin);
+        (cpc.order, reply)
+    }
+
+    /// Each short form gives the order and the reply of its long form, to
+    /// the operator and to a program (D262).
+    #[test]
+    fn a_short_form_is_its_long_form() {
+        for (command, long) in short::COMMANDS {
+            for operands in [
+                "",
+                "1",
+                "psw",
+                "s r 412ac.20",
+                "0.100",
+                "a",
+                "201f0.8 cpu 1",
+                "54B200 4040c1d900",
+                "gpr 1 00000001",
+                "i 201f08",
+            ] {
+                let line = format!("{command} {operands}");
+                let full = format!("{} {operands}", long.join(" "));
+                // A line that is no command is quoted as typed.
+                let as_full = |e: &str| e.replace(&format!("{line:?}"), &format!("{full:?}"));
+                for origin in [Origin::Operator, Origin::Program] {
+                    let (order, reply) = given(&line, origin);
+                    let reply = reply.map_err(|e| as_full(&e));
+                    assert_eq!((order, reply), given(&full, origin), "{line}");
+                }
+                let planned = plan(&line, 2).map_err(|e| as_full(&e));
+                assert_eq!(planned, plan(&full, 2), "{line}");
+            }
+        }
+        let storage = |space, address, length, cpu| {
+            Some(OrderKind::Display(ferrite_control::Shown::Storage {
+                space,
+                address,
+                length,
+                cpu,
+            }))
+        };
+        use ferrite_control::Space;
+        for (line, order) in [
+            ("da 0.100", storage(Space::Absolute, 0, 0x100, 0)),
+            ("dr 412ac.20", storage(Space::Real, 0x412AC, 0x20, 0)),
+            ("dv 201f0.8 cpu 1", storage(Space::Virtual, 0x201F0, 8, 1)),
+            ("DA A", storage(Space::Absolute, 0xA, 0x40, 0)),
+            (
+                "display storage a a",
+                storage(Space::Absolute, 0xA, 0x40, 0),
+            ),
+            (
+                "ar 54B200 4040c1d900",
+                Some(OrderKind::Alter {
+                    space: Space::Real,
+                    address: 0x54_B200,
+                    bytes: vec![0x40, 0x40, 0xC1, 0xD9, 0x00],
+                    cpu: 0,
+                }),
+            ),
+            ("s", Some(OrderKind::Start { cpu: None })),
+        ] {
+            assert_eq!(given(line, Origin::Operator).0, order, "{line}");
+        }
+        assert_eq!(
+            given("h", Origin::Operator).1,
+            Ok(Action::Continue(Some(Message::info(number::HELP, HELP))))
+        );
+    }
+
+    /// No short form is a command's own name, and `help` has each.
+    #[test]
+    fn a_short_form_is_no_command() {
+        // The commands of the dispatch, `("name", ...) =>`.
+        let source = include_str!("console.rs");
+        let names: Vec<&str> = source
+            .lines()
+            .take_while(|l| *l != "mod tests {")
+            .filter_map(|l| l.strip_prefix("        (\""))
+            .filter_map(|l| l.split_once('"').map(|(name, _)| name))
+            .collect();
+        assert!(names.contains(&"start") && names.contains(&"quit"));
+        for (command, _) in short::COMMANDS {
+            assert!(!names.contains(&command), "{command}");
+            let shown = HELP.split(|c: char| !c.is_ascii_alphanumeric());
+            assert!(shown.clone().any(|w| w == command), "{command}");
+        }
+    }
+
+    /// A program gets round no refusal by a short form: for each command of
+    /// [`MACHINE_CONTROL`], each short form that stands for it is refused
+    /// with the full command's message, and gives no order.
+    #[test]
+    fn a_short_form_is_refused_to_the_program() {
+        let mut refused = Vec::new();
+        for control in MACHINE_CONTROL {
+            for (command, long) in short::COMMANDS {
+                if long[0] != control {
+                    continue;
+                }
+                refused.push(command);
+                for line in [
+                    command.to_string(),
+                    format!(" {} 0 00", command.to_uppercase()),
+                ] {
+                    let (order, reply) = given(&line, Origin::Program);
+                    assert_eq!(order, None, "{line}");
+                    let Ok(Action::Continue(Some(m))) = reply else {
+                        panic!("{line}: {reply:?}");
+                    };
+                    assert_eq!(m.number, number::REFUSED, "{line}");
+                    assert!(m.text.starts_with(&format!("{control} controls")), "{m}");
+                }
+            }
+        }
+        refused.sort_unstable();
+        assert_eq!(refused, ["a", "aa", "ar", "av", "c", "s"]);
+        // The others look only, as `display`.
+        assert!(given("da 0", Origin::Program).0.is_some());
+        assert!(given("dp", Origin::Program).0.is_some());
+    }
+
+    /// A line meant for the system, its `/` forgotten, gives no order.
+    #[test]
+    fn a_forgotten_slash_gives_no_order() {
+        for line in [
+            "d a,l",
+            "d t",
+            "d u,dasd,online",
+            "c jobname",
+            "c u=ibmuser",
+            "s jes2",
+            "s tso",
+            "a 00c,online",
+            "h jobname",
+        ] {
+            let (order, reply) = given(line, Origin::Operator);
+            assert_eq!(order, None, "{line}");
+            assert!(reply.is_err(), "{line}: {reply:?}");
+        }
+    }
+
+    /// `ADDR.LEN`, and `ADDR LEN` as before; an empty length and one given
+    /// twice are refused with the usage.
+    #[test]
+    fn the_length_after_a_point() {
+        for (point, blank) in [
+            ("da 200.10", "da 200 10"),
+            ("dv 200.10 cpu 1", "dv 200 10 cpu 1"),
+            ("dk 0.800", "dk 0 800"),
+        ] {
+            let order = given(point, Origin::Operator).0;
+            assert!(order.is_some(), "{point}");
+            assert_eq!(order, given(blank, Origin::Operator).0, "{point}");
+        }
+        for operands in ["200.", ".10", ".", "200.10 20", "200. 10", "200 10 20", ""] {
+            for (command, usage) in [
+                (
+                    "dr",
+                    "display storage absolute|real|virtual ADDR[.LEN] [cpu N]",
+                ),
+                ("dk", "display key ADDR[.LEN]"),
+            ] {
+                let line = format!("{command} {operands}");
+                let (order, reply) = given(&line, Origin::Operator);
+                assert_eq!((order, reply), (None, Err(usage.into())), "{line}");
+            }
+        }
+        for (line, why) in [
+            ("dr 200.1001", "the length is 1 to 1000"),
+            ("dr 200.0", "the length is 1 to 1000"),
+            ("dr 200.10.8", "length \"10.8\" is not hexadecimal"),
+            ("ar 200.2 0000", "address \"200.2\" is not hexadecimal"),
+        ] {
+            let (order, reply) = given(line, Origin::Operator);
+            assert_eq!((order, reply), (None, Err(why.into())), "{line}");
+        }
+    }
+
     /// `plan` (D246): each command's one order, checked as `execute`
     /// checks it, and the words that the SE resolves itself.
     #[test]
@@ -780,6 +980,11 @@ mod tests {
             assert_eq!(order(line), kind, "{line}");
         }
         let Ok(Planned::Order { words, .. }) = plan("  display  gpr cpu 1", 2) else {
+            panic!()
+        };
+        assert_eq!(words, ["display", "gpr", "cpu", "1"]);
+        // A short form in full words, which say what the order does not.
+        let Ok(Planned::Order { words, .. }) = plan("dg cpu 1", 2) else {
             panic!()
         };
         assert_eq!(words, ["display", "gpr", "cpu", "1"]);
