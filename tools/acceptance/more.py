@@ -172,27 +172,38 @@ def read(path):
         return f.read()
 
 
-def fill(log):
-    """An earlier run's log, nearly full. It has the rights that a new file
-    gets, and the run is to take them away."""
+def fill(log, room=ROOM):
+    """An earlier run's log, full but for `room`. Others can read it, and the
+    run is to take that away."""
     os.makedirs(os.path.dirname(log), exist_ok=True)
     line = FILLER + '\n'
     with open(log, 'w', encoding='utf-8', newline='\n') as f:
-        f.write(line * ((LIMIT - ROOM) // len(line)))
+        f.write(line * ((LIMIT - room) // len(line)))
+    if not a.WINDOWS:
+        os.chmod(log, 0o644)
 
 
-def followers(run, log):
-    """The programs that the reference names, at the log's last line."""
-    if a.WINDOWS:
-        # Windows' own PowerShell, and the newer one where it is installed.
-        commands = {shell: [shell, '-NoProfile', '-Command',
-                            "Get-Content '%s' -Wait -Tail 1" % log.replace("'", "''")]
-                    for shell in ('powershell', 'pwsh') if shutil.which(shell)}
-    else:
-        commands = {'tail': ['tail', '-n', '1', '-F', log]}
-    found = {name: a.Program(run, command, name) for name, command in commands.items()}
+def commands(log):
+    """The programs that the reference names, from the log's last line on."""
+    if not a.WINDOWS:
+        return {'tail': ['tail', '-n', '1', '-F', log]}
+    # Windows' own PowerShell, and the newer one where it is installed. The
+    # older one reads and writes UTF-8 only when told to.
+    script = ('[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; '
+              "Get-Content -LiteralPath '%s' -Encoding UTF8 -Wait -Tail 1"
+              % log.replace("'", "''"))
+    found = {shell: [shell, '-NoProfile', '-Command', script]
+             for shell in ('powershell', 'pwsh') if shutil.which(shell)}
+    if not found:
+        raise a.Failed('no PowerShell found')
+    return found
+
+
+def follow(run, wanted):
+    """Starts these programs. Each has shown the log's last line."""
+    found = {name: a.Program(run, command, name) for name, command in wanted.items()}
     for name, program in found.items():
-        a.until('a line of the log by ' + name, 60, lambda: program.find(r'^(\*\*\* |\d\d:)'))
+        a.until('a line of the log by ' + name, 60, lambda: program.find('^' + FILLER))
     return found
 
 
@@ -222,6 +233,9 @@ def followed(name, program, before, after):
     lines before that, which is told."""
     old = [l for l in before.splitlines() if l != FILLER]
     new = after.splitlines()
+    end = time.monotonic() + 20 * a.OPT.slow    # it looks about once a second
+    while new[-1] not in program.lines and time.monotonic() < end:
+        time.sleep(0.3)
     seen = collections.Counter(program.lines)
     count = lambda lines: sum(1 for l in lines if seen[l])
     last = next((n for n, l in enumerate(reversed(old)) if seen[l]), len(old))
@@ -230,8 +244,6 @@ def followed(name, program, before, after):
                   name, count(old), len(old), last, count(new), len(new),
                   '' if program.running()
                   else '; it ended, exit code %s' % program.proc.returncode))
-    if not any('IEA' in l for l in program.lines):
-        raise a.Failed('%s showed nothing of the IPL' % name)
     if last and not a.WINDOWS:
         raise a.Failed('%s did not show the last lines before the change' % name)
     if count(new) < len(new):
@@ -257,9 +269,9 @@ def run_u(run, _):
     log = os.path.join(cpc.dir, 'logs', 'run.log')
     fill(log)
     with run.step('U3 the IPL, its log followed by another program'):
+        programs = follow(run, commands(log))
         cpc.power_on()
         cpc.wait(r'FE0238I', 60)
-        programs = followers(run, log)
         a.ipl(cpc)
     with run.step('U4 work from the reader'):
         a.job(cpc, line, True)
@@ -273,7 +285,6 @@ def run_u(run, _):
             raise a.Failed('changed: ' + ', '.join(changed))
     with run.step('U7 the log, in two files'):
         first = cpc.program
-        time.sleep(3)               # the followers look once a second
         before, after = read(log + '.1'), read(log)
         if not before.startswith(FILLER) or len(before.encode()) > LIMIT + 4096:
             raise a.Failed('run.log.1 is not the file before')
@@ -293,6 +304,8 @@ def run_u(run, _):
     with run.step('U8 what the other program showed'):
         for name, program in programs.items():
             followed(name, program, before, after)
+            if not program.find(r'IEA'):
+                raise a.Failed('%s showed nothing of the IPL' % name)
             program.kill()
     with run.step('U9 the next run, ended by Ctrl-C'):
         second = a.Program(run, [a.OPT.ferrite, 'run', 'OLD', '--plain', '--no-load'], 'CPC',
@@ -310,6 +323,23 @@ def run_u(run, _):
             raise a.Failed('no FE0223I in the log')
         if not texts(now)[-1].startswith('FE0220I '):
             raise a.Failed('the last line is not FE0220I')
+    # On Windows it is the program that follows the log which decides whether
+    # the file is renamed or copied, so each has a run for itself.
+    for name, command in commands(log).items():
+        with run.step('U10 a change of files with %s alone' % name):
+            os.remove(log + '.1')
+            fill(log, 200)
+            program = follow(run, {name: command})[name]
+            third = a.Program(run, [a.OPT.ferrite, 'run', 'OLD', '--plain', '--no-load'], 'CPC',
+                              stdin=True)
+            a.until('FE0204I', 60, lambda: third.find(r'FE0204I'))
+            third.type('help')
+            third.type('quit')
+            code = third.ended(60)
+            if code != 0:
+                raise a.Failed('exit code %s' % code)
+            followed(name, program, read(log + '.1'), read(log))
+            program.kill()
 
 
 def picture(what):
