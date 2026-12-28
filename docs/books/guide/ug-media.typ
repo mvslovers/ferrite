@@ -358,7 +358,9 @@ mount the tape on that drive, with #cmd("ro") if the job only reads:
 
 The job goes on by itself. If a job does not name the drive, MVS chooses one, and it need not be the one it had
 last time, so look at the number each time. When the job is done, MVS unloads the
-tape, and its file is free again.
+tape, and its file is free again. Ferrite says so with #cmd("FE0405I"), which names the
+drive and the file. To use the tape once more, mount it again. VM/370 unloads a tape too, when
+you detach the drive from a user.
 
 *A new tape.* #idx("tape", "labeling")MVS wants a label on a tape before it writes
 to it. The program IEHINITT writes one:

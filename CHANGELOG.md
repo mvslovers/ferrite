@@ -29,6 +29,10 @@ What is new in each version of Ferrite, the latest first. Versions follow
   write `run_log = false` under `[diagnostics]` in `cpc.toml`. If you keep
   the CPC directory in git: with this log Ferrite makes a `logs/.gitignore`,
   so that nothing in `logs/` gets into the repository. ([The log in the reference](docs/reference/commands.md#the-log-of-a-run))
+- FE0405I tells when the system unloads a tape, with the drive and the file,
+  as when VM/370 detaches a drive from a user or MVS is done with a volume.
+  Until now only `unmount` was confirmed. The tape has to be mounted again
+  before the drive can read it.
 - `help COMMAND` shows one command: its syntax, each operand, its short
   forms and examples to copy, as `help compare` or `help dr`. `help` alone
   is a shorter list now, about a line for each command. `ferritectl do help`

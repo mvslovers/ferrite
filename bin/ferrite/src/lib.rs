@@ -41,7 +41,7 @@ use ferrite_devices::printer::{Output, Printer, ibm3211::Ibm3211};
 use ferrite_devices::punch::{CardPunch, Model as PunchModel};
 use ferrite_devices::reader::{Card, CardReader};
 use ferrite_devices::shared::{self, Alternate, Link, Remote, Served};
-use ferrite_devices::tape::Tape;
+use ferrite_devices::tape::{Tape, Unloads};
 use ferrite_host::bsc;
 use ferrite_host::ibm2741;
 use ferrite_host::linecon::{self, LineConsole};
@@ -1901,7 +1901,18 @@ pub fn tape_image(path: &Path, o: HetOptions, readonly: bool) -> Result<TapeImag
     // A tape mounted read-only is only read: a shared lock, so that more
     // than one run can mount it; a writable one is locked exclusively.
     let file = ferrite_media::lock::open(path, !readonly, true)?;
-    Ok(TapeImage::with_options(file, options))
+    Ok(TapeImage::with_options(file, options).named(path.display().to_string()))
+}
+
+/// Tells the operator that a program unloaded the tape of the drive
+/// `device` (FE0405I).
+fn unloads(device: u16, to: Sender<Input>) -> Unloads {
+    Unloads::new(move |file| {
+        let _ = to.send(Input::Unloaded {
+            device,
+            file: file.to_owned(),
+        });
+    })
 }
 
 /// The file of a printer or a punch. What cannot be written, as on a full
@@ -4303,6 +4314,10 @@ pub fn device_message(request: Request) -> Result<Message, Request> {
             number::DRIVE_DISPLAY,
             format!("device {device:03X} displays: {text}"),
         ),
+        Request::Unloaded { device, file } => Message::info(
+            number::TAPE_UNLOADED,
+            format!("tape on {device:03X} unloaded by the system: {file}"),
+        ),
         Request::Connection {
             device,
             text,
@@ -5456,6 +5471,7 @@ pub fn power_on_reset_with(
                     // No tape mounted: not ready.
                     _ => Tape::new(None, false),
                 };
+                let tape = tape.with_unloads(unloads(d.number, notices.clone()));
                 let tape = if switch {
                     tape.with_two_channel_switch()
                 } else {
@@ -5513,6 +5529,7 @@ pub fn power_on_reset_with(
                 };
                 let drive = Ibm3480::new(address as u8, image, readonly)
                     .with_channel_adapters(paths.min(4) as u8)
+                    .with_unloads(unloads(d.number, notices.clone()))
                     .with_display(Box::new(move |text| {
                         let _ = to.send(Input::Display {
                             device: number,

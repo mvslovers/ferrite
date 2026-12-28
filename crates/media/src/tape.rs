@@ -135,6 +135,8 @@ pub struct TapeImage<F> {
     /// The number of blocks and tape marks before the position.
     blocks: u64,
     options: Options,
+    /// What the operator knows the image by, its file; empty without one.
+    name: String,
 }
 
 impl<F: Medium> TapeImage<F> {
@@ -155,7 +157,20 @@ impl<F: Medium> TapeImage<F> {
                 chunk_size: options.chunk_size.max(4096),
                 ..options
             },
+            name: String::new(),
         }
+    }
+
+    /// The image with the name the operator knows it by, its file.
+    #[must_use]
+    pub fn named(mut self, name: String) -> Self {
+        self.name = name;
+        self
+    }
+
+    /// The image's name ([`TapeImage::named`]); empty if it has none.
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     /// The image.

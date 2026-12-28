@@ -538,6 +538,7 @@ impl Serving {
             | Request::Notice { .. }
             | Request::Writes { .. }
             | Request::Display { .. }
+            | Request::Unloaded { .. }
             | Request::Connection { .. } => return,
         };
         self.send(event);

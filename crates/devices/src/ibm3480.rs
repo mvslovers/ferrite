@@ -36,7 +36,7 @@ use ferrite_media::tape::{Block, Medium, TapeImage};
 
 use crate::MILLISECOND;
 use crate::dasd::holders::Holders;
-use crate::tape::Drive;
+use crate::tape::{Drive, Unloads};
 
 /// Sense byte 0 (Figure 3, p. 72): command reject.
 pub const COMMAND_REJECT: u8 = 0x80;
@@ -213,6 +213,8 @@ pub struct Ibm3480<F> {
     groups: BTreeMap<Interface, Grouping>,
     password: Option<[u8; 11]>,
     shows: Option<Shows>,
+    /// Where the unload by a program is told.
+    unloads: Option<Unloads>,
     /// The interface whose command runs: the channel adapter of sense
     /// byte 2.
     current: Interface,
@@ -254,6 +256,7 @@ impl<F: Medium> Ibm3480<F> {
             groups: BTreeMap::new(),
             password: None,
             shows: None,
+            unloads: None,
             current: LOCAL,
             adapters: 1,
             holders: Holders::default(),
@@ -273,6 +276,14 @@ impl<F: Medium> Ibm3480<F> {
     #[must_use]
     pub fn with_display(mut self, shows: Shows) -> Self {
         self.shows = Some(shows);
+        self
+    }
+
+    /// The drive tells the operator through `unloads` when a program
+    /// unloads its cartridge.
+    #[must_use]
+    pub fn with_unloads(mut self, unloads: Unloads) -> Self {
+        self.unloads = Some(unloads);
         self
     }
 
@@ -978,6 +989,9 @@ impl<F: Medium + Send> Ibm3480<F> {
                 self.locate_failed = false;
                 let tape = self.tape.take().expect("a mounted tape");
                 let blocks = tape.block_number();
+                if let Some(unloads) = &self.unloads {
+                    unloads.tell(tape);
+                }
                 self.primed = true;
                 self.check(INTERVENTION_REQUIRED, erpa::UNLOADED);
                 self.log = true;
@@ -1535,6 +1549,28 @@ mod tests {
         let (_, mem) = run(&mut d, &[ccw(0x34, 0x3000, 0, 12)], &[]);
         mem.read(0x3000, &mut state).unwrap();
         assert_eq!(state, [0; 12]);
+    }
+
+    /// A program's Rewind Unload is told to the operator once, with the
+    /// image's name; the operator's own unload and a Rewind Unload of an
+    /// empty drive are not.
+    #[test]
+    fn a_rewind_unload_is_told() {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let to = Arc::clone(&told);
+        let mut d = drive().with_unloads(Unloads::new(move |name| {
+            to.lock().unwrap().push(name.to_owned());
+        }));
+        assert!(d.unload().is_some());
+        run(&mut d, &[ccw(0x0F, 0, 0, 1)], &[]);
+        assert!(told.lock().unwrap().is_empty());
+        let named = TapeImage::open(Cursor::new(Vec::new())).named("a.aws".into());
+        d.mount(named, false);
+        run(&mut d, &[ccw(0x07, 0, 0, 1)], &[]);
+        assert!(told.lock().unwrap().is_empty());
+        run(&mut d, &[ccw(0x0F, 0, 0, 1)], &[]);
+        assert!(!d.mounted());
+        assert_eq!(*told.lock().unwrap(), ["a.aws"]);
     }
 
     /// Rewind Unload (p. 42): device end with unit check later, then the

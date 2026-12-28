@@ -255,6 +255,9 @@ pub mod number {
     /// A tape drive's message display, as the program's Load Display set
     /// it (I; the 3480, D136).
     pub const DRIVE_DISPLAY: u16 = 404;
+    /// The system unloaded a tape: a program's Rewind Unload, not the
+    /// operator's `unmount` (I).
+    pub const TAPE_UNLOADED: u16 = 405;
 
     /// A read of the integrated console waits for the operator (I).
     pub const PROCEED: u16 = 501;
@@ -369,7 +372,7 @@ pub mod number {
     pub const NOT_ON_IPV6: u16 = 847;
 
     /// All numbers, for the test that they differ.
-    pub const ALL: [u16; 126] = [
+    pub const ALL: [u16; 127] = [
         FAILED,
         IOCP,
         NO_PATH,
@@ -459,6 +462,7 @@ pub mod number {
         TAPE,
         DECK_FAILED,
         DRIVE_DISPLAY,
+        TAPE_UNLOADED,
         PROCEED,
         REQUEST,
         ALARM,

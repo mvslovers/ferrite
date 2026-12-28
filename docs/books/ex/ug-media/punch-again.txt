@@ -5,6 +5,7 @@
 ==> mount 110 tapes/new01.aws
 FE0402I /home/ferrite/.local/share/ferrite/cpcs/MVSCE/tapes/new01.aws mounted on 110
  IEC705I TAPE ON 110,NEW01,SL,6250 BPI,TOTAPE,S1
+FE0405I tape on 110 unloaded by the system: /home/ferrite/.local/share/ferrite/cpcs/MVSCE/tapes/new01.aws
  IEF234E K 110,NEW01 ,PVT,TOTAPE,S1
  IEFACTRT S1      /IEBGENER/00:00:00.01/00:00:03.02/00000/TOTAPE
  IEF404I TOTAPE - ENDED - TIME=13.19.45
