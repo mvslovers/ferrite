@@ -363,10 +363,12 @@ fn the_last_message() {
         assert!(said.contains(expected), "{expected}:\n{said}");
     }
     // By its path, which a shell would take apart.
+    let quote = if cfg!(windows) { '"' } else { '\'' };
     assert_eq!(
         next(&said),
         format!(
-            "next: see to what FE0608W tells; then `ferrite run \"{}\"`, which loads the system",
+            "next: see to what FE0608W tells; then `ferrite run {quote}{}{quote}`, which loads \
+             the system",
             d.join("a place/WARNED").display()
         )
     );
@@ -381,13 +383,15 @@ fn the_last_message() {
          `load` at its prompt"
     );
 
-    // No device to load from.
+    // No device to load from: the profile is to be made.
     let (code, said, _) = import(disk, Path::new("none"), &[]);
+    assert!(!d.join("none/profiles/load").exists());
     assert_eq!(code, Some(0), "{said}");
     assert_eq!(
         next(&said),
-        "next: name the device to load from in profiles/load/default.toml, as `address = \
-         \"150\"`; then `ferrite run none`, and `load` at its prompt"
+        "next: make the file profiles/load/default.toml in the CPC directory, with the line \
+         `address = \"150\"` for the device to load from; then `ferrite run none`, and `load` \
+         at its prompt"
     );
 
     // Failures: the directory is there, and no configuration.
