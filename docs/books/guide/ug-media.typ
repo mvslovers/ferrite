@@ -569,7 +569,8 @@ does not punch at once. It asks for the card form first, with #cmd("$HASP190"):
 Answer with #cmd("/$S PUNCH1"), as here. Until you do, the output waits, and so does the shutdown of the
 system.
 
-JES2 punches a separator card before the output of each job. It does no harm if you mount the
+JES2 punches a separator card and a blank one before the output of each job, and a blank card
+after it. So the file here has five cards for a job that punched two. It does no harm if you mount the
 file again: JES2 skips it, and tells you so with #cmd("$HASP125"):
 
 #shot("ug-media/punch-binary", ("pch00d.bin", "CARDS    ON READER1"))
@@ -589,7 +590,7 @@ A user of CMS sends a file there with these two commands. The real punch takes c
 punch profile exec a")
 
 In #cmd("punch.txt") there are some separator cards first, then a card that begins with #cmd("USERID"), then
-the file. The reader of CP wants a #cmd("USERID") or #cmd("ID") card first, which says whose deck
+one that begins with #cmd(":READ") and names the file for CMS, and then the file itself. The reader of CP wants a #cmd("USERID") or #cmd("ID") card first, which says whose deck
 it is. So make a copy of the file, take the separator cards away with an editor of your host, and mount
 the copy on 00C. The reader has to be started once as well, with #cmd("/start 00c"). The deck
 then goes to the reader of the user on the card.
