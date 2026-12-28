@@ -65,6 +65,7 @@ pub use ferrite_command::console;
 pub mod cpc;
 pub use ferrite_dasd as dasd;
 pub mod ending;
+pub mod entries;
 pub mod images;
 pub mod import;
 pub mod inprocess;
@@ -5915,6 +5916,8 @@ pub fn power_on_reset_with(
     // A writer for each storage control with images to pack.
     machine.start_writers();
     notes.extend(shadow_notes(&shadows));
+    notes.extend(entries::without_file(&iocds, &backends));
+    notes.extend(entries::left_over(dir, slot, &iocds, &backends));
     // The device server of this CPC's drives (D135).
     if let Some(server) = &dir.cpc.device_server {
         let served = device_server(

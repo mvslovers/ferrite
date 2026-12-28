@@ -42,6 +42,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
   `do ... start` and in `status`, and the SE API as `step` of a CPU, in
   version 1.1.0 of its document. ([The lines in the
   reference](docs/reference/commands.md#what-an-instruction-step-shows))
+- FE0121W, when a CPC starts, names the entries of `emio.toml` whose device
+  no IOCDS of the CPC has, as after a mistyped number. They were passed over
+  without a word.
+- FE0104W, when a CPC starts, names each card punch and printer that has no
+  file in `emio.toml`: what it punches or prints is lost, as before.
 
 ### Fixed
 

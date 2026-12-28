@@ -537,7 +537,7 @@ format = \"binary\"")
 bring its cards to another system, send the file to a port of a reader there.
 
 Do not forget the entry in #cmd("emio.toml"). Without it the punch works, but its cards are
-thrown away, and no message says so.
+thrown away. #cmd("FE0104W") tells you so when the CPC starts.
 
 *During a run* a punch needs no command. This job punches two cards, which are a job
 themselves:
@@ -637,7 +637,8 @@ path = \"printers/prt01e.txt\"")
 
 #cmd("path") is the only key. Ferrite makes the file if it is not there. If it is, Ferrite adds to it; it does
 not begin a new one at each start, as Hercules does. A printer always writes text, and like a
-punch it has no TCP port. Without an entry in #cmd("emio.toml") what it prints is lost too.
+punch it has no TCP port. Without an entry in #cmd("emio.toml") what it prints is lost too, and
+#cmd("FE0104W") tells you so.
 
 #idx("1403 printer", "character set feature")
 #idx("UCS feature")

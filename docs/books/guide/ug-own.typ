@@ -412,11 +412,20 @@ example:
 Not every device needs an entry. A tape drive without one has no tape mounted,
 and a reader has no cards. A disk drive without one is not attached, as if it
 were switched off, and Ferrite says so when the CPC starts (#cmd("FE0104W")).
+A card punch or a printer without one works, but what it punches or prints is
+lost. The same message tells you that.
 
-#note[Take care with the opposite. An entry for a device that is not in the
-IOCDS is passed over, and no message tells you, since it may belong to another
-IOCDS of the CPC. If a new device does not appear, compare its number in both
-files first.]
+#idx("device", "number mistyped")
+The opposite can happen too: an entry for a device that is not in the IOCDS,
+most often because its number is mistyped. Ferrite passes over it and says so
+when the CPC starts:
+
+#screen("FE0121W emio.toml: device 01E: in no IOCDS of the CPC: passed over; compare with
+the IOCP source")
+
+There is no message if another IOCDS of the CPC has the device, since one
+#cmd("emio.toml") serves them all. If a new device does not appear, and nothing
+tells you why, see whether you added it to the IOCDS that the CPC uses.
 
 #idx("shadow file")
 The disks of a system that Ferrite placed have two more keys:
