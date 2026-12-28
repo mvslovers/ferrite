@@ -189,7 +189,7 @@ fn a_run_goes_on_without_a_log_that_cannot_be_written() {
     let about: Vec<_> = seen.iter().filter(|l| l.contains("log")).collect();
     assert_eq!(about.len(), 1, "{seen:?}");
     assert!(
-        about[0].starts_with("FE0239W the run goes on without its log: "),
+        about[0].starts_with("FE0239W this run has no log: "),
         "{seen:?}"
     );
     assert!(seen.iter().any(|l| l.starts_with("FE0304I ")), "{seen:?}");

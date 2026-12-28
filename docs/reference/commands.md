@@ -76,8 +76,11 @@ cannot tell what a password is, and hides none. So look through the log
 before you give it to somebody. On Linux and macOS both files can be read
 by their owner alone (mode 0600, which a file that is there already gets as
 well); on Windows the rights of the directory hold. The SE API's token is
-never in it, with or without `--api`: FE0840I is there with the name of the
-token's file only, and elsewhere `(the SE API's token)` stands for it.
+taken out, with or without `--api`: FE0840I is there with the name of the
+token's file only, and elsewhere `(the SE API's token)` stands for it. It is
+found only as it stands: a program in the CPC that has the token, as from
+`sh` by DIAGNOSE X'008', and prints it in pieces or changed brings it into
+the log.
 
 The log does not hold up the system: a thread of its own writes it. If the
 disk is so slow that more than 16 MiB wait for it, lines are left out, and a

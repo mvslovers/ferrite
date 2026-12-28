@@ -161,7 +161,7 @@ fn interrupts(
                 Verdict::Begun => {}
                 Verdict::Exit(code, m) => {
                     screen.message(m);
-                    screen.close();
+                    screen.close_at_once();
                     std::process::exit(code);
                 }
             }
@@ -249,7 +249,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     let result = run_shown(args, &mut shown);
     if let (Err(e), Some(log)) = (&result, shown.as_ref().and_then(Screen::log)) {
         log.message(&failure(e));
-        log.flush();
+        log.flush(ferrite::run_log::FLUSHING);
     }
     result
 }

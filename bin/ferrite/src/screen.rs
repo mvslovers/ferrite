@@ -137,14 +137,14 @@ impl Screen {
         let file = dir.join(run_log::DIRECTORY).join(run_log::FILE);
         let file = std::path::absolute(&file).unwrap_or(file);
         let shown = file.display().to_string();
-        let without = move |e: &str| {
-            Message::warning(
-                number::NO_RUN_LOG,
-                format!("the run goes on without its log: {shown}: {e}"),
-            )
+        let without = move |what: &str, e: &str| {
+            Message::warning(number::NO_RUN_LOG, format!("{what}: {shown}: {e}"))
         };
         let (screen, ended) = (self.clone(), without.clone());
-        let said = match RunLog::open(dir, title, move |e| screen.message(ended(&e))) {
+        let ended = move |e: String| {
+            screen.message(ended("the run goes on without its log", &e));
+        };
+        let said = match RunLog::open(dir, title, ended) {
             Ok(log) => {
                 log.log_panics();
                 self.log = Some(log);
@@ -157,7 +157,7 @@ impl Screen {
                     ),
                 )
             }
-            Err(e) => without(&e.to_string()),
+            Err(e) => without("this run has no log", &e.to_string()),
         };
         (self, said)
     }
@@ -276,8 +276,19 @@ impl Screen {
     /// can keep its thread, and the run ends without it (D183). First the
     /// log of the run is written; it takes what is said after this too.
     pub fn close(&self) {
+        self.close_after(run_log::FLUSHING);
+    }
+
+    /// The same for an end at once (D183), which a disk that hangs does not
+    /// hold up.
+    pub fn close_at_once(&self) {
+        self.close_after(run_log::FLUSHING_AT_ONCE);
+    }
+
+    /// Closes the window once the log is written, or after `within`.
+    fn close_after(&self, within: Duration) {
         if let Some(log) = &self.log {
-            log.flush();
+            log.flush(within);
         }
         if let Some(w) = &self.window {
             let _ = w.events.send(Event::Quit);

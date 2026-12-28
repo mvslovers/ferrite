@@ -25,10 +25,12 @@
 //! one warning (FE0239W), and the run goes on.
 //!
 //! Passwords are not taken out: which text is one cannot be told. The SE
-//! API's token can, and is never in the log, whether the run serves the API
-//! or not: the one that its file holds when the log is opened and when a
-//! shell command has ended ([`RunLog::keep_out_file`]), and the one of
-//! `ferrite run --api`, which may be new ([`RunLog::keep_out`]).
+//! API's token can, and is taken out whether the run serves the API or not:
+//! the one that its file holds when the log is opened and when a shell
+//! command has ended ([`RunLog::keep_out_file`]), and the one of `ferrite
+//! run --api`, which may be new ([`RunLog::keep_out`]). It is looked for in
+//! each entry as it stands: what a program of the guest changes, or prints
+//! in pieces, is not found.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -51,8 +53,10 @@ pub const BEFORE: &str = "run.log.1";
 pub const LIMIT: u64 = 8 << 20;
 /// The bytes that may wait for the log's thread.
 const WAITING: usize = 16 << 20;
-/// How long [`RunLog::flush`] waits for the log's thread, at most.
-const FLUSHING: Duration = Duration::from_secs(2);
+/// How long the end of a run waits for the log's thread, at most.
+pub const FLUSHING: Duration = Duration::from_secs(2);
+/// The same for an end at once: enough for a disk that answers.
+pub const FLUSHING_AT_ONCE: Duration = Duration::from_millis(200);
 /// How long the opening of the file is tried again: on Windows a virus
 /// scanner or an indexer can have a file for a moment, a new one above all.
 const OPENING: Duration = Duration::from_secs(if cfg!(windows) { 1 } else { 0 });
@@ -177,15 +181,15 @@ impl RunLog {
         self.give(Entry::Printed(self.without_secret(text)));
     }
 
-    /// Waits until what was given is written, up to 2 s.
-    pub fn flush(&self) {
+    /// Waits until what was given is written, at most `within`.
+    pub fn flush(&self, within: Duration) {
         // The thread itself, in a panic of its own, would wait for itself.
         if std::thread::current().name() == Some(THREAD) {
             return;
         }
         let (done, written) = channel();
         self.give(Entry::Flush(done));
-        let _ = written.recv_timeout(FLUSHING);
+        let _ = written.recv_timeout(within);
     }
 
     /// From now on a panic is logged, after what was done at one before,
@@ -196,7 +200,7 @@ impl RunLog {
         std::panic::set_hook(Box::new(move |info| {
             previous(info);
             log.message(&info.to_string());
-            log.flush();
+            log.flush(FLUSHING);
         }));
     }
 
@@ -475,7 +479,9 @@ impl Writer {
         let mut file = open_within(&options, &self.dir.join(FILE), OPENING)?;
         // A file system without locks does not cost the log.
         #[cfg(unix)]
-        if let Err(fs::TryLockError::WouldBlock) = file.try_lock() {
+        if matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock))
+            || !is_at(&file, &self.dir.join(FILE))?
+        {
             return Err(io::Error::other("another run writes it"));
         }
         owners_alone(&file)?;
@@ -499,9 +505,14 @@ impl Writer {
     /// file emptied. Where that fails too the file goes on, up to twice its
     /// limit.
     fn change(&mut self) -> io::Result<bool> {
-        self.file = None;
+        // Elsewhere its lock keeps another run away until it has its new
+        // name.
+        if cfg!(windows) {
+            self.file = None;
+        }
         let (file, before) = (self.dir.join(FILE), self.dir.join(BEFORE));
         let changed = fs::rename(&file, &before).or_else(|_| copy_and_empty(&file, &before));
+        self.file = None;
         self.open_file()?;
         match changed {
             Ok(()) => {
@@ -528,15 +539,29 @@ fn open_within(options: &OpenOptions, path: &Path, within: Duration) -> io::Resu
     }
 }
 
+/// Whether `path` still names `file`: another run can have renamed it
+/// between its opening and its lock.
+#[cfg(unix)]
+fn is_at(file: &File, path: &Path) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let ours = file.metadata()?;
+    match fs::metadata(path) {
+        Ok(there) => Ok((ours.dev(), ours.ino()) == (there.dev(), there.ino())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// Copies `file` over `before`, its owner's alone, and empties it.
+/// `before` keeps its text where `file` cannot be opened.
 fn copy_and_empty(file: &Path, before: &Path) -> io::Result<()> {
+    let mut from = OpenOptions::new().read(true).write(true).open(file)?;
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut to = options.open(before)?;
     owners_alone(&to)?;
-    let mut from = OpenOptions::new().read(true).write(true).open(file)?;
     io::copy(&mut from, &mut to)?;
     from.set_len(0)
 }

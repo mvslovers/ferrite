@@ -237,7 +237,7 @@ fn the_token_is_never_in_the_log() {
     ));
     log.printed(&format!("{token}\n"));
     log.entered(&format!("/{token}"));
-    log.flush();
+    log.flush(FLUSHING);
     let text = d.read("logs/run.log");
     assert!(!text.contains(&token), "{text}");
     assert!(
@@ -263,11 +263,36 @@ fn the_token_of_the_file_is_not_in_the_log() {
     let second = write("fedcba9876543210");
     log.keep_out_file();
     log.message(&format!("{first} {second}"));
-    log.flush();
+    log.flush(FLUSHING);
     let _ = fs::remove_file(&file);
     let text = d.read("logs/run.log");
     assert!(!text.contains(&first) && !text.contains(&second), "{text}");
     assert_eq!(text.matches("(the SE API's token)").count(), 3, "{text}");
+}
+
+/// Without the file to copy, the one before keeps its text.
+#[test]
+fn a_copy_that_cannot_begin_costs_nothing() {
+    let d = Scratch::new("copy");
+    fs::write(d.0.join(BEFORE), "before").unwrap();
+    assert!(copy_and_empty(&d.0.join(FILE), &d.0.join(BEFORE)).is_err());
+    assert_eq!(d.read(BEFORE), "before");
+}
+
+/// A run that opened the file just before the change to a new one does not
+/// take the old one for the log.
+#[cfg(unix)]
+#[test]
+fn a_file_renamed_after_its_opening_is_told_apart() {
+    let d = Scratch::new("renamed");
+    let (path, before) = (d.0.join(FILE), d.0.join(BEFORE));
+    fs::write(&path, "old").unwrap();
+    let file = File::open(&path).unwrap();
+    assert!(is_at(&file, &path).unwrap());
+    fs::rename(&path, &before).unwrap();
+    assert!(!is_at(&file, &path).unwrap());
+    fs::write(&path, "new").unwrap();
+    assert!(!is_at(&file, &path).unwrap());
 }
 
 /// A file that another program has for a moment is opened when it is free.
@@ -300,11 +325,11 @@ fn an_error_is_told_once() {
     for _ in 0..100 {
         log.message("a line");
     }
-    log.flush();
+    log.flush(FLUSHING);
     assert_eq!(said.try_iter().count(), 1);
     assert!(log.shared.ended.load(Ordering::Relaxed));
     log.message("a line");
-    log.flush();
+    log.flush(FLUSHING);
     assert_eq!(log.shared.waiting.load(Ordering::Relaxed), 0);
 }
 
