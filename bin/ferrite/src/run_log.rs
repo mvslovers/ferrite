@@ -192,6 +192,15 @@ impl RunLog {
         let _ = written.recv_timeout(within);
     }
 
+    /// A log whose thread is held up, as by a disk that hangs, while what
+    /// comes with it is kept.
+    #[cfg(test)]
+    pub fn stuck() -> (Self, impl Sized) {
+        let (to, from) = channel();
+        let shared = Arc::default();
+        (Self { to, shared }, from)
+    }
+
     /// From now on a panic is logged, after what was done at one before,
     /// and the log written, as the process may end with it.
     pub fn log_panics(&self) {
@@ -497,7 +506,7 @@ impl Writer {
         // A file system without locks does not cost the log.
         #[cfg(unix)]
         if matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock))
-            || !is_at(&file, &self.dir.join(FILE))?
+            || was_renamed(&file, &self.dir.join(FILE), &self.dir.join(BEFORE))?
         {
             return Err(io::Error::other("another run writes it"));
         }
@@ -522,13 +531,21 @@ impl Writer {
     /// file emptied. Where that fails too the file goes on, up to twice its
     /// limit.
     fn change(&mut self) -> io::Result<bool> {
+        self.change_by(|file, before| fs::rename(file, before))
+    }
+
+    /// The same with `rename` for the renaming, where a test looks.
+    fn change_by(
+        &mut self,
+        rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    ) -> io::Result<bool> {
         // Elsewhere its lock keeps another run away until it has its new
         // name.
         if cfg!(windows) {
             self.file = None;
         }
         let (file, before) = (self.dir.join(FILE), self.dir.join(BEFORE));
-        let changed = fs::rename(&file, &before).or_else(|_| copy_and_empty(&file, &before));
+        let changed = rename(&file, &before).or_else(|_| copy_and_empty(&file, &before));
         self.file = None;
         self.open_file()?;
         match changed {
@@ -556,8 +573,16 @@ fn open_within(options: &OpenOptions, path: &Path, within: Duration) -> io::Resu
     }
 }
 
-/// Whether `path` still names `file`: another run can have renamed it
-/// between its opening and its lock.
+/// Whether another run renamed `file` from `path` to `before` between its
+/// opening and its lock. That `path` has another number is not enough: on
+/// some network and FUSE mounts the number of an open file can differ from
+/// the one of its path, and that must not cost the log.
+#[cfg(unix)]
+fn was_renamed(file: &File, path: &Path, before: &Path) -> io::Result<bool> {
+    Ok(!is_at(file, path)? && is_at(file, before)?)
+}
+
+/// Whether `path` names `file`, by the numbers of the device and the inode.
 #[cfg(unix)]
 fn is_at(file: &File, path: &Path) -> io::Result<bool> {
     use std::os::unix::fs::MetadataExt;

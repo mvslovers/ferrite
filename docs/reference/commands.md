@@ -88,10 +88,12 @@ the log.
 
 The log does not hold up the system: a thread of its own writes it. If the
 disk is so slow that more than 16 MiB wait for it, lines are left out, and a
-line of the log says how many entries. If the file cannot be written, as on
-a full disk, if its file system refuses it the mode 0600, or if another run
-writes it, FE0239W says so once and the run goes on without the log, up to
-its end: also when the disk has room again. The next run logs again.
+line of the log says how many entries. The end of a run waits for its last
+lines at most 2 seconds, an end at once 0.2 seconds. What is not written by
+then is not in the log. If the file cannot be written, as on a full disk, if
+its file system refuses it the mode 0600, or if another run writes it,
+FE0239W says so once and the run goes on without the log, up to its end:
+also when the disk has room again. The next run logs again.
 
 `ferrite cpc` writes no such log; the SE has [one of its
 own](#ferrite-se-namecpc-directory).
