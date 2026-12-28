@@ -193,6 +193,9 @@ pub struct Cpc {
     pub networks: Vec<Network>,
     /// The device to load from.
     pub load: Option<u16>,
+    /// The load from [`Self::load`] fails as the configuration stands: no
+    /// such device, or one without its medium (told by FE0606W).
+    pub load_fails: bool,
     /// The load clears the configuration first (`IPLC`, D160).
     pub load_clear: bool,
     /// The CPC loads at power-on (D153 Q1).
@@ -760,7 +763,7 @@ impl Mapper<'_> {
             | "SCSIMOUNT" => self.note(
                 Kind::NoEffect,
                 s,
-                "Hercules' panel, logging or tuning: nothing of Ferrite's",
+                "for Hercules' panel, logging or tuning alone: not needed here",
             ),
             _ => self.note(
                 Kind::NotMapped,
@@ -2911,31 +2914,20 @@ impl Mapper<'_> {
                 format!("{label} {text}: not a device number of 000 to FFF; no load profile"),
             );
         };
-        match self.cpc.devices.get(&n) {
-            None => say(
-                self,
-                Kind::Changed,
-                format!("{label} {n:03X}: no such device in the configuration"),
-            ),
+        let why = match self.cpc.devices.get(&n) {
+            None => Some("no such device in the configuration".to_string()),
             Some(d) if !matches!(d.class, Class::Dasd | Class::Tape | Class::Reader) => {
-                let unit = d.unit.clone();
-                say(
-                    self,
-                    Kind::Changed,
-                    format!("{label} {n:03X}: a {unit}, not a disk, tape or card reader"),
-                )
+                Some(format!("a {}, not a disk, tape or card reader", d.unit))
             }
-            Some(d) if d.backend.is_none() && d.class != Class::Reader => say(
-                self,
-                Kind::Changed,
-                format!("{label} {n:03X}: the device is not attached, so the load fails"),
-            ),
-            Some(d) if d.set != 0 => say(
-                self,
-                Kind::Changed,
-                format!("{label} {n:03X}: the IPL device must be in channel set 0"),
-            ),
-            _ => {}
+            Some(d) if d.backend.is_none() && d.class != Class::Reader => {
+                Some("the device is not attached, so the load fails".into())
+            }
+            Some(d) if d.set != 0 => Some("the IPL device must be in channel set 0".into()),
+            _ => None,
+        };
+        self.cpc.load_fails = why.is_some();
+        if let Some(why) = why {
+            say(self, Kind::Changed, format!("{label} {n:03X}: {why}"));
         }
         self.cpc.load = Some(n);
         self.cpc.load_clear = from.is_some_and(|st| st.words[0].eq_ignore_ascii_case("IPLC"));

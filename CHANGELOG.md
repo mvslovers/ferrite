@@ -64,6 +64,13 @@ What is new in each version of Ferrite, the latest first. Versions follow
   accept 4 as well, or shut the system down first; for `systemd`, that is
   `SuccessExitStatus=4`. `quit` and `quit force` still end with 0. ([The
   exit codes in the reference](docs/reference/commands.md#its-exit-code))
+- `ferrite import hercules` ends with a message that says whether the import
+  succeeded, how many warnings there are to look at and what they tell of,
+  and what to do next, with the `ferrite run` command for the new CPC. The
+  messages that are for information only come first, and the warnings right
+  above the end. A failure says that no CPC was written. The exit codes are
+  the same. ([The import in the
+  reference](docs/reference/commands.md#ferrite-import-hercules-configuration-directory))
 
 ### Fixed
 

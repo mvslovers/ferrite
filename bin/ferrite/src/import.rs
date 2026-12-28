@@ -11,7 +11,10 @@
 //! with `--load-at-power-on` or that IPL: otherwise `ferrite run` waits for
 //! the operator's `load`, as Hercules waits for `ipl` (D153).
 //! What is not mapped is told, a message each with the file and line of
-//! the statement (FE0602W to FE0609I, `docs/messages.md`).
+//! the statement (FE0602W to FE0609I, `docs/messages.md`): first what is
+//! for information, then the warnings. The last message, FE0601I, says
+//! that the import succeeded, how many warnings there are of each number,
+//! and what to do next; a failure is FE0001E.
 //!
 //! The volumes, tapes and decks stay where they are: `emio.toml` names
 //! them by their absolute paths, and `ferrite run` uses the volumes as
@@ -26,6 +29,7 @@ pub mod hercules;
 pub mod iocp;
 pub mod map;
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -33,8 +37,8 @@ use std::process::ExitCode;
 use ferrite_system::ports::{self, Choice};
 
 use crate::message::{Message, Severity, number};
-use crate::systems::{needed_home, ports_option};
-use map::{Cpc, Kind, Note, Table, Value};
+use crate::systems::{cpc_dir, needed_home, ports_option};
+use map::{Cpc, Kind, Table, Value};
 
 /// The usage of `ferrite import`.
 pub const USAGE: &str = "\
@@ -55,6 +59,120 @@ fn message(kind: Kind) -> (u16, Severity) {
         Kind::NoFile => (number::IMPORT_NO_FILE, Severity::Warning),
         Kind::Choice => (number::IMPORT_CHOICE, Severity::Info),
     }
+}
+
+/// What the warnings of a number tell of, for the last message.
+fn warned_of(n: u16) -> &'static str {
+    match n {
+        number::IMPORT_NOT_MAPPED => "statements or options not taken over",
+        number::IMPORT_NOT_MODELLED => "devices that Ferrite does not model",
+        number::IMPORT_NO_HOST_SIDE => "devices left without their host side",
+        number::IMPORT_CHANGED => "taken over with a change",
+        number::IMPORT_PORT_TAKEN => "ports that are taken",
+        number::IMPORT_NO_FILE => "files or directories missing or not usable",
+        _ => "ports that another CPC, program or partner has to do with",
+    }
+}
+
+/// How the CPC directory `dir`, which is there, is named to `ferrite run`:
+/// the CPC's name alone where that finds it, else the path as given; in
+/// quotation marks where a shell would take it apart.
+fn run_as(dir: &Path) -> String {
+    let same = |other: &Path| {
+        std::fs::canonicalize(other).is_ok_and(|o| std::fs::canonicalize(dir).is_ok_and(|d| d == o))
+    };
+    let arg = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| cpc_dir(n).is_ok_and(|found| same(&found)))
+        .map_or_else(|| dir.display().to_string(), String::from);
+    let plain = |c: char| c.is_alphanumeric() || "/\\:._-+,@".contains(c);
+    if arg.chars().all(plain) {
+        arg
+    } else {
+        format!("\"{arg}\"")
+    }
+}
+
+/// The last message of an import that wrote its CPC directory: that it
+/// succeeded, what the messages before it were, and the next step, with
+/// `run` the CPC as `ferrite run` takes it.
+fn ending(cpc: &Cpc, directory: &Path, run: &str, messages: &[Message]) -> Message {
+    let mut warnings: BTreeMap<u16, usize> = BTreeMap::new();
+    for m in messages.iter().filter(|m| m.severity >= Severity::Warning) {
+        *warnings.entry(m.number).or_default() += 1;
+    }
+    let count = warnings.values().sum::<usize>();
+    let information = messages.len() - count;
+    let with = match count {
+        0 => "without warnings".to_string(),
+        1 => "with 1 warning to look at".to_string(),
+        n => format!("with {n} warnings to look at"),
+    };
+    let attached = cpc.devices.values().filter(|d| d.backend.is_some()).count();
+    let mut text = format!(
+        "the import succeeded, {with}: CPC {} is in {}\n\
+         {} devices in the IOCP, {attached} of them with their host side in emio.toml; \
+         relative paths from {}",
+        cpc.name,
+        directory.display(),
+        cpc.devices.len(),
+        cpc.base.display()
+    );
+    if count > 0 {
+        text.push_str("\nthe warnings, right above this message:");
+        for (n, of) in &warnings {
+            let _ = write!(text, "\n  {of} x FE{n:04}W: {}", warned_of(*n));
+        }
+    }
+    if information > 0 {
+        let _ = write!(
+            text,
+            "\nfor information only: {information} (their numbers end in I)"
+        );
+    }
+    // What can keep the CPC from starting, or its system from coming up.
+    let mut first: Vec<String> = [
+        number::IMPORT_PORT_TAKEN,
+        number::IMPORT_NO_FILE,
+        number::PORT_HELD,
+    ]
+    .iter()
+    .filter(|n| warnings.contains_key(n))
+    .map(|n| format!("see to what FE{n:04}W tells"))
+    .collect();
+    let load = match cpc.load {
+        Some(n) if cpc.load_fails => {
+            first.push(format!(
+                "put right the device to load from, {n:03X} (FE{:04}W)",
+                number::IMPORT_CHANGED
+            ));
+            cpc.load_at_power_on
+        }
+        Some(_) => cpc.load_at_power_on,
+        None => {
+            first.push(
+                "name the device to load from in profiles/load/default.toml, as \
+                 `address = \"150\"`"
+                    .into(),
+            );
+            false
+        }
+    };
+    text.push_str("\nnext: ");
+    for step in &first {
+        let _ = write!(text, "{step}; ");
+    }
+    if !first.is_empty() {
+        text.push_str("then ");
+    }
+    let _ = write!(text, "`ferrite run {run}`");
+    text.push_str(if load {
+        ", which loads the system"
+    } else {
+        ", and `load` at its prompt"
+    });
+    Message::info(number::IMPORTED, text)
 }
 
 /// A path for messages: relative to `base` when it is below it.
@@ -376,8 +494,14 @@ fn arguments(args: &[String]) -> Result<Arguments, String> {
 }
 
 /// `ferrite import hercules`: exit code 0 without warnings, 4 with them.
+/// An error after the arguments says that nothing was imported.
 fn hercules(args: &[String]) -> Result<ExitCode, String> {
     let a = arguments(args)?;
+    import(&a).map_err(|e| format!("the import failed, and no CPC was written: {e}"))
+}
+
+/// The import itself; an error has written no CPC directory.
+fn import(a: &Arguments) -> Result<ExitCode, String> {
     if !a.configuration.is_file() {
         return Err(format!("{}: no such file", a.configuration.display()));
     }
@@ -404,7 +528,6 @@ fn hercules(args: &[String]) -> Result<ExitCode, String> {
     let units = iocp::control_units(&cpc)?;
     let mut files = files(&cpc, &units, &configuration);
     let mut messages = messages(&cpc);
-    let imported = messages.len();
     if let Some(choice) = a.ports {
         let home = needed_home()?;
         messages.extend(ports::apply(
@@ -415,6 +538,8 @@ fn hercules(args: &[String]) -> Result<ExitCode, String> {
             &a.directory,
         )?);
     }
+    // The warnings last, next to the end; each part in its order.
+    messages.sort_by_key(|m| m.severity >= Severity::Warning);
     for m in &messages {
         println!("{m}");
     }
@@ -434,30 +559,9 @@ fn hercules(args: &[String]) -> Result<ExitCode, String> {
             a.directory.display()
         ),
     })?;
-    let attached = cpc.devices.values().filter(|d| d.backend.is_some()).count();
-    let statements = {
-        let mut s: Vec<_> = cpc
-            .notes
-            .iter()
-            .filter_map(|n: &Note| n.origin.as_ref())
-            .collect();
-        s.dedup();
-        s.len()
-    };
     println!(
         "{}",
-        Message::info(
-            number::IMPORTED,
-            format!(
-                "CPC {} in {}: {} devices in the IOCP, {attached} of them with their host side \
-                 in emio.toml; {imported} messages of {statements} statements; relative paths \
-                 from {}",
-                cpc.name,
-                a.directory.display(),
-                cpc.devices.len(),
-                cpc.base.display()
-            )
-        )
+        ending(&cpc, &a.directory, &run_as(&a.directory), &messages)
     );
     Ok(
         if messages.iter().any(|m| m.severity >= Severity::Warning) {

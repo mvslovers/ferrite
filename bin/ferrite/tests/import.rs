@@ -170,7 +170,9 @@ fn a_configuration_of_each_kind_of_device() {
         // No CPUVERID: version code 00, not Hercules' FD (D208).
         "no CPUVERID -> 00 (Hercules' default would be FD): FD is Hercules' own; Ferrite is \
          not Hercules",
-        "FE0601I CPC CPC in ",
+        "FE0601I the import succeeded, with ",
+        "FE0603I conf/system.cnf:12: OSTAILOR  QUIET\n        for Hercules' panel, logging or \
+         tuning alone: not needed here",
     ] {
         assert!(report.contains(expected), "{expected}:\n{report}");
     }
@@ -269,6 +271,142 @@ fn a_configuration_of_each_kind_of_device() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// The numbers of a report's messages, in order, with their letters.
+fn numbers(report: &str) -> Vec<&str> {
+    report
+        .lines()
+        .filter(|l| l.starts_with("FE"))
+        .map(|l| l.split(' ').next().unwrap())
+        .collect()
+}
+
+/// The last message (issue 132): that the import succeeded, with the
+/// warnings counted by their numbers, and the next step; the warnings
+/// right above it, after what is for information. A failure says that
+/// nothing was imported.
+#[test]
+fn the_last_message() {
+    let d = scratch("ending");
+    let home = d.join("home");
+    let import = |lines: &str, to: &Path, more: &[&str]| {
+        let configuration = d.join("h.cnf");
+        std::fs::write(
+            &configuration,
+            format!("ARCHMODE S/370\nMAINSIZE 4\nPANRATE FAST\n{lines}"),
+        )
+        .unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_ferrite"))
+            .current_dir(&*d)
+            .args(["import", "hercules", configuration.to_str().unwrap()])
+            .arg(to)
+            .args(more)
+            .env("FERRITE_HOME", &home)
+            .output()
+            .unwrap();
+        let [said, error] =
+            [out.stdout, out.stderr].map(|t| String::from_utf8_lossy(&t).to_string());
+        (out.status.code(), said, error)
+    };
+    let next = |said: &str| said.lines().last().unwrap().trim().to_string();
+    volume(&d.join("res.3350"), "3350", "2");
+    let disk = "0580 3420 *\n0150 3350 res.3350 cu=3880\n";
+
+    // Nothing to look at; by the CPC's name, as it is in $FERRITE_HOME.
+    let (code, said, _) = import(disk, &home.join("cpcs/GOOD"), &["--load", "150"]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("FE0601I the import succeeded, without warnings: CPC GOOD is in "),
+        "{said}"
+    );
+    assert!(!said.contains("right above"), "{said}");
+    let information = numbers(&said).len() - 1;
+    assert!(
+        said.contains(&format!("for information only: {information} (")),
+        "{said}"
+    );
+    assert_eq!(
+        next(&said),
+        "next: `ferrite run GOOD`, and `load` at its prompt"
+    );
+
+    // With warnings: a statement not taken over, two devices not
+    // modelled, a disk that is not there.
+    let lines = format!(
+        "LOADPARM 0120\n{disk}0660 3705 lport=1 locncpnm=A rmtncpnm=B\n\
+         0661 3705 lport=2 locncpnm=A rmtncpnm=B\n0151 3350 none.3350 cu=3880\n"
+    );
+    let (code, said, _) = import(
+        &lines,
+        &d.join("a place/WARNED"),
+        &["--load", "150", "--load-at-power-on"],
+    );
+    assert_eq!(code, Some(4), "{said}");
+    let all = numbers(&said);
+    let (end, before) = all.split_last().unwrap();
+    assert_eq!(*end, "FE0601I", "{said}");
+    let warnings: Vec<&str> = before
+        .iter()
+        .copied()
+        .skip_while(|n| n.ends_with('I'))
+        .collect();
+    assert_eq!(
+        warnings,
+        ["FE0602W", "FE0604W", "FE0604W", "FE0608W"],
+        "{said}"
+    );
+    for expected in [
+        "FE0601I the import succeeded, with 4 warnings to look at: CPC WARNED is in ",
+        "  1 x FE0602W: statements or options not taken over",
+        "  2 x FE0604W: devices that Ferrite does not model",
+        "  1 x FE0608W: files or directories missing or not usable",
+    ] {
+        assert!(said.contains(expected), "{expected}:\n{said}");
+    }
+    // By its path, which a shell would take apart.
+    assert_eq!(
+        next(&said),
+        format!(
+            "next: see to what FE0608W tells; then `ferrite run \"{}\"`, which loads the system",
+            d.join("a place/WARNED").display()
+        )
+    );
+
+    // One warning; a load that would fail; a directory by its name here.
+    let (code, said, _) = import(disk, Path::new("here"), &["--load", "151"]);
+    assert_eq!(code, Some(4), "{said}");
+    assert!(said.contains("with 1 warning to look at: "), "{said}");
+    assert_eq!(
+        next(&said),
+        "next: put right the device to load from, 151 (FE0606W); then `ferrite run here`, and \
+         `load` at its prompt"
+    );
+
+    // No device to load from.
+    let (code, said, _) = import(disk, Path::new("none"), &[]);
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(
+        next(&said),
+        "next: name the device to load from in profiles/load/default.toml, as `address = \
+         \"150\"`; then `ferrite run none`, and `load` at its prompt"
+    );
+
+    // Failures: the directory is there, and no configuration.
+    let (code, said, error) = import(disk, Path::new("none"), &[]);
+    assert_eq!((code, said.as_str()), (Some(1), ""));
+    assert!(
+        error.starts_with("FE0001E the import failed, and no CPC was written: none: "),
+        "{error}"
+    );
+    let out = ferrite(&["import", "hercules", d.join("no.cnf").to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1));
+    let error = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(
+        error.starts_with("FE0001E the import failed, and no CPC was written: ")
+            && error.contains("no.cnf: no such file"),
+        "{error}"
+    );
+}
+
 /// The ports moved at the import (D251 Q8): each by the offset, the SE's
 /// default one too, the partner of a moved `lport` named; `--free-ports`
 /// away from the ports of a CPC of `$FERRITE_HOME/cpcs/`; one of the two,
@@ -325,7 +463,7 @@ fn the_ports_are_moved() {
         "FE0839I the ports of ONE moved by 20000: cpc.toml [tn3270] port 3271 to 23271; ",
         "FE0838W emio.toml [device.\"500\"] lport: port 30882 is 50882 now; its partner at \
          192.0.2.1:30880 reaches it as its `rport`: set that to 50882",
-        "FE0601I CPC ONE in ",
+        ": CPC ONE is in ",
     ] {
         assert!(said.contains(expected), "{expected}:\n{said}");
     }
@@ -886,7 +1024,7 @@ fn the_configuration_of_mvs_ce() {
     };
     let (report, n) =
         import_and_power_on(&media.join("MVSCE/conf/local.cnf"), Some("150"), "mvsce");
-    assert!(report.contains("FE0601I CPC CPC in"), "{report}");
+    assert!(report.contains(": CPC CPC is in "), "{report}");
     assert!(
         report.contains("cu=3880: Ferrite's 3390 is on a 3990"),
         "{report}"
