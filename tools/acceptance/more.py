@@ -173,14 +173,14 @@ def read(path):
 
 
 def fill(log, room=ROOM):
-    """An earlier run's log, full but for `room`. Others can read it, and the
+    """An earlier run's log, full but for `room`. Its group can read it, and the
     run is to take that away."""
     os.makedirs(os.path.dirname(log), exist_ok=True)
     line = FILLER + '\n'
     with open(log, 'w', encoding='utf-8', newline='\n') as f:
         f.write(line * ((LIMIT - room) // len(line)))
     if not a.WINDOWS:
-        os.chmod(log, 0o644)
+        os.chmod(log, 0o640)
 
 
 def commands(log):
