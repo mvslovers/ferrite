@@ -1220,11 +1220,11 @@ fn noun_words<'a>(
 /// Q2). A first word with `/` is the console's, never a CPC; else it is
 /// the CPC where the rest is a command by itself, and where not, the whole
 /// line is the command. A full command's name before a short form is the
-/// command, not a CPC, where the whole line is one: `stop c` stops CPU C, as
-/// before there were short forms (D262). Planned here, so that a line the grammar refuses,
-/// or one that is no operation of the SE API, is a usage error with nothing
-/// sent. The CPU addresses are the API's; the SE refuses
-/// one its image does not have.
+/// command, never a CPC: `stop c` stops CPU C, and `status s` is refused
+/// with nothing sent, as before there were short forms (D262).
+/// Planned here, so that a line the grammar refuses, or one that is no
+/// operation of the SE API, is a usage error with nothing sent. The CPU
+/// addresses are the API's; the SE refuses one its image does not have.
 fn do_words(words: &[String]) -> Result<(Option<String>, Command), String> {
     let read = |words: &[String]| -> Result<(String, Planned), String> {
         let line = words.join(" ");
@@ -1238,9 +1238,7 @@ fn do_words(words: &[String]) -> Result<(Option<String>, Command), String> {
     let after = match rest {
         _ if first.starts_with('/') => None,
         [] => None,
-        [second, ..] if full_command(first) && short::is_command(second) && read(words).is_ok() => {
-            None
-        }
+        [second, ..] if full_command(first) && short::is_command(second) => None,
         rest => match read(rest) {
             Ok((line, planned)) => {
                 let whole = read(words).ok().map(|(_, planned)| planned);
@@ -2129,8 +2127,6 @@ mod tests {
             ("compare s 1", None, "compare s 1", true),
             ("script s", None, "script s", true),
             ("load c", None, "load c", true),
-            // Unless that is no command.
-            ("store s", Some("store"), "s", true),
         ] {
             let a = args(&format!("do {words}")).unwrap();
             assert_eq!(a.cpc.as_deref(), cpc, "{words}");
@@ -2155,6 +2151,9 @@ mod tests {
             ("a strage 0 00", "alter storage absolute|real|virtual"),
             ("s 10", "not a CPU address"),
             ("h", "help is not an operation"),
+            // The full name of a command before a short form is no CPC.
+            ("status s", "not a CPU address"),
+            ("store s", "unknown command \"store s\""),
             ("MVS1 s 10", "not a CPU address"),
             ("d s 10", "not a CPU address"),
             ("start 10", "not a CPU address"),

@@ -274,7 +274,8 @@ Reply \"SPECIFY SYSTEM PARAMETERS\" CLPA,SQA=2
     }
 
     /// A load script may give what the short forms stand for, and no short
-    /// form is a way to `load` or `script`.
+    /// form is a way to `load` or `script`. None stands for these today: this
+    /// is for one that would.
     #[test]
     fn the_short_forms_in_a_load_script() {
         let path = std::env::temp_dir().join(format!("ferrite-short-{}", std::process::id()));

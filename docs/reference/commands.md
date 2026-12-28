@@ -1706,10 +1706,10 @@ The console's [short forms](#short-forms) are taken as well: `do MVS1 dp`,
   above: `compare` of a CPC `s` or `start c`, `start 1` of a CPC `c` or
   `compare store 1`. The same rule holds, and `do MVS1 s c` is
   `start c` in any case.
-- After the full name of a command a short form is its operand where the
-  line is a command so: `do stop c` stops the CPU X'C', and `do script s`
-  runs the file `s`. For a CPC named `stop` or `script`, give the command
-  after it in full: `do stop compare`.
+- After the full name of a command a short form is its operand:
+  `do stop c` stops the CPU X'C', `do script s` runs the file `s`, and
+  `do status s` is refused. For a CPC named `stop` or `script`, give
+  the command after it in full: `do stop compare`.
 
 The command's words are joined by single blanks and read by the console's
 grammar, which checks them before anything is sent: a line it refuses, and
