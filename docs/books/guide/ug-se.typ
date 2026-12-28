@@ -314,7 +314,8 @@ WantedBy=default.target")
 The line #cmd("KillMode=process") matters. Without it #cmd("systemd") ends the
 CPC together with the Support Element, and MVS is cut off. With it the CPC goes on
 when you stop or restart the service, and the Support Element takes it over
-again:
+again. After an upgrade of Ferrite restart the service before you activate the CPC
+(@ug-install-upgrade-new):
 
 #screen("$ systemctl --user daemon-reload
 $ systemctl --user enable --now ferrite-mvsce")

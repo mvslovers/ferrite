@@ -56,9 +56,10 @@ lists of commands, configuration keys, devices and messages are in the
 references in Ferrite's repository.
 
 The book describes Ferrite 1.2.0. Its screens were taken with versions from
-1.0.0 on, and look a little different where a message has changed since. Those
-of Chapter 2, and those of the debugging session in Chapter 4, show version
-1.2.0 or a build shortly before it.
+1.0.0 on, and look a little different where a message has changed since. From
+version 1.2.0, or a build shortly before it, are those of Chapters 2 and 7,
+the start of a system in Chapter 3, the debugging session in Chapter 4, and
+some more in Chapters 4, 5 and 8.
 
 == Who Should Read This Book
 

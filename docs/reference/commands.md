@@ -830,8 +830,22 @@ lock on `run/cpc.lock`, and its media are free, so that an activation or
 `ferritectl images <cpc> remove <IMAGE>` can follow at once. The SE cannot
 kill a process that it took over: the job fails after the same times
 (FE0846E), and the CPC is `status-check` until it is powered off again. A
-process of another version of the control connection leaves the CPC
-`incompatible` (FE0808E).
+process whose version of the control connection the SE does not know leaves
+the CPC `incompatible` (FE0808E).
+
+**Different versions.** The SE and its CPC process are always on one host,
+but after an upgrade they can be of two versions of Ferrite. An SE knows its
+own version of the control connection and the one before; a CPC process has
+one.
+
+| SE | CPC process | |
+|---|---|---|
+| 1.2.0 | 1.0.0, 1.1.0 | Works, as after an upgrade with the CPC left on. What is new is refused, such as `alter key` (409 `wrong-state`), up to the next power-on reset, which starts the new version |
+| 1.0.0, 1.1.0 | 1.2.0 | `incompatible`, as with an SE that was not ended for the upgrade: it starts the program that is in its place now. Only a power off is offered. End the SE and start the new one: it takes the CPC over, with its state |
+
+So restart the SE after an upgrade, before a power-on reset or an
+activation. `ferritectl` and the SE can be of different versions, also on two
+hosts: an operation that the SE does not have is refused.
 
 It serves the version, the CPC and its settings (below), power on, power
 off, deactivate (a power off, its job named `deactivate`) and the power-on

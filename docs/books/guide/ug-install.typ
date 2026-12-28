@@ -256,11 +256,28 @@ the parts that grow large, name their places in #cmd("ferrite.toml")
 + Shut down your systems. A #cmd("ferrite run") ends then, or you end it with
   #cmd("quit"). A CPC that runs under a Support Element stays when its
   #cmd("ferrite se") ends, so power it off first, with
-  #cmd("ferritectl deactivate") and its name, and then end the #cmd("ferrite se").
+  #cmd("ferritectl deactivate") and its name, and then end the #cmd("ferrite se"). One that runs as a service
+  (@ug-se-unattended) ends with #cmd("systemctl --user stop ferrite-mvsce").
 + Read the changelog of the new version, #cmd("CHANGELOG.md") in Ferrite's
   repository. It says whether something in your CPC
   directories has to change.
 + Replace both programs. Your CPCs, volumes and settings stay where they are.
++ Start each Support Element again, and only then activate its CPC.
+
+#idx("Support Element", "of another version than its CPC")
+#idx("incompatible (state of a CPC)")
+#idx("FE0808E")
+*If you forgot a Support Element.* One that you did not end goes on in the old version, though its program is
+replaced. It starts the CPC with the new one. If the two do not understand each other, the CPC is
+#cmd("incompatible"), with the message #cmd("FE0808E"), and an activation fails. A Support Element of 1.0.0 or 1.1.0
+and a CPC of 1.2.0 are such a pair. End the #cmd("ferrite se") and start it again: the new one takes the CPC over, and nothing is lost.
+
+*If you did not power off a CPC.* The new Support Element takes it over as well, if it was started by the version before, and
+the system in it goes on. But the CPC itself runs in the old version until its next activation, and cannot do what is new. For
+#cmd("alter key"), which came with 1.2.0, you are told that the CPC is of an older version.
+
+#cmd("ferritectl") on another computer may be older or newer than the Support Element. What both know works, and a
+command that the Support Element does not know is refused. Replace it there too when you can.
 
 === Removing <ug-install-remove>
 
