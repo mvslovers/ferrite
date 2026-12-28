@@ -330,6 +330,7 @@ name = "ferrite-command"
 version = "1.1.0"
 dependencies = [
  "ferrite-control",
+ "ferrite-isa",
  "ferrite-media",
  "ferrite-mem",
  "ferrite-se",

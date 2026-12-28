@@ -11,6 +11,10 @@ use std::fmt::Write as _;
 
 pub use ferrite_arch::FacilitySet;
 
+mod registers;
+
+pub use registers::{RegistersUsed, registers_used};
+
 /// Instruction formats (GA22-7000-10, "Instruction Formats", pp. 5-4 to
 /// 5-6). SS-format instructions are split by their operand fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -448,6 +452,10 @@ impl Tables {
     /// immediate-and-relative-instruction facility's), the one whose
     /// facility is installed; if none is, the one whose facility could
     /// be, so that the operator is told of that one; else the first.
+    ///
+    /// Inline, as the CPU looks up each instruction here that a run does
+    /// not execute itself.
+    #[inline(always)]
     pub fn lookup_for(&self, b0: u8, b1: u8, installed: &FacilitySet) -> Option<&'static Insn> {
         let first = self.lookup(b0, b1)?;
         if self.alternates.is_empty() || installed.contains(first.facility.index) {
@@ -466,6 +474,18 @@ impl Tables {
                     .then(|| others().find(|i| i.facility.state == FacilityState::Optional))
                     .flatten()
             })
+            .or(Some(first))
+    }
+
+    /// [`Self::lookup`], but where instructions of several facilities share
+    /// an operation code, the one whose facility is `installed`; if none
+    /// is, the first, S/370's own (X'84' WRITE DIRECT, X'85' READ DIRECT,
+    /// GA22-7000-10 pp. 10-54, 10-36). What a program means by the code,
+    /// for its name; [`Self::lookup_for`] is what the CPU makes of it.
+    pub fn lookup_named(&self, b0: u8, b1: u8, installed: &FacilitySet) -> Option<&'static Insn> {
+        let first = self.lookup(b0, b1)?;
+        self.lookup_for(b0, b1, installed)
+            .filter(|i| installed.contains(i.facility.index))
             .or(Some(first))
     }
 
@@ -504,14 +524,21 @@ fn long_disp(bytes: &[u8]) -> i32 {
 
 /// Disassembles one instruction in assembler notation, or returns `None`
 /// for an opcode that is not in the catalogue. `bytes` must hold at least
-/// [`length`] bytes.
+/// [`length`] bytes. Of two instructions with one operation code the first
+/// is written, as by [`disassemble_for`] with neither installed.
 pub fn disassemble(tables: &Tables, bytes: &[u8]) -> Option<String> {
+    disassemble_for(tables, bytes, &FacilitySet::default())
+}
+
+/// [`disassemble`] for a CPU with the facilities `installed`
+/// ([`Tables::lookup_named`]).
+pub fn disassemble_for(tables: &Tables, bytes: &[u8], installed: &FacilitySet) -> Option<String> {
     let second = if tables.second_in_sixth_byte(bytes[0]) {
         *bytes.get(5)?
     } else {
         *bytes.get(1).unwrap_or(&0)
     };
-    let insn = tables.lookup(bytes[0], second)?;
+    let insn = tables.lookup_named(bytes[0], second, installed)?;
     let len = length(bytes[0]);
     if bytes.len() < len {
         return None;
@@ -530,6 +557,22 @@ pub fn disassemble(tables: &Tables, bytes: &[u8]) -> Option<String> {
         }
     );
     match insn.format {
+        // Those whose fields are not all operands: the interruption code,
+        // no second register, no address, a shift without a third one.
+        Format::Rr if insn.mnemonic == "SVC" => write!(s, "{}", bytes[1]),
+        Format::Rr if insn.mnemonic == "SPM" => write!(s, "{}", hi(bytes[1])),
+        Format::S if matches!(insn.mnemonic, "IPK" | "PTLB") => Ok(()),
+        Format::Rre
+            if matches!(
+                insn.mnemonic,
+                "IPM" | "IAC" | "EPAR" | "ESAR" | "SSAR" | "EFPC" | "SFPC" | "SFASR"
+            ) =>
+        {
+            write!(s, "{}", hi(bytes[3]))
+        }
+        Format::Rs if matches!(bytes[0], 0x88..=0x8F) => {
+            write!(s, "{},{}", hi(bytes[1]), base_disp(hi(bytes[2]), disp(2)))
+        }
         Format::Rr => write!(s, "{},{}", hi(bytes[1]), lo(bytes[1])),
         Format::Rx | Format::Rxe => write!(
             s,
@@ -1366,5 +1409,45 @@ mod tests {
             assert_eq!(d(&[0xED, 0x41, 0x21, 0x00, 0x00, code]), text);
         }
         assert_eq!(d(&[0xED, 0xD0, 0xF0, 0x08, 0x00, 0x35]), "SQD   13,8(0,15)");
+    }
+
+    /// Fields that are no operands are left out, as in the assembler
+    /// language.
+    #[test]
+    fn only_operands_are_written() {
+        for (bytes, text) in [
+            (&[0x0A, 0x0D][..], "SVC   13"),
+            (&[0x04, 0x10], "SPM   1"),
+            (&[0x89, 0x20, 0x00, 0x03], "SLL   2,3(0)"),
+            (&[0x8C, 0x20, 0x30, 0x04], "SRDL  2,4(3)"),
+            (&[0xB2, 0x0B, 0x00, 0x00], "IPK"),
+            (&[0xB2, 0x22, 0x00, 0x50], "IPM   5"),
+            (&[0x90, 0xEC, 0xD0, 0x0C], "STM   14,12,12(13)"),
+        ] {
+            assert_eq!(disassemble(&S370_TABLES, bytes).unwrap(), text);
+        }
+    }
+
+    /// X'84' and X'85' are S/370's WRITE DIRECT and READ DIRECT, but on a
+    /// CPU with the immediate-and-relative-instruction facility BRXH and
+    /// BRXLE.
+    #[test]
+    fn the_name_of_a_shared_code_is_by_the_facility() {
+        let mut relative = FacilitySet::default();
+        let f = S370_FACILITIES
+            .iter()
+            .find(|f| f.id == "immediate-and-relative");
+        relative.insert(f.unwrap().index);
+        for (code, own, other) in [
+            (0x84, "WRD   16(12),X'24'", "BRXH  2,4,-16368"),
+            (0x85, "RDD   16(12),X'24'", "BRXLE 2,4,-16368"),
+        ] {
+            let bytes = [code, 0x24, 0xC0, 0x10];
+            assert_eq!(disassemble(&S370_TABLES, &bytes).unwrap(), own);
+            assert_eq!(
+                disassemble_for(&S370_TABLES, &bytes, &relative).unwrap(),
+                other
+            );
+        }
     }
 }

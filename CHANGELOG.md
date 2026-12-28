@@ -34,6 +34,20 @@ What is new in each version of Ferrite, the latest first. Versions follow
   is a shorter list now, about a line for each command. `ferritectl do help`
   shows both without an SE; a CPC named `help` is no longer reached by
   `ferritectl do help <command>`, only with `--se` and without its name.
+- An instruction step (`rate step`, then `start`) shows what the CPU did:
+  FE0211I has, below the PSW, the instruction with its address, its bytes,
+  its name and its operands, the general, control and floating-point
+  registers that it used or changed, with the old and the new value, and the
+  interruptions that the CPU took. `ferritectl` shows the same after
+  `do ... start` and in `status`, and the SE API as `step` of a CPU, in
+  version 1.1.0 of its document. ([The lines in the
+  reference](docs/reference/commands.md#what-an-instruction-step-shows))
+
+### Fixed
+
+- A step whose instruction is the operator command of DIAGNOSE X'008' ends
+  with it. The CPU executed one more instruction before it stopped.
+- A step in a disabled wait is told by FE0211I each time, as any other is.
 
 ## [1.1.0] - 2026-12-27
 

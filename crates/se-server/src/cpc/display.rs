@@ -216,6 +216,7 @@ impl Se {
         let (name, wait, disabled) = state_words(d.state);
         if name != CpuStateName::Stopped {
             state.stopped_by = None;
+            state.step = None;
         }
         state.state = name;
         state.wait = Some(wait);

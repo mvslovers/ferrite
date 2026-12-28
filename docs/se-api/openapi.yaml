@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Ferrite Support Element API
-  version: 1.0.0
+  version: 1.1.0
   summary: The API of a Ferrite Support Element (one SE per CPC).
   description: |
     The Support Element (SE) of Ferrite is the console of one CPC: its
@@ -3528,6 +3528,17 @@ components:
             high `cpu_busy` (`getHost`). A CPC whose `Status` has not
             answered for three sample seconds shows none.
         busy_ms: { type: integer, description: "Milliseconds the CPU executed, operating and not waiting, since the power-on reset: wall time, as `utilization`" }
+        step:
+          type: array
+          items: { type: string }
+          description: |
+            What the CPU did in the instruction step that its last stop
+            ended, while it is stopped: the lines of FE0211I after the first,
+            for a person to read. The interruptions, the instruction with its
+            address, its image and its operands, and the registers it used or
+            changed. None where the last stop ended no step, as the stop key's
+            or a compare's.
+          example: ["201F08  5820C010      L     2,16(0,12)", "GPR 2 00000000 -> 00012340  12 00205000"]
 
     CpuDisplay:
       allOf:

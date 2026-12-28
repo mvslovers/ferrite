@@ -15,6 +15,7 @@ workspace = true
 # Support Element, which has no CPU, runs them too (D229): no arch-s370.
 [dependencies]
 ferrite-control.workspace = true
+ferrite-isa.workspace = true
 ferrite-media.workspace = true
 ferrite-mem.workspace = true
 ferrite-se.workspace = true

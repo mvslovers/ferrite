@@ -486,7 +486,8 @@ fn status(c: &Client, name: &str, alias: Option<&str>) -> Result<End, Fail> {
 
 /// An image of the CPC `cpc` and its CPUs, or only the CPU `only`, as
 /// `status` renders them: a head and a column of CPUs for a person, an
-/// `image` record and a `cpu` record each for a script.
+/// `image` record and a `cpu` record each for a script. A person sees below
+/// what a stopped CPU did in its last instruction step.
 pub(crate) fn image_rendered(
     cpc: &str,
     image: &Image,
@@ -516,16 +517,32 @@ pub(crate) fn image_rendered(
     table.push_str(&head);
     table.push('\n');
     let mut rows = vec![cpu_head()];
+    let mut steps = String::new();
     for cpu in image
         .cpus
         .iter()
         .filter(|c| only.is_none_or(|a| a == c.address))
     {
+        steps.push_str(&step_rendered(cpu));
         let (r, row) = cpu_rendered(cpc, &image.name, cpu);
         plain.push_str(&r);
         rows.push(row);
     }
     table.push_str(&columns(&rows));
+    table.push_str(&steps);
+}
+
+/// What a CPU did in its last instruction step, for a person; nothing for
+/// one whose last stop ended none.
+pub(crate) fn step_rendered(cpu: &CpuState) -> String {
+    let Some(lines) = &cpu.step else {
+        return String::new();
+    };
+    let mut s = format!("CPU {}, last step:\n", cpu.address);
+    for l in lines {
+        s.push_str(&format!("  {l}\n"));
+    }
+    s
 }
 
 /// The head of a column of CPUs, as `status` and `cpus` write them.

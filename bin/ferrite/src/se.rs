@@ -428,7 +428,11 @@ impl Se {
                 ..
             }
         );
-        if !compared && self.last[k].as_ref() != Some(&m) {
+        // The end of a step is news also where it left all as it was, as a
+        // step in a disabled wait does; without a command between them where
+        // another CPU's SIGNAL PROCESSOR started this one.
+        let stepped = matches!(ended, Ended::Stopped { step: Some(_), .. });
+        if !compared && (stepped || self.last[k].as_ref() != Some(&m)) {
             if self.pending.iter().any(|&(_, c)| c == cpu) {
                 self.parted[k].push(m.clone());
             } else {

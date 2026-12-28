@@ -19,7 +19,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ferrite_arch_s370::display::Snapshot;
 use ferrite_arch_s370::{
     Answer, ChannelType, Configuration, Cpu, Diagnose8, FacilitySet, HostClock, Io, NotInstalled,
-    Psw, RunState, Step,
+    Psw, RunState, Step, Stepped,
 };
 use ferrite_ccw::Failure;
 use ferrite_devices::display::{ControlUnit, Display, Remote, RemoteState};
@@ -491,6 +491,9 @@ pub enum Ended {
     DisabledWait(Psw),
     /// It stopped.
     Stopped,
+    /// It stopped at the end of a step of the instruction-step position:
+    /// what it did in the step (D263).
+    Stepped(Box<Stepped>),
     /// It entered the check-stop state (D118).
     CheckStop,
     /// An instruction or function is not implemented yet.
@@ -1548,6 +1551,20 @@ fn run_cpu(s: Setup) {
             });
         }
     };
+    // The report of a stop. The end of each step is one, whatever was
+    // reported last: the CPU does not say that it runs where a step begins
+    // in a disabled wait. After it the CPU is stopped, as after any stop.
+    let stopped = |last: &mut Report, cpu: &Cpu| {
+        if let Some(step) = cpu.stepped_news() {
+            *last = Report::Ended(Ended::Stopped);
+            let _ = s.reports.send(Input::Cpu {
+                cpu: s.address,
+                report: Report::Ended(Ended::Stepped(step)),
+            });
+        } else {
+            report(last, Report::Ended(not_operating(cpu)));
+        }
+    };
     // An instruction or function not implemented: the CPU does not run
     // until the service element asks it to do something.
     let mut halted = false;
@@ -1558,16 +1575,17 @@ fn run_cpu(s: Setup) {
     loop {
         // Jobs carried out late say so at the end of this round (below).
         let mut late = Vec::new();
-        // A job that leaves a stop or a restart pending ends this round's
-        // jobs: the CPU performs it at its interruption point below, and
-        // the jobs after it find it done, a status after a stop the CPU
-        // stopped. They wait for the next round, which comes at once.
+        // A job that leaves a stop, a restart or a step pending ends this
+        // round's jobs: the CPU performs it at its interruption point
+        // below, and the jobs after it find it done, a status after a stop
+        // the CPU stopped, one after a start the step taken. They wait for
+        // the next round, which comes at once.
         let mut cut = false;
         while let Ok(job) = s.jobs.try_recv() {
-            let pending = cpu.stop_or_restart_pending();
+            let pending = cpu.stop_or_restart_pending() || cpu.step_pending();
             late.extend(job(&mut cpu, &s.mem));
             halted = false;
-            if !pending && cpu.stop_or_restart_pending() {
+            if !pending && (cpu.stop_or_restart_pending() || cpu.step_pending()) {
                 cut = true;
                 break;
             }
@@ -1628,7 +1646,7 @@ fn run_cpu(s: Setup) {
                     Some(pause)
                 }
                 Step::Stopped => {
-                    report(&mut last, Report::Ended(not_operating(&cpu)));
+                    stopped(&mut last, &cpu);
                     Some(Pause::Park(IDLE))
                 }
                 Step::Unimplemented(what) => {
@@ -1650,7 +1668,7 @@ fn run_cpu(s: Setup) {
             // let it run; in the check-stop state only a reset ends it.
             match cpu.step(&s.mem) {
                 Step::Stopped => {
-                    report(&mut last, Report::Ended(not_operating(&cpu)));
+                    stopped(&mut last, &cpu);
                     Some(Pause::Park(IDLE))
                 }
                 _ => None,

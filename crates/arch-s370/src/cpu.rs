@@ -25,6 +25,7 @@ use ferrite_mem::{Addressing, KEY_BLOCK, MainStorage};
 use crate::compare::{Referenced, Used};
 use crate::dat::{INSTRUCTION_SPACE, Space};
 use crate::psw::Psw;
+use crate::stepped::{InterruptionClass, NotExecuted};
 use crate::timer::{External, HostClock, TOD_MICROSECOND, TodClock};
 
 /// Mask for 24-bit addresses.
@@ -295,6 +296,18 @@ impl Class {
             Self::External => None,
             Self::Io => Some(Mark::Io(code)),
             Self::Restart => Some(Mark::Restart),
+        }
+    }
+}
+
+impl From<Class> for InterruptionClass {
+    fn from(class: Class) -> Self {
+        match class {
+            Class::Program => Self::Program,
+            Class::SupervisorCall => Self::SupervisorCall,
+            Class::External => Self::External,
+            Class::Io => Self::Io,
+            Class::Restart => Self::Restart,
         }
     }
 }
@@ -1119,6 +1132,7 @@ impl Cpu {
         self.tests.matched = kept.matched;
         self.tests.started = kept.started;
         self.tests.stepping = kept.stepping;
+        self.tests.record = kept.record;
         mem.renew_key_generation();
     }
 
@@ -1157,6 +1171,7 @@ impl Cpu {
         self.psw = psw;
         self.psw_altered = false;
         self.tests.stepping = false;
+        self.tests.record.begin(false);
         let step = rate == RateControl::InstructionStep
             || self.config.rate(self.cpu_address) == RateControl::InstructionStep;
         self.state = if step {
@@ -1176,6 +1191,7 @@ impl Cpu {
         if self.state == RunState::Stopped {
             self.state = RunState::Operating;
             self.tests.started = true;
+            self.tests.record.begin(false);
         }
         self.publish();
     }
@@ -1258,6 +1274,7 @@ impl Cpu {
         self.store_status_pending = false;
         self.restart_pending = false;
         self.reset_pending = None;
+        self.tests.record.begin(false);
         // The external call, emergency signals and malfunction alerts
         // pending (pp. 6-11 to 6-13), and the orders not yet performed
         // (p. 4-41).
@@ -1391,7 +1408,9 @@ impl Cpu {
         if std::mem::take(&mut self.tests.started) && self.state == RunState::Operating {
             let steps = self.tests.steps();
             self.tests.stepping = steps && !self.psw.wait;
+            self.tests.record.begin(steps);
             if steps && self.psw.wait {
+                self.tests.record.executes_none(NotExecuted::Wait);
                 self.stop_pending = true;
             }
         }
@@ -1433,6 +1452,7 @@ impl Cpu {
             if self.stop_pending {
                 self.stop_pending = false;
                 self.state = RunState::Stopped;
+                self.step_recording_ends();
                 // Known before the order is performed: a CPU that finds
                 // this one no longer busy finds it stopped.
                 self.publish();
@@ -1464,6 +1484,7 @@ impl Cpu {
             // the interruption, one instruction, the stop (N123 (18)).
             if self.state == RunState::Stopped {
                 self.tests.stepping = self.tests.steps();
+                self.tests.record.begin(self.tests.stepping);
             }
             self.state = RunState::Operating;
             self.publish();
@@ -1549,6 +1570,7 @@ impl Cpu {
         // after the pending interruptions, of which there is none now.
         if self.tests.stepping && matches!(point, Ok(Some(Step::Wait))) {
             self.tests.stepping = false;
+            self.tests.record.executes_none(NotExecuted::Wait);
             self.stop_pending = true;
             point = self.interrupt_point(mem, false);
         }
@@ -1585,7 +1607,14 @@ impl Cpu {
             ring.push(self.psw.address);
         }
         let psw = self.psw;
+        let recording = self.tests.record.recording().is_some();
+        if recording {
+            self.step_record_begins();
+        }
         let mut step = self.step_instruction(mem, psw);
+        if recording {
+            self.step_recorded(&step, psw);
+        }
         if !executed_none(&step) {
             self.instructions += 1;
         }
@@ -2600,6 +2629,9 @@ impl Cpu {
             Err(Stop::Service) => unreachable!("no DIAGNOSE during fetch"),
             Err(Stop::Unimplemented) => return Step::Unimplemented(self.unimplemented_what()),
         };
+        if let Some(step) = self.tests.record.recording() {
+            step.executes(psw.address, &text.bytes());
+        }
         self.step_fetched(mem, text, psw)
     }
 
@@ -3409,6 +3441,11 @@ impl Cpu {
             let last_ilc = self.psw.ilc;
             self.psw = Psw::from_bytes(new.to_be_bytes());
             self.psw.ilc = last_ilc;
+            if let Some(step) = self.tests.record.recording() {
+                // As in storage, without the CPU's instruction-length code.
+                let psw = Psw::from_bytes(new.to_be_bytes());
+                step.interrupted(class.into(), code, psw);
+            }
             // A new PSW in the problem state or the wait state ends a
             // hold of I/O interruptions, as an instruction's does (D97).
             self.io_hold_passes(0);

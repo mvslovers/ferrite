@@ -881,6 +881,9 @@ impl Cpu {
         if target[0] == 0x44 || relative_long {
             return Err(exc(P::Execute));
         }
+        if let Some(step) = self.tests.record.recording() {
+            step.executes(addr & ADDR_MASK, &target);
+        }
         self.operation(mem, &target, addr)?;
         // Model choice: after the target completes, the (unarchitected) ILC
         // of the current PSW is the target's, as on the oracle.

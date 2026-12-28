@@ -545,7 +545,8 @@ impl Serving {
 
     /// What became of a CPU: before a stop, the stops by compares since
     /// the last, each with its message; a stop with who stopped the CPU,
-    /// and at the instruction-step position its PSW; after a disabled
+    /// and at the instruction-step position its PSW and what it did in the
+    /// step (D263); after a disabled
     /// wait, the dump of `dump_on_disabled_wait`.
     fn cpu(&mut self, cpu: u16, report: ferrite_cpc::Report, running: &mut [bool]) {
         let k = usize::from(cpu);
@@ -561,14 +562,21 @@ impl Serving {
         };
         running[k] = false;
         self.compare_stops();
+        let by = self.on.stopped_by[k].unwrap_or(StoppedBy::Program);
         let dump = matches!(ended, ferrite_cpc::Ended::DisabledWait(_));
         let ended = match ended {
             ferrite_cpc::Ended::Stopped => Ended::Stopped {
-                by: self.on.stopped_by[k].unwrap_or(StoppedBy::Program),
+                by,
                 psw: (self.on.machine.configuration().rate(cpu) == RateControl::InstructionStep)
                     .then(|| self.psw(cpu))
                     .flatten()
                     .map(|p| p.to_bytes()),
+                step: None,
+            },
+            ferrite_cpc::Ended::Stepped(step) => Ended::Stopped {
+                by,
+                psw: Some(step.psw.to_bytes()),
+                step: Some(Box::new(orders::step_record(&step))),
             },
             ferrite_cpc::Ended::DisabledWait(psw) => Ended::DisabledWait {
                 psw: psw.to_bytes(),

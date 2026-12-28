@@ -766,7 +766,8 @@ fn a_command_s_message_comes_before_what_its_order_did() {
     assert_eq!(seen[interrupt], "FE0301I interrupt key pressed");
     say("rate step");
     let mut from = at(&mut seen, interrupt, "FE0318I");
-    for psw in ["010E0000 00000900"; 3] {
+    for first in [true, false, false] {
+        let psw = "010E0000 00000900";
         say("start");
         let start = at(&mut seen, from, "FE0301I start");
         let step = at(&mut seen, from, "FE0211I");
@@ -776,7 +777,16 @@ fn a_command_s_message_comes_before_what_its_order_did() {
             format!("FE0211I the CPU stopped, instruction step, PSW {psw}"),
             "{seen:?}"
         );
-        from = step + 1;
+        // What the step did: no instruction, as the PSW is a wait state's
+        // (D263).
+        let last = at(&mut seen, step, "        no instruction executed");
+        let mut did = Vec::new();
+        if first {
+            did.push(format!("        external interruption 0040, new PSW {psw}"));
+        }
+        did.push("        no instruction executed, wait state".to_string());
+        assert_eq!(seen[step + 1..=last], did, "{seen:?}");
+        from = last + 1;
     }
     say("rate process");
     let process = at(&mut seen, from, "FE0318I");
@@ -791,4 +801,160 @@ fn a_command_s_message_comes_before_what_its_order_did() {
     assert!(ended.success(), "{ended:?}: {seen:?}");
     let stops: Vec<&String> = seen.iter().filter(|l| l.starts_with("FE0211I")).collect();
     assert_eq!(stops.len(), 4, "{seen:?}");
+}
+
+/// The steps of a CPU that a program starts by SIGNAL PROCESSOR, with no
+/// command of the operator between them: each is told, also where the
+/// second is as the first, in a disabled wait.
+#[test]
+fn steps_that_a_program_starts_are_each_told() {
+    let dir = directory("control-step-sigp");
+    common::cpc(&dir);
+    let cpc = std::fs::read_to_string(dir.join("cpc.toml")).unwrap();
+    let two = cpc.replace("storage = 1\n", "storage = 1\ncpus = 2\n");
+    assert_ne!(cpc, two);
+    std::fs::write(dir.join("cpc.toml"), two).unwrap();
+    let mut program = vec![0u8; 0x1000];
+    // The IPL PSW: a disabled wait.
+    put(&mut program, 0, &[0, 0x0A, 0, 0, 0, 0, 0, 0x0F]);
+    #[rustfmt::skip]
+    put(&mut program, 0x800, &[
+        0x41, 0x30, 0x00, 0x01, // LA 3,1: CPU 1
+        0x41, 0x50, 0x00, 0x02, // LA 5,2: twice
+        0xAE, 0x13, 0x00, 0x04, // X'808': SIGP 1,3,4: start
+        0x47, 0x70, 0x08, 0x08, // BC 7,X'808': until it is accepted
+        0xAE, 0x13, 0x00, 0x01, // X'810': SIGP 1,3,1: sense
+        0x47, 0xB0, 0x08, 0x10, // BC 11,X'810': until it is stopped
+        0x46, 0x50, 0x08, 0x08, // BCT 5,X'808'
+        0x82, 0x00, 0x00, 0x00, // LPSW 0
+    ]);
+    std::fs::write(dir.join("prog.bin"), program).unwrap();
+    let (mut child, received) = common::start_with(&dir, &[]);
+    let mut seen: Vec<String> = Vec::new();
+    // Reads until `n` lines that begin with `text` have come from `from` on.
+    let read = |seen: &mut Vec<String>, from: usize, text: &str, n: usize| {
+        let end = Instant::now() + Duration::from_secs(30);
+        while seen[from..].iter().filter(|l| l.starts_with(text)).count() < n {
+            assert!(Instant::now() < end, "not {n} lines {text:?}: {seen:?}");
+            seen.extend(received.recv_timeout(Duration::from_millis(100)));
+        }
+        seen.len()
+    };
+    let mut say = |line: &str| writeln!(child.stdin.as_mut().unwrap(), "{line}").unwrap();
+    let mut from = read(&mut seen, 0, "FE0210W", 1);
+    for (command, answer) in [
+        ("stop 0", "FE0211I CPU 0"),
+        ("rate step cpu 1", "FE0318I"),
+        ("alter psw 000A000000000077 cpu 1", "FE0322I"),
+        ("alter psw 0008000000000800 cpu 0", "FE0322I"),
+    ] {
+        say(command);
+        from = read(&mut seen, from, answer, 1);
+    }
+    say("start 0");
+    let step = "FE0211I CPU 1 stopped, instruction step, PSW 000A0000 00000077";
+    read(&mut seen, from, step, 2);
+    read(&mut seen, from, "FE0210W CPU 0", 1);
+    say("quit");
+    let ended = common::ended(&mut child, &seen);
+    seen.extend(received.iter());
+    assert!(ended.success(), "{ended:?}: {seen:?}");
+    let steps = seen.iter().filter(|l| l.starts_with(step)).count();
+    assert_eq!(steps, 2, "{seen:?}");
+}
+
+/// The instruction of each step is shown with its registers (D263), of
+/// each CPU below its own message, also a load that leaves a register as
+/// it was; and a step in a disabled wait, which changes nothing, is told
+/// each time.
+#[test]
+fn a_step_shows_what_it_executed() {
+    let dir = directory("control-step");
+    common::cpc(&dir);
+    let cpc = std::fs::read_to_string(dir.join("cpc.toml")).unwrap();
+    let two = cpc.replace("storage = 1\n", "storage = 1\ncpus = 2\n");
+    assert_ne!(cpc, two);
+    std::fs::write(dir.join("cpc.toml"), two).unwrap();
+    let mut program = vec![0u8; 0x1000];
+    // The IPL PSW: EC mode, disabled.
+    put(&mut program, 0, &[0, 0x08, 0, 0, 0, 0, 0x08, 0x00]);
+    #[rustfmt::skip]
+    put(&mut program, 0x800, &[
+        0x41, 0x20, 0x00, 0x05, // LA 2,5
+        0x18, 0x22, // LR 2,2
+        0x44, 0x00, 0x08, 0x20, // EX 0,X'820'
+        0x82, 0x00, 0x08, 0x28, // LPSW X'828'
+    ]);
+    put(&mut program, 0x820, &[0x1A, 0x12]); // AR 1,2
+    put(&mut program, 0x828, &[0, 0x0A, 0, 0, 0, 0, 0x00, 0x0F]);
+    std::fs::write(dir.join("prog.bin"), program).unwrap();
+    let (mut child, received) = common::start_with(&dir, &[]);
+    let mut seen: Vec<String> = Vec::new();
+    let mut read_to = |last: &str| {
+        let end = Instant::now() + Duration::from_secs(30);
+        let mut read: Vec<String> = Vec::new();
+        while !read.last().is_some_and(|l| l.starts_with(last)) {
+            assert!(Instant::now() < end, "no line {last:?}: {seen:?} {read:?}");
+            read.extend(received.recv_timeout(Duration::from_millis(100)));
+        }
+        seen.extend(read.iter().cloned());
+        read
+    };
+    let mut say = |line: &str| writeln!(child.stdin.as_mut().unwrap(), "{line}").unwrap();
+    // The disabled wait of the program; stopped, the CPU takes the start.
+    read_to("FE0210W");
+    say("stop");
+    read_to("FE0211I CPU 0");
+    say("rate step");
+    read_to("FE0318I");
+    // In the disabled wait, twice the same.
+    for _ in 0..2 {
+        say("start 0");
+        let read = read_to("        no instruction");
+        assert_eq!(
+            read[read.len() - 2..],
+            [
+                "FE0211I CPU 0 stopped, instruction step, PSW 000A0000 0000000F",
+                "        no instruction executed, wait state",
+            ]
+        );
+    }
+    say("alter psw 0008000000000800");
+    read_to("FE0322I");
+    say("alter gpr 1 00000007");
+    read_to("FE0322I");
+    for (last, lines) in [
+        (
+            "        GPR",
+            vec![
+                "FE0211I CPU 0 stopped, instruction step, PSW 00080000 00000804",
+                "        000800  41200005      LA    2,5(0,0)",
+                "        GPR 2 00000005",
+            ],
+        ),
+        (
+            "        GPR",
+            vec![
+                "FE0211I CPU 0 stopped, instruction step, PSW 00080000 00000806",
+                "        000804  1822          LR    2,2",
+                "        GPR 2 00000005",
+            ],
+        ),
+        (
+            "        GPR",
+            vec![
+                "FE0211I CPU 0 stopped, instruction step, PSW 00082000 0000080A",
+                "        000806  44000820      EX    0,2080(0,0)",
+                "        000820  1A12          AR    1,2",
+                "        GPR 1 00000007 -> 0000000C  2 00000005",
+            ],
+        ),
+    ] {
+        say("start 0");
+        let read = read_to(last);
+        assert_eq!(read[read.len() - lines.len()..], lines);
+    }
+    say("quit");
+    let ended = common::ended(&mut child, &seen);
+    assert!(ended.success(), "{ended:?}: {seen:?}");
 }

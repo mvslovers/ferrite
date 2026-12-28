@@ -465,6 +465,30 @@ fn the_se_starts_its_cpc_takes_it_over_again_and_powers_it_off() {
     cpu_until(&|u, cpu| u == 0.0 && cpu.contains(r#""disabled_wait":true"#));
     let (status, body) = request(api, "POST", &format!("{at}/stop"));
     assert_eq!(status, 200, "{body}");
+    // At instruction step the answer to the restart has what the CPU did in
+    // the step (D263): the interruption and the LPSW, which loads the wait.
+    // A start in the wait state executes nothing.
+    let rate = |to: &str| {
+        let body = format!(r#"{{"rate":"{to}"}}"#);
+        let (status, body) = send(api, "PUT", &format!("{at}/rate"), &body);
+        assert!(status < 300, "{status} {body}");
+    };
+    rate("step");
+    let (status, body) = request(api, "POST", &format!("{at}/restart"));
+    assert_eq!(status, 200, "{body}");
+    assert!(
+        body.contains(
+            r#""step":["restart interruption, new PSW 00000000 00000200","000200  82000208      LPSW  520(0)"]"#
+        ),
+        "{body}"
+    );
+    let (status, body) = request(api, "POST", &format!("{at}/start"));
+    assert_eq!(status, 200, "{body}");
+    assert!(
+        body.contains(r#""step":["no instruction executed, wait state"]"#),
+        "{body}"
+    );
+    rate("process");
     // The image's host time since the power-on reset and its device
     // starts; the reader's, which no program started.
     let (status, image) = request(api, "GET", at);

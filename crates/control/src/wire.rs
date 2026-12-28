@@ -271,8 +271,9 @@ mod tests {
     use super::*;
     use crate::{
         Backend, CompareHit, CompareSpace, ConsoleOutput, ConsoleState, CpuStatus, DeviceState,
-        FaultArea, FaultKind, FaultPlace, FaultRecord, FaultState, MediumState, Message, OrderKind,
-        Rate, ReferenceKind, ReplyKind, Source, State,
+        Ended, FaultArea, FaultKind, FaultPlace, FaultRecord, FaultState, InterruptionClass,
+        MediumState, Message, OrderKind, Rate, ReferenceKind, RegisterKind, ReplyKind, Report,
+        Source, State, StepInstruction, StepInterruption, StepRecord, StepRegister, StoppedBy,
     };
 
     fn read_all(bytes: &[u8], limit: usize) -> Vec<Result<Vec<u8>, String>> {
@@ -460,6 +461,49 @@ mod tests {
         }
     }
 
+    /// The record of a step (D263) reads back; a stop and a status without
+    /// one leave the member out, so that a frame of an earlier CPC is read
+    /// as one with none.
+    #[test]
+    fn a_step_or_none() {
+        let interruption = StepInterruption {
+            class: InterruptionClass::External,
+            code: 0x1004,
+            psw: [0, 0, 0, 0, 0, 0, 0x10, 0],
+        };
+        let step = StepRecord {
+            before: vec![interruption],
+            executed: vec![StepInstruction {
+                address: 0x1000,
+                bytes: vec![0x2A, 0x02],
+                relative: false,
+            }],
+            none: None,
+            registers: vec![StepRegister {
+                kind: RegisterKind::FloatingPoint,
+                number: 0,
+                before: 0,
+                after: u64::MAX,
+            }],
+            after: vec![],
+        };
+        for step in [None, Some(Box::new(step))] {
+            let without = step.is_none();
+            let frame = FromCpc::Event(Event::Cpu {
+                cpu: 0,
+                report: Report::Ended(Ended::Stopped {
+                    by: StoppedBy::Step,
+                    psw: Some([0; 8]),
+                    step,
+                }),
+            });
+            let bytes = super::frame(&frame).unwrap();
+            let text = String::from_utf8_lossy(&bytes[4..]);
+            assert_eq!(text.contains("\"step\""), !without, "{text}");
+            assert_eq!(decode_from_cpc(&bytes[4..]), FromCpcFrame::Known(frame));
+        }
+    }
+
     /// The counters of D249 read back, and a CPC that does not keep them
     /// leaves their members out: a reply of an earlier CPC is read as one
     /// with none.
@@ -480,6 +524,7 @@ mod tests {
                         pending: false,
                         instructions: n(1_000_000),
                         busy_ns: n(900_000_000),
+                        step: None,
                     }],
                     steps: 1_000_000,
                     host_ns: n(1_000_000_000),

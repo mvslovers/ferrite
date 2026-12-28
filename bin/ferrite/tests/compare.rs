@@ -15,6 +15,7 @@ use ferrite::console::{Action, Origin, execute, execute_as, load_by};
 use ferrite::inprocess::Direct;
 use ferrite::{PoweredOn, power_on_reset};
 use ferrite_arch_s370::RunState;
+use ferrite_arch_s370::stepped::NotExecuted;
 use ferrite_control::StoppedBy;
 use ferrite_cpc::{Ended, Input};
 use ferrite_se::config::CpcDirectory;
@@ -292,20 +293,31 @@ fn the_steps_are_the_instructions_executed() {
     command(&mut on, &dir, "rate step").unwrap();
     // The LPSW, which loads the disabled wait.
     command(&mut on, &dir, "start").unwrap();
-    ended(&mut on, &inputs);
+    let Ended::Stepped(step) = ended(&mut on, &inputs) else {
+        panic!("no step")
+    };
+    assert_eq!(step.executed[0].address, 0x204);
     assert_eq!(on.machine.with_cpu(0, |c, _| c.psw.address), 0xAA_AAAA);
     assert_eq!(steps(&mut on), "2 steps");
-    // In the wait state a start executes nothing. The CPU stops as it
-    // was, which it does not report again, at the end of its next slice:
-    // the CPU's thread carries out every request it finds before it runs
-    // the slice, so a request sent while it is still at them finds the
-    // CPU operating. Asked until it has stopped, with a pause between.
+    // In the wait state a start executes nothing, and the CPU stops as it
+    // was; the end of the step is reported all the same (D263).
     command(&mut on, &dir, "start").unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while on.machine.with_cpu(0, |c, _| c.state) != RunState::Stopped {
-        assert!(Instant::now() < deadline, "the start in the wait state");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    let Ended::Stepped(step) = ended(&mut on, &inputs) else {
+        panic!("no step")
+    };
+    assert_eq!(step.none, Some(NotExecuted::Wait));
+    // What asks after a start finds its step done, also where both came
+    // before the CPU's thread looked.
+    let held = on.machine.queue(
+        0,
+        |_, _| std::thread::sleep(Duration::from_millis(50)),
+        || {},
+    );
+    let started = on.machine.queue(0, |c, _| c.start(), || {});
+    let state = on.machine.with_cpu(0, |c, _| c.state);
+    assert_eq!(state, RunState::Stopped);
+    let end = Instant::now() + Duration::from_secs(10);
+    assert!(held.within(end).is_some() && started.within(end).is_some());
     assert_eq!(steps(&mut on), "2 steps");
 }
 

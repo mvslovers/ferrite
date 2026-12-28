@@ -4,7 +4,9 @@
 //! instruction asks the service element and waits for its answer
 //! ([`Step::Service`], [`Cpu::answer`]).
 
-use ferrite_arch_s370::{Answer, Cpu, FacilitySet, Psw, Reset, RunState, Step};
+use ferrite_arch_s370::{
+    Answer, Configuration, Cpu, FacilitySet, Psw, RateControl, Reset, RunState, Step,
+};
 use ferrite_isa::{S370_FACILITIES, S370_STANDARD_FACILITIES};
 use ferrite_mem::{MainStorage, StorageKey};
 
@@ -186,6 +188,40 @@ fn an_interruption_comes_after_the_completion() {
     // The external old PSW (EC mode, at 24): the instruction after.
     assert_eq!(mem.read_u32(28).unwrap() & 0x00FF_FFFF, 0x1004);
     assert_eq!(cpu.gpr[4], 7);
+}
+
+/// A step whose instruction is DIAGNOSE ends with it (p. 12-4): the CPU
+/// stops when it has the answer, before the instruction after, and its
+/// record has the instruction and its registers.
+#[test]
+fn a_step_ends_with_the_answer() {
+    let (made, mem) = machine(with_diag8(), DIAG_2_4_8);
+    let config = Configuration::new(1);
+    config
+        .set_rate(Some(0), RateControl::InstructionStep)
+        .unwrap();
+    let mut cpu = config.cpu(0);
+    cpu.reset(Reset::InitialCpu);
+    cpu.facilities = with_diag8();
+    cpu.psw = made.psw;
+    cpu.state = RunState::Stopped;
+    help(&mut cpu, &mem);
+    cpu.start();
+    let Step::Service(request) = cpu.step(&mem) else {
+        panic!("no request")
+    };
+    assert!(cpu.stepped().is_none());
+    let answer = Answer {
+        code: 7,
+        response: vec![],
+    };
+    cpu.answer(&mem, request.id, &answer);
+    assert_eq!(cpu.step(&mem), Step::Stopped);
+    assert_eq!((cpu.state, cpu.psw.address), (RunState::Stopped, 0x1004));
+    let s = cpu.stepped().unwrap();
+    assert_eq!(s.executed[0].bytes, DIAG_2_4_8);
+    let registers: Vec<_> = s.registers.iter().map(|r| (r.number, r.after)).collect();
+    assert_eq!(registers, [(4, 7), (2, 0x800)]);
 }
 
 #[test]

@@ -278,6 +278,11 @@ impl Cpu {
             self.complete_diagnose(mem, pending.ry, pending.buffer, answer);
             self.psw.address = pending.next;
             self.psw.ilc = pending.ilc;
+            // It was the instruction of a step: the CPU stops after the
+            // pending interruptions (GA22-7000-10 p. 12-4; D218 Q6).
+            if std::mem::take(&mut self.tests.stepping) {
+                self.stop_pending = true;
+            }
             self.publish();
         }
     }

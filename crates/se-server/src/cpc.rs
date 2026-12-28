@@ -34,7 +34,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ferrite_command::ended::reason;
+use ferrite_command::ended::{reason, step_lines};
 use ferrite_control::{
     self as control, Ended, Ending, Event as CpcEvent, Files, Order, OrderKind, Refused, Remote,
     Reply, ReplyKind, Report,
@@ -766,6 +766,7 @@ pub fn cpu_state(s: &control::CpuStatus) -> api::CpuState {
         instructions: s.instructions,
         utilization: None,
         busy_ms: s.busy_ns.map(|n| n / 1_000_000),
+        step: s.step.as_deref().map(step_lines),
     }
 }
 
@@ -776,7 +777,7 @@ fn reported(cpu: &mut api::CpuState, report: &Report) {
         Report::Ended(Ended::DisabledWait { psw }) => {
             (CpuStateName::Operating, true, true, Some(*psw), None)
         }
-        Report::Ended(Ended::Stopped { by, psw }) => (
+        Report::Ended(Ended::Stopped { by, psw, .. }) => (
             CpuStateName::Stopped,
             false,
             false,
@@ -791,6 +792,10 @@ fn reported(cpu: &mut api::CpuState, report: &Report) {
     cpu.disabled_wait = Some(disabled);
     cpu.psw = psw_now.as_ref().map(psw);
     cpu.stopped_by = by;
+    cpu.step = match report {
+        Report::Ended(Ended::Stopped { step, .. }) => step.as_deref().map(step_lines),
+        _ => None,
+    };
 }
 
 /// An FE message of the CPC as the API shows it.
@@ -1890,6 +1895,7 @@ mod tests {
             instructions: None,
             utilization: None,
             busy_ms: None,
+            step: None,
         }
     }
 
@@ -1969,12 +1975,39 @@ mod tests {
             &Report::Ended(Ended::Stopped {
                 by: control::StoppedBy::Operator,
                 psw: None,
+                step: None,
             }),
         );
         assert_eq!(
             (c.state.clone(), c.stopped_by.clone(), c.psw.clone()),
             (CpuStateName::Stopped, Some(api::StoppedBy::Operator), None)
         );
+        assert_eq!(c.step, None);
+        // The end of a step, with what the CPU did in it (D263), until it
+        // runs again.
+        let step = control::StepRecord {
+            before: Vec::new(),
+            executed: vec![control::StepInstruction {
+                address: 0x1000,
+                bytes: vec![0x18, 0x12],
+                relative: false,
+            }],
+            none: None,
+            registers: Vec::new(),
+            after: Vec::new(),
+        };
+        reported(
+            &mut c,
+            &Report::Ended(Ended::Stopped {
+                by: control::StoppedBy::Step,
+                psw: Some([0; 8]),
+                step: Some(Box::new(step)),
+            }),
+        );
+        let lines = vec!["001000  1812          LR    1,2".to_owned()];
+        assert_eq!(c.step, Some(lines));
+        reported(&mut c, &Report::Running);
+        assert_eq!(c.step, None);
     }
 
     /// A reply to the power-off with one message.

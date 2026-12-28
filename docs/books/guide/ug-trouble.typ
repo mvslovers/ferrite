@@ -279,7 +279,8 @@ writes down each match, and #cmd("display trace") shows them. #cmd("compare off"
 
 #idx("rate step")
 *One instruction at a time.* Enter #cmd("stop"), then #cmd("rate step"). From now on each #cmd("start")
-executes one instruction on every CPU, and #cmd("FE0211I") shows where it is. To let the system go on,
+executes one instruction on every CPU, and #cmd("FE0211I") shows where it is, the instruction, and
+the registers that the instruction used or changed. To let the system go on,
 enter #cmd("rate process") and then #cmd("start") once more.
 
 == Taking a Dump <ug-trouble-dump>

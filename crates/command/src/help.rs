@@ -355,7 +355,7 @@ pub const TOPICS: &[Topic] = &[
         summary: "execute step by step, or run",
         forms: &[(RATE, "the rate control")],
         operands: &[
-            ("step", "each start executes one instruction"),
+            ("step", "each start executes one instruction and shows it"),
             ("process", "the CPU runs"),
             ("cpu N", "the CPU, by its address; every CPU without it"),
         ],

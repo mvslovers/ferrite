@@ -30,6 +30,7 @@ mod per;
 pub mod psw;
 mod signal_log;
 pub mod stats;
+pub mod stepped;
 mod tcpip;
 pub mod timer;
 mod trace;
@@ -49,6 +50,7 @@ pub use io::{ChannelType, Io, IplError, WRITE_BACK_AGE};
 pub use lead::Waits;
 pub use mp::{Configuration, configuration};
 pub use psw::Psw;
+pub use stepped::Stepped;
 pub use tcpip::{MAX_CONVERSATIONS, MAX_REQUEST, SocketCalls, Tcpip};
 pub use timer::{HostClock, TodClock, TodState};
 

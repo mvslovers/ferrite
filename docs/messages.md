@@ -69,7 +69,7 @@ standard output. The numbers are defined in
 | FE0207I | A network of CTCI devices (`[network.NAME]` in `emio.toml`): its devices, the guest's and the host's address, the forwarded ports, the name server |
 | FE0208W | A forwarded port of a network the host did not let Ferrite bind: the address, port and the host's error; the port is left out |
 | FE0210W | The CPU entered a disabled wait: the PSW (with more than one CPU, which) |
-| FE0211I | The CPU stopped (with more than one CPU, which); at the rate control's instruction-step position (`rate step`) with "instruction step" and the PSW. Not shown for a stop that FE0236I or FE0237I tells |
+| FE0211I | The CPU stopped (with more than one CPU, which); at the rate control's instruction-step position (`rate step`) with "instruction step" and the PSW, and in the lines after it what the CPU did in the step: the instruction, the registers it used or changed, the interruptions ([its lines](reference/commands.md#what-an-instruction-step-shows)). Not shown for a stop that FE0236I or FE0237I tells |
 | FE0212E | Something not implemented yet ended the run of a CPU |
 | FE0213I | The first instruction a CPU executed of a facility that is not installed: an operation exception, and what would make it an instruction (once per facility) |
 | FE0214I | A dump at a disabled wait (`[diagnostics] dump_on_disabled_wait` in `cpc.toml`): the CPU and the files |

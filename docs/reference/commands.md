@@ -670,7 +670,7 @@ server Ferrite's version, and nothing of you or the host.
 ## `ferrite se <name|cpc-directory>`
 
 The Support Element of the split mode: it serves the SE API
-(`docs/se-api/openapi.yaml`, 1.0.0) for the CPC of the directory,
+(`docs/se-api/openapi.yaml`, 1.1.0) for the CPC of the directory,
 on cpc.toml's `[se] listen` (`docs/reference/configuration.md`). Its
 messages go to standard error: the build first (FE0004I), the directory
 where a CPC's name was given (FE0845I, as for `ferrite run`), then where it
@@ -1333,7 +1333,7 @@ its line says. What is typed most has [short forms](#short-forms).
 | `compare instruction\|store\|fetch\|any\|io ADDR [logical\|real\|absolute] [stop [all]\|trace] [cpu N]` | An address compare (FE0317I names its number, 1 to 8; GA22-7000-10 p. 12-1). `instruction`: the fetch of an instruction's first byte at ADDR, which must be even; the stop comes before the instruction, and the next start executes it without matching it again. `store` and `fetch`: the CPU's operand references, an operand that an instruction designates by its real address (IPTE's page-table entry, TEST BLOCK's block, DIAGNOSE X'008''s text and response) at that address in every space, and the implicit ones: an interruption's old PSW and codes, store status, the CSW, the stores of a DAS trace entry; the new PSW, the CAW, a DAS trace entry's fetches of the designation and header; the interval timer's update at location 80, a fetch and a store; and the references of the VM, STBA and CP assists to real storage, of CP's and the virtual machine's control blocks and tables too. `any`: all three. `io`: a channel's transfer of data either way, its CCW and IDAW fetches, by the device's channel program (no CPU makes the reference); absolute only. A reference matches when the byte at ADDR is one of those it references; DAT's and DAS's fetches of their tables and the storage keys never match. `logical` (the default but for `io`) is the address as the program uses it, translated where DAT is on; `real` before prefixing; `absolute` after it. ADDR is 24 bits; `real` and `absolute` take 26 where the CPC has extended real addressing. `stop` (the default) stops the CPU that made the reference, at the end of its instruction or unit of operation, or for `instruction` before it; `stop all` every CPU; `io`'s stop stops the CPU of `cpu N`, or every CPU, each at the end of its instruction, the START I/O that runs the program included (FE0236I, FE0237I). `trace` writes an entry to the trace (`display trace`) and goes on. `cpu N`: only that CPU's references (for `io`: the CPU it stops). The compares are kept over every reset, the load's included, and end with the run; a load profile's script may set them before the system's first instruction. Not through DIAGNOSE X'008' |
 | `compare off [N\|all]` | End the compare N, or every compare |
 | `compare` | The compares, by number, with their matches since each was set |
-| `rate step\|process [cpu N]` | The rate control of the CPU, or of each CPU (FE0318I): at `step`, each start function (`start`, SIGNAL PROCESSOR's start) executes one instruction, or one unit of operation of an interruptible one, and the CPU stops again after the pending interruptions are taken, without an instruction in the wait state (GA22-7000-10 p. 12-4); FE0211I then shows the PSW. A CPU takes a change at its next start. Kept over every reset; a load at `step` ends in the stopped state, as a load and stop does. A restart of a stopped CPU at `step` takes the restart interruption, executes one instruction and stops again, as a start does. Not through DIAGNOSE X'008' |
+| `rate step\|process [cpu N]` | The rate control of the CPU, or of each CPU (FE0318I): at `step`, each start function (`start`, SIGNAL PROCESSOR's start) executes one instruction, or one unit of operation of an interruptible one, and the CPU stops again after the pending interruptions are taken, without an instruction in the wait state (GA22-7000-10 p. 12-4); FE0211I then shows the PSW, the instruction and its registers ([below](#what-an-instruction-step-shows)). A CPU takes a change at its next start. Kept over every reset; a load at `step` ends in the stopped state, as a load and stop does. A restart of a stopped CPU at `step` takes the restart interruption, executes one instruction and stops again, as a start does. Not through DIAGNOSE X'008' |
 | `display storage absolute\|real\|virtual ADDR[.LEN] [cpu N]` | Storage in hexadecimal and EBCDIC (real: by the CPU's prefix; virtual: by its CR0 and CR1). LEN is hexadecimal, X'40' without one and at most X'1000'; `ADDR LEN` is the same as `ADDR.LEN` |
 | `da\|dr\|dv ADDR[.LEN] [cpu N]` | `display storage absolute`, `real` and `virtual`: `da 0.100`, `dr 412ac.20`, `dv 201f0.8 cpu 1` |
 | `display key ADDR[.LEN]` | The storage keys of the 2K blocks; LEN is hexadecimal, X'1000' without one, also `ADDR LEN` |
@@ -1383,6 +1383,65 @@ a script, in `ferritectl do` and through DIAGNOSE X'008', and in any case
 of the letters. The table is fixed: other beginnings of a command are not
 taken. The other commands have no short form on purpose, as they end or
 disturb a system or are rare; `q`, which is QUERY to CP, is none.
+
+### What an instruction step shows
+
+At the instruction-step position of the rate control (`rate step`) each
+start ends with FE0211I. Its first line has the PSW; the lines after it say
+what the CPU did in the step:
+
+```
+FE0211I the CPU stopped, instruction step, PSW 070C2000 00201F0C
+        201F08  5820C010      L     2,16(0,12)
+        GPR 2 00000000 -> 00012340  12 00205000
+```
+
+- **The instruction:** its address, its 2, 4 or 6 bytes and its name with
+  the operands, their numbers in decimal, a byte of the instruction itself
+  as `X'40'`. The address is that of the PSW, a virtual one where DAT is on.
+  The bytes are those that the CPU executed, also where the program has
+  changed the storage since. An operation code that Ferrite does not know
+  has `?` for the name, and so has X'83', DIAGNOSE, for which there is no
+  mnemonic. X'84' and X'85' are WRD and RDD, but BRXH and BRXLE
+  with the facility `immediate-and-relative`. The target of an EXECUTE has a
+  line of its own after the EXECUTE, as it was executed, with the bits that
+  the EXECUTE changed.
+- **The registers** that the instruction used or changed: `GPR`, the general
+  registers, `CR`, the control registers, and `FPR`, the floating-point
+  registers, each kind on lines of its own, at most four registers to a
+  line. A register is its number, in decimal, and its value; one that
+  changed has the old and the new value and comes first. A register loaded
+  with the value it had is one that was used.
+- **The interruptions** that the CPU took, a line each with the new PSW, in
+  their order: those that were pending before the instruction, and after it
+  its own and those that it let in. The code is the interruption code, that
+  of an I/O interruption the device's address:
+  `external interruption 1004, new PSW 000C0000 00000300`.
+- **No instruction:** `no instruction executed, wait state`, when the PSW is
+  a wait state's; an interruption that the CPU took all the same is shown
+  before it. It is said too when the fetch of the instruction caused a
+  program interruption, or the VM assist reflected the page fault of the
+  fetch to a virtual machine. Where it reflected that of an operand, the
+  instruction is shown, and `not completed, page fault reflected to the
+  virtual machine` after its registers.
+
+The registers used are those that the instruction's fields name, without a
+base or an index register 0; the whole range of a LOAD or STORE MULTIPLE
+and of a LOAD or STORE CONTROL, both registers of a pair, and those that an
+instruction uses without naming them, as TRANSLATE AND TEST does registers 1
+and 2. Not shown, unless they changed, are the registers that DIAGNOSE and
+the instructions of the assists (operation codes X'E5', X'E6' and X'75')
+use beside their fields, and the control registers that take part in the
+translation of an address or in an authorization. The contents of storage
+operands are not shown; `display` shows them.
+
+With more than one CPU each has its own FE0211I, which names it. A step that
+an address compare ends has none of these lines: the CPU stops with FE0236I
+or FE0237I, which name the compare.
+
+`ferritectl` shows the same lines below the CPUs, in its answer to `do ...
+start` and in `status`, `cpus` and `images`, as long as the CPU is stopped;
+the SE API has them as the CPU's `step`.
 
 ### Scripts
 
@@ -1677,7 +1736,9 @@ another than its own (`login --as`); each image's state, mode, load profile
 and, where the SE measures it, its devices' starts a second (`12.5 io/s`);
 and a column of its CPUs, each one's address, state, utilization in percent
 (`UTIL%`) and PSW. The utilization and the I/O rate are the SE's of its last
-second (`-` where the CPC does not count). `--plain` writes a record for
+second (`-` where the CPC does not count). For a CPU that an instruction step has
+stopped, [what it did in the step](#what-an-instruction-step-shows) follows
+below them. `--plain` writes a record for
 each, its first field its kind:
 
 - `cpc name state model activation-profile busy-job serial`
@@ -1813,7 +1874,7 @@ basic mode. Where the CPC cannot be read, the command is not sent.
 
 | Command | Operation | Answer |
 |---|---|---|
-| `start [cpu]`, `stop [cpu]`, `restart [cpu]`, `interrupt [cpu]`, `checkstop [cpu]`, `store status [cpu N]` | `start`, `stop`, `restart`, `interrupt`, `checkstop`, `storeStatus`, with the CPU only where the command names one: without, the SE takes the operation's own CPUs | The image's state after it, as `status` writes an image and its CPUs |
+| `start [cpu]`, `stop [cpu]`, `restart [cpu]`, `interrupt [cpu]`, `checkstop [cpu]`, `store status [cpu N]` | `start`, `stop`, `restart`, `interrupt`, `checkstop`, `storeStatus`, with the CPU only where the command names one: without, the SE takes the operation's own CPUs | The image's state after it, as `status` writes an image and its CPUs, with what a CPU did in an instruction step |
 | `reset normal\|clear` | `reset` | The same |
 | `status [cpu]` | `getImage` | The image and its CPUs, or only the CPU named |
 | `/text` | `consoleInput` at the CPC's integrated console | Nothing; with `--show` the lines that follow |

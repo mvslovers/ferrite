@@ -809,6 +809,10 @@ pub struct CpuState {
     /// (D249 Q4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub busy_ms: Option<u64>,
+    /// What it did in the instruction step that its last stop ended, the
+    /// lines of FE0211I after the first (D263).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<Vec<String>>,
 }
 
 /// All of a CPU (`display cpu`).

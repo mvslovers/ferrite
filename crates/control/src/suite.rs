@@ -239,7 +239,7 @@ impl<C: Cpc> Run<C> {
     fn looping(&mut self) {
         let until = Instant::now() + LONG;
         loop {
-            let cpu0 = self.status()[0];
+            let cpu0 = self.status().swap_remove(0);
             if cpu0.state == State::Operating && address(&cpu0.psw) == LOOP {
                 return;
             }
@@ -539,7 +539,8 @@ pub fn orders<B: Bed>(bed: &mut B) {
                 cpu: 0,
                 report: Report::Ended(Ended::Stopped {
                     by: StoppedBy::Operator,
-                    psw: None
+                    psw: None,
+                    step: None
                 })
             }
         )
@@ -912,6 +913,8 @@ pub fn compares<B: Bed>(bed: &mut B) {
         }
         other => panic!("the hit: {other:?}"),
     }
+    // The compare's stop ends no step.
+    assert_eq!(run.status()[0].step, None);
     run.done(OrderKind::ClearCompare { number: None });
     // The instruction step: a start without an address starts CPU 0,
     // which the compare stopped, for one instruction.
@@ -935,9 +938,21 @@ pub fn compares<B: Bed>(bed: &mut B) {
     });
     match stepped {
         Event::Cpu {
-            report: Report::Ended(Ended::Stopped { psw: Some(psw), .. }),
+            report:
+                Report::Ended(Ended::Stopped {
+                    psw: Some(psw),
+                    step: Some(step),
+                    ..
+                }),
             ..
-        } => assert_eq!(address(&psw), LOOP),
+        } => {
+            assert_eq!(address(&psw), LOOP);
+            // With what it executed (D263), which the status has as well.
+            let at: Vec<u32> = step.executed.iter().map(|i| i.address).collect();
+            assert_eq!(at, [LOOP], "{step:?}");
+            assert_eq!((step.none, step.before.len()), (None, 0), "{step:?}");
+            assert_eq!(run.status()[0].step.as_ref(), Some(&step));
+        }
         other => panic!("the step: {other:?}"),
     }
     run.done(OrderKind::Rate {

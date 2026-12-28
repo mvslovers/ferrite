@@ -9,8 +9,11 @@
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
-use ferrite_arch_s370::{Answer, Cpu, Psw, RateControl, Reset, RunState};
-use ferrite_control::{BOUND, CpuStatus, Event, Rate, State, StoppedBy};
+use ferrite_arch_s370::{Answer, Cpu, Psw, RateControl, Reset, RunState, Stepped, stepped};
+use ferrite_control::{
+    BOUND, CpuStatus, Event, InterruptionClass, NoInstruction, Rate, RegisterKind, State,
+    StepInstruction, StepInterruption, StepRecord, StepRegister, StoppedBy,
+};
 use ferrite_cpc::{Input, Machine, Queued, disabled_wait};
 use ferrite_mem::MainStorage;
 use ferrite_se::config::{CpcDirectory, DeckFormat, LoadProfile};
@@ -455,19 +458,74 @@ pub fn rate_of(rate: RateControl) -> Rate {
     }
 }
 
+/// What a CPU did in a step, as the control interface has it (D263).
+pub fn step_record(s: &Stepped) -> StepRecord {
+    let interruptions = |all: &[stepped::Interruption]| {
+        all.iter()
+            .map(|i| StepInterruption {
+                class: match i.class {
+                    stepped::InterruptionClass::Program => InterruptionClass::Program,
+                    stepped::InterruptionClass::SupervisorCall => InterruptionClass::SupervisorCall,
+                    stepped::InterruptionClass::External => InterruptionClass::External,
+                    stepped::InterruptionClass::Io => InterruptionClass::Io,
+                    stepped::InterruptionClass::Restart => InterruptionClass::Restart,
+                },
+                code: i.code,
+                psw: i.psw.to_bytes(),
+            })
+            .collect()
+    };
+    StepRecord {
+        before: interruptions(&s.before),
+        executed: s
+            .executed
+            .iter()
+            .map(|e| StepInstruction {
+                address: e.address,
+                bytes: e.bytes.clone(),
+                relative: e.relative,
+            })
+            .collect(),
+        none: s.none.map(|why| match why {
+            stepped::NotExecuted::Wait => NoInstruction::Wait,
+            stepped::NotExecuted::Fetch => NoInstruction::Fetch,
+            stepped::NotExecuted::Reflected => NoInstruction::Reflected,
+            stepped::NotExecuted::Stopped => NoInstruction::Stopped,
+        }),
+        registers: s
+            .registers
+            .iter()
+            .map(|r| StepRegister {
+                kind: match r.kind {
+                    stepped::RegisterKind::General => RegisterKind::General,
+                    stepped::RegisterKind::Control => RegisterKind::Control,
+                    stepped::RegisterKind::FloatingPoint => RegisterKind::FloatingPoint,
+                },
+                number: r.number,
+                before: r.before,
+                after: r.after,
+            })
+            .collect(),
+        after: interruptions(&s.after),
+    }
+}
+
 /// Each CPU's state and PSW, by address, who stopped a stopped one, its
 /// rate control and test indicator (D218), the instructions it executed
-/// and the host's time it spent executing (D249), and the steps run;
+/// and the host's time it spent executing (D249), what a stopped one did
+/// in its last step (D263), and the steps run;
 /// refused if a CPU does not answer within the bound. None is pending
 /// here: the caller knows the orders it gave.
 pub fn status(on: &PoweredOn, wait: &Wait) -> Result<(Vec<CpuStatus>, u64), String> {
     let all: Vec<u16> = (0..on.machine.cpus()).collect();
-    let read = wait.read(&on.machine, &all, |c, _| (c.state, c.psw))?;
+    let read = wait.read(&on.machine, &all, |c, _| {
+        (c.state, c.psw, c.stepped().cloned())
+    })?;
     let config = on.machine.configuration();
     let cpus = all
         .iter()
         .zip(read)
-        .map(|(&cpu, (run, psw))| {
+        .map(|(&cpu, (run, psw, step))| {
             let state = state(run, &psw);
             CpuStatus {
                 cpu,
@@ -480,6 +538,9 @@ pub fn status(on: &PoweredOn, wait: &Wait) -> Result<(Vec<CpuStatus>, u64), Stri
                 pending: false,
                 instructions: Some(on.machine.instructions(cpu)),
                 busy_ns: Some(on.machine.busy_ns(cpu)),
+                step: step
+                    .filter(|_| state == State::Stopped)
+                    .map(|s| Box::new(step_record(&s))),
             }
         })
         .collect();

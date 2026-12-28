@@ -13,8 +13,8 @@ use ferrite_se_client::{Client, Request};
 use serde_json::Value;
 
 use crate::commands::{
-    answer, columns, cpu_head, cpu_rendered, get, image_rendered, op, or_dash, record, tenths,
-    yes_no,
+    answer, columns, cpu_head, cpu_rendered, get, image_rendered, op, or_dash, record,
+    step_rendered, tenths, yes_no,
 };
 use crate::orders::image_of;
 use crate::outcome::{End, Fail, Outcome};
@@ -129,12 +129,14 @@ pub fn cpus(c: &Client, cpc: &str, image: Option<&str>) -> Result<End, Fail> {
     let (all, value): (Vec<CpuState>, _) = get(c, "listCpus", &[cpc, &image], None)?;
     let mut rows = vec![cpu_head()];
     let mut plain = String::new();
+    let mut steps = String::new();
     for cpu in &all {
+        steps.push_str(&step_rendered(cpu));
         let (r, row) = cpu_rendered(cpc, &image, cpu);
         plain.push_str(&r);
         rows.push(row);
     }
-    Ok(End::ok(value, columns(&rows), plain))
+    Ok(End::ok(value, columns(&rows) + &steps, plain))
 }
 
 /// `images <cpc>`: each image and its CPUs, as `status` shows them.

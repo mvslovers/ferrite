@@ -295,6 +295,7 @@ impl Fake {
                 pending: false,
                 instructions: Some(1234),
                 busy_ns: None,
+                step: None,
             }),
             events: Mutex::new(Some(tx)),
             lost: AtomicBool::new(false),
@@ -409,6 +410,7 @@ impl control::Cpc for Fake {
                 self.report(Report::Ended(Ended::Stopped {
                     by: StoppedBy::Operator,
                     psw: None,
+                    step: None,
                 }));
                 done(Vec::new())
             }
@@ -467,6 +469,7 @@ impl control::Cpc for Fake {
                     Report::Ended(Ended::Stopped {
                         by: StoppedBy::Load,
                         psw: None,
+                        step: None,
                     })
                 } else {
                     Report::Running
@@ -485,7 +488,7 @@ impl control::Cpc for Fake {
                 done(Vec::new())
             }
             OrderKind::Display(Shown::Cpus { cpu }) => {
-                let c = *self.cpu.lock().unwrap();
+                let c = self.cpu.lock().unwrap().clone();
                 ReplyKind::Cpus(vec![control::CpuState {
                     address: cpu.unwrap_or(0),
                     state: c.state,
@@ -536,7 +539,7 @@ impl control::Cpc for Fake {
                     control::RegisterSet::Timer => r.cpu_timer = values[0] & !0xFF,
                     control::RegisterSet::Ckc => r.clock_comparator = values[0] & !0xFF,
                 }
-                let c = *self.cpu.lock().unwrap();
+                let c = self.cpu.lock().unwrap().clone();
                 ReplyKind::Cpus(vec![control::CpuState {
                     state: c.state,
                     ..r.clone()
@@ -925,7 +928,7 @@ impl control::Cpc for Fake {
                 }
             }
             OrderKind::Status => {
-                let mut cpu = *self.cpu.lock().unwrap();
+                let mut cpu = self.cpu.lock().unwrap().clone();
                 let (host_ns, io_starts) = if self.counting.load(Ordering::SeqCst) {
                     let n = self.statuses.fetch_add(1, Ordering::SeqCst) + 1;
                     cpu.busy_ns = Some(n * 500_000_000);

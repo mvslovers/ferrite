@@ -1256,6 +1256,7 @@ fn a_compare_hit_comes_before_its_message_and_the_stop() {
     fake.report(Report::Ended(Ended::Stopped {
         by: StoppedBy::Compare,
         psw: None,
+        step: None,
     }));
     let hit = s.event();
     assert_eq!(hit.kind, api::EventType::CompareHit);

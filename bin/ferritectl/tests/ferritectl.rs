@@ -202,8 +202,34 @@ fn list_and_status_in_three_forms() {
         "{}",
         r.out
     );
+    // What a CPU did in its last instruction step (D263), for a person and
+    // in JSON; the records of a script stay as they are.
+    let step = [
+        "201F08  5820C010      L     2,16(0,12)",
+        "GPR 2 00000000 -> 00012340  12 00205000",
+    ];
+    se.world().cpcs[0].images.as_mut().unwrap()[0].cpus[1].step =
+        Some(step.map(str::to_owned).to_vec());
+    let r = run(&se, &["status", "MVS1"]);
+    assert!(
+        r.out.contains(
+            "1    stopped  0.0    -\n\
+             CPU 1, last step:\n  \
+             201F08  5820C010      L     2,16(0,12)\n  \
+             GPR 2 00000000 -> 00012340  12 00205000\n"
+        ),
+        "{}",
+        r.out
+    );
+    let r = run(&se, &["status", "MVS1", "--plain"]);
+    assert!(
+        r.out.ends_with("cpu\tMVS1\tMVS1\t1\tstopped\t-\t-\t0.0\n"),
+        "{}",
+        r.out
+    );
     let r = run(&se, &["status", "MVS1", "--json"]);
     let image = &r.json()["result"]["images"][0];
+    assert_eq!(image["cpus"][1]["step"], serde_json::json!(step));
     assert_eq!(
         (&image["io_starts"], &image["io_rate"]),
         (&serde_json::json!(9_876), &serde_json::json!(123.45))

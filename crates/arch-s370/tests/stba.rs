@@ -12,6 +12,7 @@
 //! CR6 has bit 0 on and bit 5 off; MICACF's second byte is X'FB'.
 
 use ferrite_arch_s370::compare::{Action, Compare, Reference, Referenced, Space};
+use ferrite_arch_s370::stepped::NotExecuted;
 use ferrite_arch_s370::{
     Cpu, ProgramException, Psw, RateControl, Reset, RunState, S370_FACILITIES, Step,
 };
@@ -656,6 +657,23 @@ fn a_reflected_page_fault_ends_a_step() {
     assert_eq!(cpu.step(&mem), Step::Validated);
     assert_eq!(cpu.step(&mem), Step::Stopped);
     assert_eq!((cpu.state, cpu.psw.address), (RunState::Stopped, 0x700));
+    // Its record has the instruction, and that it was not completed.
+    let s = cpu.stepped().unwrap();
+    assert_eq!(s.executed.len(), 1);
+    assert_eq!(s.none, Some(NotExecuted::Reflected));
+    assert!(s.before.is_empty() && s.after.is_empty());
+    // Where the fetch itself faults there is no instruction.
+    let (mut cpu, mem) = machine(&LOAD, EC_DAT, true, |cpu, _| cpu.psw.address = ABSENT);
+    cpu.config
+        .set_rate(Some(0), RateControl::InstructionStep)
+        .unwrap();
+    cpu.state = RunState::Stopped;
+    cpu.start();
+    assert_eq!(cpu.step(&mem), Step::Validated);
+    assert_eq!(cpu.step(&mem), Step::Stopped);
+    let s = cpu.stepped().unwrap();
+    assert!(s.executed.is_empty());
+    assert_eq!(s.none, Some(NotExecuted::Reflected));
 }
 
 #[test]

@@ -397,6 +397,8 @@ pub(crate) struct Local {
     /// interruptions (N123 (18)). Set anew wherever the CPU leaves the
     /// stopped state: by a start, a restart, a load.
     pub(crate) stepping: bool,
+    /// The record of the step, in progress or complete (D263).
+    pub(crate) record: crate::stepped::Steps,
 }
 
 /// How an instruction uses the storage of an operand that it has
@@ -646,6 +648,7 @@ impl Configuration {
             matched: Cell::new(None),
             started: false,
             stepping: false,
+            record: crate::stepped::Steps::default(),
         }
     }
 
@@ -835,6 +838,8 @@ impl Cpu {
             address: matched.address,
             psw: Some(matched.psw),
         });
+        // Not a step's stop: a step that it ends has no record (D263).
+        self.tests.record.begin(false);
         self.state = RunState::Stopped;
     }
 
@@ -1177,6 +1182,7 @@ mod tests {
                 matched: Cell::new(None),
                 started: false,
                 stepping: false,
+                record: crate::stepped::Steps::default(),
             }
         );
         assert_ne!(mem.key_generation(), generation);

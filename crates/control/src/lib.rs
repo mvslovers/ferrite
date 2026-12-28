@@ -46,7 +46,7 @@ pub use serve::{Events, Server, Stopper};
 /// [`ConsoleOutput::TypedAhead`] (draft.9). A service element speaks its
 /// version and the previous one, a CPC its own. Members that only grow a
 /// struct or a reply, left out where none, need no new version (D249 Q2's
-/// `busy_ns`, `host_ns`, `io_starts` and `starts`).
+/// `busy_ns`, `host_ns`, `io_starts` and `starts`; D263's `step`).
 pub const VERSION: u32 = 5;
 
 /// How long an order waits for a CPU (D220 A2, D224 Q8): a CPU order
@@ -1000,7 +1000,7 @@ impl State {
 }
 
 /// A CPU in [`ReplyKind::Status`] (the API's CpuState, D218).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CpuStatus {
     /// The CPU address.
     pub cpu: u16,
@@ -1036,6 +1036,12 @@ pub struct CpuStatus {
     /// struct, as [`VERSION`] allows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub busy_ns: Option<u64>,
+    /// What it did in the step that its last stop ended (D263), while it
+    /// is stopped; none where that stop ended no step. A CPC that does
+    /// not report it gives none: the member only grows the struct, as
+    /// [`VERSION`] allows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<Box<StepRecord>>,
 }
 
 /// A CPU's registers, as store status would store them.
@@ -1204,6 +1210,105 @@ pub enum Report {
     Ended(Ended),
 }
 
+/// What a CPU did in a step of the instruction-step position (D263): the
+/// numbers and bytes, which the operator's side makes into text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepRecord {
+    /// The interruptions taken before the instruction, in their order;
+    /// all of them where none was executed.
+    pub before: Vec<StepInterruption>,
+    /// The instruction, and after EXECUTE its target.
+    pub executed: Vec<StepInstruction>,
+    /// Why no instruction was executed, or why the one that was begun is
+    /// not completed ([`NoInstruction::Reflected`]).
+    pub none: Option<NoInstruction>,
+    /// The registers the instruction used or changed, as they are to be
+    /// shown: by kind, of each kind the changed ones first.
+    pub registers: Vec<StepRegister>,
+    /// The interruptions taken after the instruction, in their order.
+    pub after: Vec<StepInterruption>,
+}
+
+/// An interruption that a CPU took in a step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepInterruption {
+    /// Its class.
+    pub class: InterruptionClass,
+    /// Its code: for an I/O interruption the I/O address, for a restart
+    /// zero.
+    pub code: u16,
+    /// The new PSW.
+    pub psw: [u8; 8],
+}
+
+/// The class of an interruption.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InterruptionClass {
+    /// Program.
+    Program,
+    /// Supervisor call.
+    SupervisorCall,
+    /// External.
+    External,
+    /// Input/output.
+    Io,
+    /// Restart.
+    Restart,
+}
+
+/// An instruction that a CPU executed in a step.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepInstruction {
+    /// Its address, that of the PSW; of the target of EXECUTE, the one
+    /// that EXECUTE designates.
+    pub address: u32,
+    /// Its bytes, as they were executed.
+    pub bytes: Vec<u8>,
+    /// The CPU has the immediate-and-relative-instruction facility, which
+    /// gives X'84' and X'85' another meaning than S/370's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub relative: bool,
+}
+
+/// Why a step executed no instruction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NoInstruction {
+    /// The CPU is in the wait state, or was at its start.
+    Wait,
+    /// The fetch of the instruction caused a program interruption.
+    Fetch,
+    /// The VM assist reflected a page fault to the virtual machine: that
+    /// of the fetch, or of an operand of the instruction.
+    Reflected,
+    /// The CPU was stopped before it came to one.
+    Stopped,
+}
+
+/// The kind of a register.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RegisterKind {
+    /// General.
+    General,
+    /// Control.
+    Control,
+    /// Floating-point.
+    FloatingPoint,
+}
+
+/// A register that the instruction of a step used or changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepRegister {
+    /// Its kind.
+    pub kind: RegisterKind,
+    /// Its number.
+    pub number: u8,
+    /// Its value before the instruction, 32 bits of a general or a
+    /// control register.
+    pub before: u64,
+    /// Its value after it.
+    pub after: u64,
+}
+
 /// Why a CPU no longer runs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ended {
@@ -1220,6 +1325,12 @@ pub enum Ended {
         by: StoppedBy,
         /// The PSW, at the instruction-step position (D218 Q6).
         psw: Option<[u8; 8]>,
+        /// What the CPU did in the step that the stop ended (D263); none
+        /// where it ended no step, as at a compare's stop. A CPC that does
+        /// not report it gives none: the member only grows the variant, as
+        /// [`VERSION`] allows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<Box<StepRecord>>,
     },
     /// It entered the check-stop state (D118).
     CheckStop,
