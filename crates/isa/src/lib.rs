@@ -286,7 +286,6 @@ pub fn facilities(
     model: &str,
     changes: &[String],
 ) -> Result<Installed, String> {
-    let number = model_number(model);
     let find = |id: &str| {
         catalogue
             .iter()
@@ -301,12 +300,12 @@ pub fn facilities(
     for change in changes {
         if let Some(id) = change.strip_prefix('-') {
             let f = find(id)?;
+            if let Some(number) = fixed_model(f, model) {
+                return Err(format!(
+                    "facility {id:?} cannot be removed from a {number}, which has it as standard"
+                ));
+            }
             match f.state {
-                FacilityState::Standard if f.fixed_on.contains(&number) => {
-                    return Err(format!(
-                        "facility {id:?} cannot be removed from a {number}, which has it as standard"
-                    ));
-                }
                 FacilityState::Standard if f.removable => set.remove(f.index),
                 FacilityState::Standard => {
                     return Err(format!(
@@ -397,13 +396,12 @@ pub fn facilities(
     Ok(Installed { set, with, missing })
 }
 
-/// The number in a processor model: `4381` of `4381`, `4381-13` and `IBM
-/// 4381`; empty without one.
-fn model_number(model: &str) -> &str {
+/// The number in the processor model `model` that is one of `f`'s
+/// [`Facility::fixed_on`]: `4381` of `4381`, `4381-13` and `S/370 4381`.
+fn fixed_model<'a>(f: &Facility, model: &'a str) -> Option<&'a str> {
     model
         .split(|c: char| !c.is_ascii_digit())
-        .find(|n| !n.is_empty())
-        .unwrap_or("")
+        .find(|n| f.fixed_on.contains(n))
 }
 
 /// The standard facilities of `catalogue`.
@@ -1110,16 +1108,34 @@ mod tests {
             .unwrap()
             .index;
         for model in [
-            "", "3031", "3032", "3033", "3033-U16", "168", "4341", "4341-12", "4361", "9081", "X",
+            "",
+            "3031",
+            "3032",
+            "3033",
+            "3033-U16",
+            "168",
+            "4341",
+            "4341-12",
+            "4361",
+            "9081",
+            "S/370 3033",
+            "X",
         ] {
             let i = facilities(S370_FACILITIES, model, &without).unwrap();
             assert!(!i.set.contains(das), "{model}");
         }
-        for model in [
-            "3081", "3083", "3084", "3090", "4381", "4381-13", "IBM 4381",
+        for (model, number) in [
+            ("3081", "3081"),
+            ("3083", "3083"),
+            ("3084", "3084"),
+            ("3090", "3090"),
+            ("4381", "4381"),
+            ("4381-13", "4381"),
+            ("IBM 4381", "4381"),
+            ("S/370 3090", "3090"),
+            ("370/3081", "3081"),
         ] {
             let e = facilities(S370_FACILITIES, model, &without).unwrap_err();
-            let number = model_number(model);
             assert_eq!(
                 e,
                 format!(

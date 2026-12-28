@@ -26,9 +26,11 @@
 #              "absent": not modelled, cannot be installed
 #   removable  cpc.toml may remove it: Ferrite models a machine without
 #              it
-#   fixed_on   the processor models, by their number, whose machines all had
-#              a removable facility: with one of them as `model` cpc.toml may
-#              not remove it. A model that no manual settles is not here.
+#   fixed_on   the processor models, by their number, that had a removable
+#              facility as standard: with one of them as `model` cpc.toml may
+#              not remove it. A model is here only with a source, which the
+#              facility's comment names, and says so where it is an inference
+#              and not the manual's own word.
 #   requires   the facilities it needs installed; an optional one is
 #              installed with it, and the power-on reset says so (FE0108I)
 #   limits     what of the facility Ferrite does not do as its manual says,
@@ -117,9 +119,12 @@ state = "absent"
 # Its controls in the control registers then control nothing.
 # It was standard on the 3081 (GA22-7000-7, p. D-6), the 3084
 # (GA22-7088-4, p. 5-2), the 3090 (SA22-7121-6, p. 7-4) and the 4381
-# (GC20-2021-2, pp. 6, 128). GC28-1025-12, p. 2-5, names the 3083 with the
-# 3081 and calls the feature optional on the 3033 alone: taken as standard,
-# as no manual of its own was found.
+# (GC20-2021-2, pp. 6, 128). The 3083 is an inference: GC28-1025-12, p. 2-5,
+# has the 3033 extension for the 3033, the 3081 and the 3083, optional on the
+# 3033 and standard on the 3081, and does not say which it is on the 3083. It
+# is taken as standard, as on the 3081, whose family it belongs to; no manual
+# of its own was found. (The 3031's engineering change, on the same page, is
+# another way to the same facility.)
 [[facility]]
 id = "dual-address-space"
 name = "Dual address space"
