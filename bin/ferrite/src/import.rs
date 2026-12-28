@@ -87,14 +87,21 @@ fn run_as(dir: &Path) -> String {
         .and_then(|n| n.to_str())
         .filter(|n| cpc_dir(n).is_ok_and(|found| same(&found)))
         .map_or_else(|| dir.display().to_string(), String::from);
-    let plain =
-        |c: char| c.is_alphanumeric() || "/:._-+,@".contains(c) || cfg!(windows) && c == '\\';
+    shell_word(&arg, cfg!(windows))
+}
+
+/// `arg` as one word of a command for the shell of a Windows host, or of a
+/// Unix one: in quotation marks where the shell would take it apart.
+fn shell_word(arg: &str, windows: bool) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "/:._-+,@".contains(c) || windows && c == '\\';
     if arg.chars().all(plain) {
-        arg
-    } else if cfg!(windows) {
+        arg.to_string()
+    } else if windows {
         // Windows knows only U+0022, written so as the test `reference`
-        // pairs the quotation marks of this file.
-        format!("\u{22}{arg}\u{22}")
+        // pairs the quotation marks of this file. A backslash before the
+        // closing one would make it a part of the word; a directory's name
+        // needs none at its end.
+        format!("\u{22}{}\u{22}", arg.trim_end_matches('\\'))
     } else {
         // Between these a Unix shell takes every other character as it is.
         format!("'{}'", arg.replace('\'', r"'\''"))
@@ -598,6 +605,21 @@ pub fn command(args: &[String]) -> Result<ExitCode, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_is_one_word_of_the_shell() {
+        for (arg, windows, word) in [
+            (r"C:\cpcs\TK5\", true, r"C:\cpcs\TK5\"),
+            (r"C:\my cpcs\TK5", true, r#""C:\my cpcs\TK5""#),
+            (r"C:\my cpcs\TK5\", true, r#""C:\my cpcs\TK5""#),
+            ("C:/my cpcs/TK5/", true, r#""C:/my cpcs/TK5/""#),
+            ("/my cpcs/TK5/", false, "'/my cpcs/TK5/'"),
+            (r"/cpcs/a\", false, r"'/cpcs/a\'"),
+            ("/it's", false, r"'/it'\''s'"),
+        ] {
+            assert_eq!(shell_word(arg, windows), word, "{arg}");
+        }
+    }
 
     #[test]
     fn toml_strings_and_values() {
