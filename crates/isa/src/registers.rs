@@ -69,8 +69,8 @@ const fn range(first: u8, last: u8) -> u16 {
 /// them.
 fn implied(insn: &Insn) -> u16 {
     match insn.mnemonic {
-        // GA22-7000-10: "Edit and Mark", "Translate and Test", "Insert
-        // PSW Key", "Program Call", "Test Block"; TRTR is TRT's.
+        // GA22-7000-10, pp. 8-9 (EDMK), 7-40 (TRT), 10-8 (IPK), 10-26 (PC)
+        // and 10-51 (TB); TRTR is as TRT, SA22-7832-12, p. 7-415.
         "EDMK" => one(1),
         "TRT" | "TRTR" => one(1) | one(2),
         "IPK" => one(2),
@@ -80,11 +80,17 @@ fn implied(insn: &Insn) -> u16 {
         "CFC" => range(1, 3),
         "UPT" => range(0, 5),
         // The strings': the ending or the test character in register 0,
-        // the padding byte or the table in register 1.
+        // the padding byte or the table in register 1. SA22-7832-12,
+        // pp. 7-301 (MVST), 7-165 (CLST), 7-372 (SRST), 7-374 (SRSTU),
+        // 7-415 (TRE) and 7-410 (TRTE, TRTRE).
         "MVST" | "CLST" | "SRST" | "SRSTU" | "TRE" => one(0),
         "TRTE" | "TRTRE" => one(1),
         // The function code or the options in register 0, the parameter
-        // block, the list or the table in register 1.
+        // block, the list or the table in register 1. SA22-7201-08,
+        // pp. 7-51 (CUSE), 7-134 (TRTT to TROO), 7-26 (KM, KMC), 7-61
+        // (KMAC) and 7-55 (KIMD, KLMD); SA22-7208-01, 1.2.1 (CMPSC);
+        // SA22-7832-12, pp. 7-145 (CSST), 7-91 (KMF), 7-119 (KMO), 7-106
+        // (KMCTR), 7-316 (PCC), 10-75 (PCKMO) and 7-352 (PRNO).
         "CUSE" | "TRTT" | "TRTO" | "TROT" | "TROO" | "CMPSC" | "CSST" | "KM" | "KMC" | "KMF"
         | "KMO" | "KMCTR" | "KMAC" | "KIMD" | "KLMD" | "PCC" | "PCKMO" | "PRNO" => one(0) | one(1),
         _ => 0,
