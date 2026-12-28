@@ -112,7 +112,8 @@ is the operator's input, what the device prints goes to standard output
   once, and the rest until its end is not taken. The device's output goes to
   the client with CR LF; the alarm is the bell; `prompt = true`
   sends FE0501I when a read begins to wait. A client without a terminal type
-  is told so and closed.
+  is told so and closed. One that does not read loses its session once 16 MiB
+  of output wait for it (FE0512W); the system never waits for it.
 
 ### 1052 printer-keyboard (`UNIT=1052`)
 
@@ -155,6 +156,11 @@ stream in `crates/tn3270/src/ds3270.rs`.
 - A client that sends a record of more than 262,144 bytes, which no display
   needs, loses its connection (Ferrite's own limit; no RFC names one). Up to
   16 records of a client wait for the CPC; one that sends faster has to wait.
+  If it closes its connection meanwhile, the display is free within a second.
+- A client that does not read what the system writes: up to 16 MiB of output
+  wait for it, and the system never does. With more, its session is ended,
+  the display is not ready until the next client connects, and FE0512W names
+  the client (Ferrite's own limit, too).
 - **A system reset**, a load's too, returns a display in the alternate size
   to 24 by 80 (p. 1-20). Its buffer is empty then, and Ferrite sends the
   client an Erase/Write without data, so that it shows the same (a model
@@ -312,6 +318,16 @@ and the 2501 are modelled by it.
   device end.
 - Host side: a deck from a file at power-on reset (`card-reader`), decks
   from TCP connections (`socket-reader`), or the operator's `mount`.
+- `socket-reader`: a connection sends one deck, which goes to the hopper when
+  the sender closes the connection, as `nc -N` of Debian and Ubuntu does after the file. A deck
+  has 1,000,000 cards at most. The reader takes one connection after the
+  other; the next sender waits until the deck before is in the hopper and
+  the hopper has fewer than 1,000,000 cards. A deck that is longer, whose
+  sender sends nothing for 5 minutes with the connection open, or whose
+  connection breaks, is not taken, no card of it, and FE0513W says why (once
+  in 10 seconds for a reader, with the number of those not shown). A
+  connection without a byte is no deck, and nothing is said of it. The
+  limits are Ferrite's own.
 
 ## Card punches
 
@@ -2829,8 +2845,11 @@ other end is Hercules', from a black-box recording of Hercules' TCPNJE.
   read a part, its Read being too short, is not given again.
 - A record of the partner that the program answers with NAK is lost: on a
   real line the partner would send it again, but NJE over TCP does not.
-  FE0218W tells of each such record once, with its length as the partner
-  sent it, from DLE STX on and without its ending. The program reads one
+  FE0218W tells of such a record, with its length as the partner sent it,
+  from DLE STX on and without its ending; of more within 10 seconds it tells
+  the number, when the 10 seconds are over, the connection is lost or the
+  run ends. A NAK after a Read that gave the program nothing, as one that
+  timed out, refuses no record. The program reads one
   byte more, the ETB. So a record of 1012 bytes is too long for a Read of
   1012 bytes, as NJE38 has it, and the partner's buffer size has to be
   smaller.
@@ -2853,6 +2872,13 @@ other end is Hercules', from a black-box recording of Hercules' TCPNJE.
   alone, RSCS's answer while it has nothing to send) does not cross,
   before the signon either, and the first transmission that crosses after
   one resets the partner's block count.
+- Records that wait: up to 16 records of the partner wait for the program;
+  then the station reads no more, and TCP holds the partner back, so that
+  none is lost. While the station itself waits in a write to the partner, it
+  reads on, so that two sides that both write do not wait for each other,
+  up to 16 MiB. A partner that sends more and does not read itself loses the
+  connection (FE0218W, "the partner does not read"). The limits are
+  Ferrite's own.
 - The wire: one TCP connection; the side that connects sends OPEN (33
   bytes: kind, its node, its address, the other node, the other's
   address, a reason byte), the other answers ACK or NAK with the nodes
@@ -2877,7 +2903,9 @@ other end is Hercules', from a black-box recording of Hercules' TCPNJE.
   only while a CPU of the CPC is not stopped: the operator's `stop` keeps
   the link, and they begin anew at `start`. After either the station
   listens again once a program drives the line; a program that comes back
-  finds a lost connection (above). After a connection that the partner
+  finds a lost connection (above). Both hold also while a write of the
+  station waits for a partner that does not read: a reset gives such a write
+  up after 2 seconds. After a connection that the partner
   lost or closed the station listens at once, as the program may still
   wait for it. Hercules keeps the connection in both cases. FE0217I tells
   when the station begins to listen. The station connects to `rhost:rport`

@@ -33,13 +33,13 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use ferrite_arch_s370::Io;
 use ferrite_devices::console::Ibm3215;
 
+use crate::outbox::{Client, outbox};
 use crate::telnet::{self, BREAK, DO, DONT, Event, IP, Parser, WILL, WONT};
 
 /// The longest line, in bytes as the client sends them: the largest count of
@@ -84,7 +84,7 @@ pub struct LineConsole {
     /// The line sent when a read begins to wait, if any.
     prompt: Option<String>,
     /// The session's writer, while a client is connected.
-    client: Mutex<Option<Sender<Vec<u8>>>>,
+    client: Mutex<Option<Client>>,
     /// The address of the client connected.
     peer: Mutex<Option<String>>,
     in_use: AtomicBool,
@@ -162,7 +162,7 @@ impl LineConsole {
             Output::Alarm => vec![BELL],
         };
         if let Some(c) = self.client.lock().unwrap().as_ref() {
-            let _ = c.send(telnet::escape(&bytes));
+            c.send(telnet::escape(&bytes));
         }
     }
 
@@ -263,24 +263,20 @@ impl Keyboard {
 /// The session of a line-mode client on `console`, from where the
 /// TN3270 negotiation stopped: the stream, its Telnet receiver and what it
 /// had received and not taken, and the client's address. Returns when
-/// the client goes.
+/// the client goes: true if its connection was ended, as it does not read.
 pub fn session(
     console: Held,
     stream: TcpStream,
     mut parser: Parser,
     mut pending: VecDeque<Event>,
     peer: Option<String>,
-) {
-    let (sender, records) = channel::<Vec<u8>>();
+) -> bool {
+    let (sender, records) = outbox();
     // The device's output and the answers to the client, each whole.
     let out = stream.try_clone().map(|s| Arc::new(Mutex::new(s)));
     let writer = out.as_ref().ok().map(Arc::clone).map(|out| {
         thread::spawn(move || {
-            for bytes in records {
-                if out.lock().unwrap().write_all(&bytes).is_err() {
-                    break;
-                }
-            }
+            records.write_all(|bytes| out.lock().unwrap().write_all(&bytes));
         })
     });
     // An answer is written here and not queued: of a client that sends and
@@ -290,10 +286,15 @@ pub fn session(
             let _ = out.lock().unwrap().write_all(bytes);
         }
     };
-    let _ = sender.send(telnet::escape(
+    let Ok(ending) = stream.try_clone() else {
+        return false;
+    };
+    let client = Client::new(sender, ending);
+    let unread = client.ended();
+    client.send(telnet::escape(
         format!("{}\r\n", console.greeting).as_bytes(),
     ));
-    *console.client.lock().unwrap() = Some(sender);
+    *console.client.lock().unwrap() = Some(client);
     *console.peer.lock().unwrap() = peer;
     // Connected: the device is ready and presents device end.
     console.unit.lock().unwrap().set_ready(true);
@@ -349,6 +350,7 @@ pub fn session(
     if let Some(w) = writer {
         let _ = w.join();
     }
+    unread.load(Ordering::SeqCst)
 }
 
 #[cfg(test)]
@@ -358,7 +360,7 @@ mod tests {
     use crate::telnet::{IAC, SB, SE, option};
     use ferrite_ccw::{DataTransfer, Device, unit};
     use std::net::{SocketAddr, TcpListener};
-    use std::sync::mpsc::Receiver;
+    use std::sync::mpsc::{Receiver, channel};
     use std::time::{Duration, Instant};
 
     /// What a read stores.
@@ -453,6 +455,56 @@ mod tests {
         (c, got)
     }
 
+    /// A client that does not read loses the console once so much output
+    /// waits for it: the machine is told, and the console is free and not
+    /// ready.
+    #[test]
+    fn a_client_that_does_not_read_loses_the_console() {
+        let unit = Arc::new(Mutex::new(Ibm3215::default()));
+        let console = Arc::new(LineConsole::new(
+            0x01F,
+            None,
+            None,
+            Arc::clone(&unit),
+            Io::default(),
+            "TEST (3215)".into(),
+            None,
+        ));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut registry = Registry::default();
+        registry.consoles.push(Arc::clone(&console));
+        let (events, received) = channel();
+        serve(listener, Arc::new(Mutex::new(registry)), events);
+        let (client, _) = line_client(addr, "ansi");
+        let text = "X".repeat(1 << 16);
+        for n in 0.. {
+            assert!(n < 4096, "{n} times 64 KiB");
+            if !console.in_use() {
+                break;
+            }
+            console.output(Output::Printed {
+                text: text.clone(),
+                typed: false,
+            });
+            thread::sleep(Duration::from_micros(200));
+        }
+        let told = received.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(
+            matches!(
+                told,
+                ServerEvent::Unread {
+                    device: 0x01F,
+                    client: Some(_)
+                }
+            ),
+            "{told:?}"
+        );
+        let not_ready = unit.lock().unwrap().execute(0x01, &mut Buffer(Vec::new()));
+        assert_eq!(not_ready, unit::UNIT_CHECK);
+        drop(client);
+    }
+
     /// A session's thread that panics leaves its console free, not ready,
     /// and without what was typed ahead.
     #[test]
@@ -467,11 +519,13 @@ mod tests {
             String::new(),
             None,
         ))];
-        let (sender, records) = channel();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (outbox, records) = outbox();
         let held = assign(&consoles, None).unwrap();
         assert!(assign(&consoles, None).is_none());
         let session = thread::spawn(move || {
-            *held.client.lock().unwrap() = Some(sender);
+            *held.client.lock().unwrap() = Some(Client::new(outbox, client));
             *held.peer.lock().unwrap() = Some("127.0.0.1:1".into());
             let mut unit = held.unit.lock().unwrap();
             unit.set_ready(true);
@@ -480,7 +534,8 @@ mod tests {
             panic!("the test's panic");
         });
         assert!(session.join().is_err());
-        assert!(records.recv().is_err());
+        // The writer's queue ends with the console's end of it.
+        records.write_all(|bytes| panic!("{bytes:02X?}"));
         assert!(!consoles[0].in_use() && consoles[0].peer().is_none());
         let mut device = unit.lock().unwrap_or_else(PoisonError::into_inner);
         assert_eq!(device.typed_ahead(), 0);

@@ -6,13 +6,17 @@
 mod scratch;
 
 use scratch::Scratch;
-use std::io::Write;
-use std::net::{TcpListener, TcpStream};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use ferrite::{load, place_deck, power_on_reset, serve_reader};
+use ferrite::socket_reader::{Limits, serve_reader, serve_reader_with};
+use ferrite::{Medium, SocketReader, load, place_deck, power_on_reset};
 use ferrite_cpc::{Ended, Input};
+use ferrite_devices::reader::CardReader;
 use ferrite_se::config::{CpcDirectory, DeckFormat};
 
 fn cpc(dir: &Path) {
@@ -61,7 +65,10 @@ fn loads_from_a_deck_sent_over_a_socket() {
     );
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    serve_reader(listener, &reader, events);
+    let Some(Medium::Reader(hopper)) = on.media.get(&0x00C) else {
+        panic!("no reader");
+    };
+    serve_reader(listener, &reader, Arc::clone(hopper), events);
     // The IPL card: a disabled-wait PSW with code X'AAAAAA' and a control
     // command that ends the IPL; a second card after it.
     let mut deck = vec![0u8; 160];
@@ -70,7 +77,7 @@ fn loads_from_a_deck_sent_over_a_socket() {
     let mut connection = TcpStream::connect(address).unwrap();
     connection.write_all(&deck).unwrap();
     drop(connection);
-    let Ok(Input::Deck { device, cards }) = inputs.recv() else {
+    let Ok(Input::Deck { device, cards, .. }) = inputs.recv() else {
         panic!("no deck");
     };
     assert_eq!((device, cards.len()), (0x00C, 2));
@@ -84,4 +91,138 @@ fn loads_from_a_deck_sent_over_a_socket() {
         other => panic!("{other:?}"),
     }
     let _ = std::fs::remove_dir_all(&path);
+}
+
+const SOON: Duration = Duration::from_secs(10);
+const SILENCE: Duration = Duration::from_secs(1);
+
+/// A socket reader that takes decks of up to 10 cards of 80 bytes, with its
+/// hopper: its address, and what the machine gets.
+fn small() -> (SocketAddr, Arc<Mutex<CardReader>>, Receiver<Input>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let hopper = Arc::new(Mutex::new(CardReader::default()));
+    let (events, inputs) = channel();
+    let reader = SocketReader {
+        device: 0x00C,
+        port: address.port(),
+        format: DeckFormat::Binary,
+        bind: "127.0.0.1".into(),
+    };
+    let limits = Limits {
+        cards: 10,
+        silence: SILENCE,
+    };
+    serve_reader_with(listener, &reader, Arc::clone(&hopper), events, limits);
+    (address, hopper, inputs)
+}
+
+/// The text of the next deck that is not taken.
+fn refused(inputs: &Receiver<Input>) -> String {
+    match inputs.recv_timeout(SOON) {
+        Ok(Input::DeckRefused {
+            device: 0x00C,
+            text,
+        }) => text,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The cards of the next deck.
+fn taken(inputs: &Receiver<Input>) -> usize {
+    match inputs.recv_timeout(SOON) {
+        Ok(Input::Deck { cards, .. }) => cards.len(),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A connection that sends so many cards and stays open.
+fn sender(address: SocketAddr, cards: usize) -> TcpStream {
+    let mut s = TcpStream::connect(address).unwrap();
+    s.write_all(&vec![0x40; 80 * cards]).unwrap();
+    s
+}
+
+#[test]
+fn a_deck_with_too_many_cards_is_not_taken() {
+    let (address, _, inputs) = small();
+    drop(sender(address, 10));
+    assert_eq!(taken(&inputs), 10);
+    let s = sender(address, 11);
+    let from = s.local_addr().unwrap();
+    assert_eq!(
+        refused(&inputs),
+        format!("the deck from {from} is not taken: it has more than 10 cards")
+    );
+    // The next deck is taken.
+    drop(sender(address, 2));
+    assert_eq!(taken(&inputs), 2);
+}
+
+#[test]
+fn a_sender_that_stays_silent_is_ended() {
+    let (address, _, inputs) = small();
+    // Connected, and nothing sent: no deck, and no message.
+    let mut idle = TcpStream::connect(address).unwrap();
+    idle.set_read_timeout(Some(SOON)).unwrap();
+    assert_eq!(idle.read(&mut [0]).unwrap(), 0);
+    // A deck that began, and does not end.
+    let s = sender(address, 3);
+    let from = s.local_addr().unwrap();
+    assert_eq!(
+        refused(&inputs),
+        format!(
+            "the deck from {from} is not taken: nothing came for 1 s; the sender must close the \
+             connection after the last card (nc -N)"
+        )
+    );
+    // Others soon after are counted with the next message, not told alone.
+    drop(sender(address, 1));
+    assert_eq!(taken(&inputs), 1);
+    let _more = sender(address, 11);
+    drop(sender(address, 4));
+    assert_eq!(taken(&inputs), 4);
+}
+
+/// The next deck stays with its sender while the hopper is full, and while
+/// the deck before it is on its way; its waiting is no silence.
+#[test]
+fn the_next_deck_waits_for_room() {
+    let (address, hopper, inputs) = small();
+    drop(sender(address, 1));
+    let Ok(Input::Deck { cards, place, .. }) = inputs.recv_timeout(SOON) else {
+        panic!("no deck");
+    };
+    drop(sender(address, 2));
+    let none = |time| {
+        let got = inputs.recv_timeout(time);
+        assert!(got.is_err(), "{got:?}");
+    };
+    none(SILENCE + Duration::from_millis(500));
+    // It is in the hopper now, which is full.
+    let card = cards[0];
+    hopper.lock().unwrap().hopper.extend([card; 10]);
+    drop(place);
+    none(SILENCE + Duration::from_millis(500));
+    let start = Instant::now();
+    hopper.lock().unwrap().hopper.pop_front();
+    assert_eq!(taken(&inputs), 2);
+    assert!(start.elapsed() < SOON);
+}
+
+/// A connection that breaks gives no deck, and a message.
+#[test]
+fn a_broken_connection_gives_no_deck() {
+    let (address, _, inputs) = small();
+    let s = sender(address, 3);
+    let from = s.local_addr().unwrap();
+    // Closed with a reset, as by a sender that dies.
+    std::thread::sleep(Duration::from_millis(200));
+    socket2::SockRef::from(&s)
+        .set_linger(Some(Duration::ZERO))
+        .unwrap();
+    drop(s);
+    let text = refused(&inputs);
+    let start = format!("the deck from {from} is not taken: the connection broke: ");
+    assert!(text.starts_with(&start), "{text}");
 }

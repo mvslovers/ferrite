@@ -62,7 +62,10 @@
 use std::collections::VecDeque;
 use std::ops::Range;
 
+use ferrite_devices::ibm2703::Turned;
 use ferrite_devices::ibm2703::bsc::ebcdic::*;
+
+use super::held::Place;
 
 /// How long the station lets a turn wait for a record from the network
 /// before it answers itself, in milliseconds: Hercules answers after 2.9
@@ -363,7 +366,7 @@ pub struct Station {
     link: Link,
     phase: Phase,
     /// The records from the network, for the guest.
-    incoming: VecDeque<Vec<u8>>,
+    incoming: VecDeque<(Vec<u8>, Option<Place>)>,
     /// A record of them given as the last answer, whose place on the line
     /// is not yet told ([`Self::placed`]).
     given: Option<Vec<u8>>,
@@ -651,10 +654,17 @@ impl Station {
 
     /// A record from the network.
     pub fn record(&mut self, record: Vec<u8>) -> Vec<Action> {
+        self.placed_record(record, None)
+    }
+
+    /// A record from the network, with its place among those that wait: free
+    /// once the record is on its way to the guest. One that comes back from
+    /// there ([`Self::became`]) needs none: there are a few at most.
+    pub fn placed_record(&mut self, record: Vec<u8>, place: Option<Place>) -> Vec<Action> {
         if !self.connected() {
             return Vec::new();
         }
-        self.incoming.push_back(record);
+        self.incoming.push_back((record, place));
         self.answer_waiting()
     }
 
@@ -666,7 +676,7 @@ impl Station {
         if !place.is_empty() {
             self.placed.push_back((place, record));
         } else if let Some(record) = record {
-            self.incoming.push_front(record);
+            self.incoming.push_front((record, None));
         }
     }
 
@@ -679,9 +689,9 @@ impl Station {
             self.void(voided);
             return answer;
         };
-        self.incoming.push_front(record);
+        self.incoming.push_front((record, None));
         self.void(voided);
-        self.given = self.incoming.pop_front();
+        self.given = self.incoming.pop_front().map(|(record, _)| record);
         self.given.as_deref().map_or(answer, on_the_line)
     }
 
@@ -690,14 +700,19 @@ impl Station {
     /// first, or halted its Read): a record of the partner there is the
     /// next answer again, as NJE over TCP does not repeat it. One the guest
     /// has read a part of is not: it had it. Of the others the guest has
-    /// read each with a place before `turned`, where its last Write began.
-    pub fn became(&mut self, voided: &[Range<u64>], turned: u64) {
+    /// read each with a place before `turned`, what it had read when its
+    /// Write began. If its last Read before that ended empty, the turn is no
+    /// answer to a record.
+    pub fn became(&mut self, voided: &[Range<u64>], turned: Turned) {
         self.void(voided);
         let read = self
             .placed
-            .partition_point(|(place, _)| place.start < turned);
+            .partition_point(|(place, _)| place.start < turned.received);
         if let Some((_, record)) = self.placed.drain(..read).next_back() {
             self.read = record;
+        }
+        if turned.empty {
+            self.read = None;
         }
     }
 
@@ -714,7 +729,7 @@ impl Station {
             !void
         });
         for record in again.into_iter().rev() {
-            self.incoming.push_front(record);
+            self.incoming.push_front((record, None));
         }
     }
 
@@ -803,7 +818,7 @@ impl Station {
                 on_the_line(&SIGNOFF)
             })];
         }
-        let Some(record) = self.incoming.pop_front() else {
+        let Some((record, _)) = self.incoming.pop_front() else {
             return Vec::new();
         };
         self.waiting = None;

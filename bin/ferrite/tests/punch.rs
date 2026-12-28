@@ -157,6 +157,7 @@ fn a_card_that_cannot_be_written_is_told() {
     let mut last = Vec::new();
     assert!(ferrite::power_off(
         &mut on.machine,
+        &on.nje_links,
         |m| last.push(m.to_string()),
         |_| ()
     ));

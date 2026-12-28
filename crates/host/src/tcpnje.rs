@@ -70,19 +70,22 @@
 //! [`Note`]; a partner that cannot be reached is told once until it is
 //! reached.
 
+pub mod held;
 pub mod station;
 pub mod wire;
 
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::ops::Range;
-use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ferrite_devices::ibm2703::{Call, Line};
+use ferrite_devices::ibm2703::{Call, Line, Wrote};
 
+use crate::seldom::Seldom;
+use held::{Held, MOST, Place, Shared};
 use station::{Action, Parser, Station};
 use wire::{CONTROL, Control, HEADER, Kind};
 
@@ -140,6 +143,9 @@ pub enum Note {
     /// The program answered a record of the partner, of this length, with
     /// NAK: it is lost ([`Action::Refused`]).
     RecordRefused(usize),
+    /// So many more records were refused so and are lost: told together, as
+    /// one is told by itself once in [`REFUSED_EVERY`].
+    MoreRefused(u32),
     /// `lport` cannot be listened on (why); tried again every [`RETRY`].
     NoListen(String),
 }
@@ -174,6 +180,11 @@ impl Note {
                 "TCPNJE link {link}: the system refused a record of {length} bytes from \
                  {partner} (NAK); it is lost"
             ),
+            Self::MoreRefused(n) => format!(
+                "TCPNJE link {link}: the system refused {n} more record{} from {partner} \
+                 (NAK), lost too",
+                if *n == 1 { "" } else { "s" }
+            ),
             Self::NoListen(why) => format!(
                 "TCPNJE cannot listen on {local} ({why}); trying again every {} s",
                 RETRY.as_secs()
@@ -207,6 +218,17 @@ pub const SILENT: Duration = OPEN_WAIT;
 /// null blocks of an idle link.
 pub const UNUSED: Duration = Duration::from_secs(60);
 
+/// How often a record that the program refused is told by itself.
+pub const REFUSED_EVERY: Duration = Duration::from_secs(10);
+
+/// How long a reset of the line waits for the station, if that writes to a
+/// partner that does not read: as long as the end of a run does for what is
+/// not sent. Then the connection is given up.
+const RESETTING: Duration = Duration::from_secs(2);
+
+/// Why the connection of a line that is not used ([`UNUSED`]) is lost.
+const UNDRIVEN: &str = "no program drives the line";
+
 /// An idle connection is probed after this time.
 pub const KEEPALIVE_IDLE: Duration = Duration::from_secs(60);
 
@@ -233,8 +255,8 @@ pub fn keepalive(stream: &TcpStream) -> io::Result<()> {
 }
 
 enum Message {
-    /// The guest's line characters.
-    Line(Vec<u8>),
+    /// The guest's line characters, and the Writes that sent them.
+    Line(Vec<u8>, Vec<Wrote>),
     /// The line has a call (from the start: a leased line's never ends).
     Call(Arc<Call>),
     /// The call ended.
@@ -248,8 +270,9 @@ enum Message {
     /// This side's connect of this number failed (why), or got NAK (the
     /// reason).
     Failed(u64, String, Option<u8>),
-    /// Records came on the connection of this number.
-    Records(u64, Vec<Vec<u8>>),
+    /// A record came on the connection of this number, with its place among
+    /// those that wait.
+    Record(u64, Vec<u8>, Place),
     /// The connection of this number was lost (why).
     Lost(u64, String),
 }
@@ -257,14 +280,31 @@ enum Message {
 /// Serves `line`, a leased BSC line, as the far station of `endpoint`'s
 /// link, on threads of their own; what happens to the connections goes to
 /// `note`. `stopped` says whether every CPU is stopped, so that no
-/// program can drive the line ([`UNUSED`]).
+/// program can drive the line ([`UNUSED`]). What the end of the run has to
+/// tell comes back ([`Untold`]).
 pub fn serve(
     line: Arc<Line>,
     endpoint: Endpoint,
-    stopped: impl Fn() -> bool + Send + 'static,
+    stopped: impl Fn() -> bool + Send + Sync + 'static,
     note: impl Fn(Note) + Send + 'static,
-) {
-    serve_with(line, endpoint, stopped, note, SILENT, UNUSED);
+) -> Untold {
+    serve_with(line, endpoint, stopped, note, SILENT, UNUSED)
+}
+
+/// The records that the program refused and the operator has not been told
+/// of yet, for the end of the run.
+#[derive(Clone, Debug)]
+pub struct Untold {
+    endpoint: Endpoint,
+    refused: Arc<Mutex<Seldom>>,
+}
+
+impl Untold {
+    /// The text of the message, if there are any; they count as told then.
+    pub fn text(&self) -> Option<String> {
+        let rest = self.refused.lock().unwrap().rest();
+        rest.map(|n| Note::MoreRefused(n).text(&self.endpoint))
+    }
 }
 
 /// [`serve`], with the times after which a partner not heard has given
@@ -273,18 +313,29 @@ pub fn serve(
 fn serve_with(
     line: Arc<Line>,
     endpoint: Endpoint,
-    stopped: impl Fn() -> bool + Send + 'static,
+    stopped: impl Fn() -> bool + Send + Sync + 'static,
     note: impl Fn(Note) + Send + 'static,
     silent: Duration,
     unused: Duration,
-) {
+) -> Untold {
     let (tx, rx) = mpsc::channel();
     // The end of a run waits for what the guest sent until the station
     // has acted on it.
     line.count_acts();
-    calls(Arc::clone(&line), tx.clone());
+    let mut far = Far::new(endpoint, Arc::clone(&line), tx.clone(), note, silent);
+    let stopped = Arc::new(stopped);
+    calls(
+        line,
+        tx,
+        Arc::clone(&far.shared),
+        Arc::clone(&stopped),
+        unused,
+    );
+    let untold = Untold {
+        endpoint,
+        refused: Arc::clone(&far.refused),
+    };
     thread::spawn(move || {
-        let mut far = Far::new(endpoint, line, tx, note, silent);
         loop {
             far.listen();
             let now = far.now();
@@ -304,14 +355,41 @@ fn serve_with(
             let now = far.now();
             let actions = far.station.due(now);
             far.act(actions);
-            far.unused(unused, &stopped);
+            far.unused(unused, &*stopped);
+            let more = far.refused.lock().unwrap().due(Instant::now());
+            if let Some(n) = more {
+                (far.note)(Note::MoreRefused(n));
+            }
         }
     });
+    untold
 }
 
 /// Takes the line's call, and hands on what the guest sends, and a reset
-/// at its place in it.
-fn calls(line: Arc<Line>, tx: Sender<Message>) {
+/// at its place in it. The station's thread comes to neither a reset nor
+/// [`Far::unused`] while it writes to a partner that does not read, so this
+/// one ends such a write.
+fn calls(
+    line: Arc<Line>,
+    tx: Sender<Message>,
+    shared: Arc<Shared>,
+    stopped: Arc<impl Fn() -> bool + Send + Sync + 'static>,
+    unused: Duration,
+) {
+    // The program that drove the line is gone, as `m` tells: false without a
+    // station.
+    let gone = |tx: &Sender<Message>, shared: &Shared, m: Message| {
+        shared.resetting();
+        if tx.send(m).is_err() {
+            return false;
+        }
+        if !shared.resets_done(RESETTING)
+            && let Some(held) = shared.held()
+        {
+            held.give_up("the line was reset");
+        }
+        true
+    };
     thread::spawn(move || {
         loop {
             let call = loop {
@@ -323,23 +401,38 @@ fn calls(line: Arc<Line>, tx: Sender<Message>) {
             if tx.send(Message::Call(Arc::clone(&call))).is_err() {
                 return;
             }
+            let mut used = Instant::now();
             loop {
-                let sent = call.wait(Duration::from_millis(500));
-                let mut before = sent.characters;
-                let after = sent.reset.map(|n| before.split_off(n));
-                if !before.is_empty() && tx.send(Message::Line(before)).is_err() {
+                let sent = call.wait(Duration::from_millis(500).min(unused / 10));
+                let now = Instant::now();
+                match shared.held().filter(|h| h.writing()) {
+                    Some(held) if !stopped() => {
+                        used = used.max(line.unused().unwrap_or(now));
+                        if now.saturating_duration_since(used) >= unused {
+                            held.give_up(UNDRIVEN);
+                        }
+                    }
+                    _ => used = now,
+                }
+                let (mut before, mut writes) = (sent.characters, sent.writes);
+                let after = sent.reset.map(|n| {
+                    let mut later = writes.split_off(writes.partition_point(|w| w.at < n));
+                    later.iter_mut().for_each(|w| w.at -= n);
+                    (before.split_off(n), later)
+                });
+                if !before.is_empty() && tx.send(Message::Line(before, writes)).is_err() {
                     return;
                 }
-                if let Some(after) = after {
-                    if tx.send(Message::Reset).is_err() {
+                if let Some((after, writes)) = after {
+                    if !gone(&tx, &shared, Message::Reset) {
                         return;
                     }
-                    if !after.is_empty() && tx.send(Message::Line(after)).is_err() {
+                    if !after.is_empty() && tx.send(Message::Line(after, writes)).is_err() {
                         return;
                     }
                 }
                 if sent.ended {
-                    if tx.send(Message::Hung).is_err() {
+                    if !gone(&tx, &shared, Message::Hung) {
                         return;
                     }
                     break;
@@ -382,6 +475,9 @@ struct Far<N> {
     call: Option<Arc<Call>>,
     /// The connection, and its number.
     connection: Option<(u64, TcpStream)>,
+    /// What the station's thread has with those of the line and of the
+    /// connection: the records that wait, and its writes.
+    shared: Arc<Shared>,
     /// When the partner was last heard on the connection: a record of
     /// it came, or the connection was made.
     heard: Instant,
@@ -403,6 +499,8 @@ struct Far<N> {
     numbers: u64,
     /// The partner could not be reached, and was told so.
     unreachable: bool,
+    /// The records refused by the program, for the operator.
+    refused: Arc<Mutex<Seldom>>,
     start: Instant,
 }
 
@@ -423,6 +521,7 @@ impl<N: Fn(Note)> Far<N> {
             parser: Parser::default(),
             call: None,
             connection: None,
+            shared: Arc::default(),
             heard: Instant::now(),
             silent,
             used: Instant::now(),
@@ -432,6 +531,7 @@ impl<N: Fn(Note)> Far<N> {
             attempt: 0,
             numbers: 0,
             unreachable: false,
+            refused: Arc::new(Mutex::new(Seldom::new(REFUSED_EVERY))),
             start: Instant::now(),
         }
     }
@@ -492,16 +592,23 @@ impl<N: Fn(Note)> Far<N> {
             Message::Hung => {
                 self.call = None;
                 self.reset();
+                self.shared.reset();
             }
-            Message::Reset => self.reset(),
-            Message::Line(characters) => {
-                if let Some(call) = &self.call {
-                    let given = call.given();
-                    self.station.became(&given.voided, given.turned);
-                }
-                for turn in self.parser.feed(&characters) {
-                    let actions = self.station.turn(turn, now);
-                    self.act(actions);
+            Message::Reset => {
+                self.reset();
+                self.shared.reset();
+            }
+            Message::Line(characters, writes) => {
+                // Each Write with what the guest had read when it began: the
+                // station may be late, and more than one have come.
+                for (i, w) in writes.iter().enumerate() {
+                    let voided = self.call.as_ref().map(|c| c.voided()).unwrap_or_default();
+                    self.station.became(&voided, w.turned);
+                    let end = writes.get(i + 1).map_or(characters.len(), |next| next.at);
+                    for turn in self.parser.feed(&characters[w.at..end]) {
+                        let actions = self.station.turn(turn, now);
+                        self.act(actions);
+                    }
                 }
                 // The blocks the station decided to send for them have
                 // gone out (or the connection with them): each block of
@@ -535,24 +642,32 @@ impl<N: Fn(Note)> Far<N> {
                 let actions = self.station.refused(now);
                 self.act(actions);
             }
-            Message::Records(n, records) => {
+            Message::Record(n, record, place) => {
                 if self.connection.as_ref().is_some_and(|(c, _)| *c == n) {
                     self.heard = Instant::now();
-                    for r in records {
-                        let actions = self.station.record(r);
-                        self.act(actions);
-                    }
+                    let actions = self.station.placed_record(record, Some(place));
+                    self.act(actions);
                 }
             }
             Message::Lost(n, why) => {
                 if self.connection.as_ref().is_some_and(|(c, _)| *c == n) {
                     self.connection = None;
-                    (self.note)(Note::Lost(why));
+                    self.tell_lost(why);
                     let actions = self.station.lost();
                     self.act(actions);
                 }
             }
         }
+    }
+
+    /// Tells the operator that the connection is lost, after the records of
+    /// it that were refused and not told.
+    fn tell_lost(&self, why: String) {
+        let more = self.refused.lock().unwrap().rest();
+        if let Some(n) = more {
+            (self.note)(Note::MoreRefused(n));
+        }
+        (self.note)(Note::Lost(why));
     }
 
     /// The line was reset, as by an IPL: the link's session went with the
@@ -565,7 +680,7 @@ impl<N: Fn(Note)> Far<N> {
         // A connect under way is nobody's any more.
         self.attempt += 1;
         if self.connection.is_some() {
-            (self.note)(Note::Lost("the line was reset".to_string()));
+            self.tell_lost("the line was reset".to_string());
         }
         let actions = self.station.reset();
         self.act(actions);
@@ -586,7 +701,7 @@ impl<N: Fn(Note)> Far<N> {
         }
         if let Some((_, stream)) = self.connection.take() {
             let _ = stream.shutdown(Shutdown::Both);
-            (self.note)(Note::Lost("no program drives the line".to_string()));
+            self.tell_lost(UNDRIVEN.to_string());
             let actions = self.station.abandoned();
             self.act(actions);
         }
@@ -648,7 +763,7 @@ impl<N: Fn(Note)> Far<N> {
         // would not open another: a loss for the station.
         if let Some((_, old)) = self.connection.take() {
             let _ = old.shutdown(Shutdown::Both);
-            (self.note)(Note::Lost("the partner opens the link anew".to_string()));
+            self.tell_lost("the partner opens the link anew".to_string());
             let actions = self.station.lost();
             self.act(actions);
         }
@@ -675,9 +790,11 @@ impl<N: Fn(Note)> Far<N> {
         self.heard = Instant::now();
         self.numbers += 1;
         let n = self.numbers;
-        if let Ok(reading) = stream.try_clone() {
+        if let (Ok(reading), Ok(ending)) = (stream.try_clone(), stream.try_clone()) {
             let tx = self.tx.clone();
-            thread::spawn(move || blocks(reading, n, &tx));
+            let held = Held::new(ending, MOST);
+            self.shared.connected(Arc::clone(&held));
+            thread::spawn(move || blocks(reading, n, &held, &tx));
         }
         self.connection = Some((n, stream));
     }
@@ -705,15 +822,25 @@ impl<N: Fn(Note)> Far<N> {
                     let place = self.give(characters);
                     self.station.placed(place);
                 }
-                Action::Refused(length) => (self.note)(Note::RecordRefused(length)),
+                Action::Refused(length) => {
+                    let tells = self.refused.lock().unwrap().tells(Instant::now());
+                    if tells {
+                        (self.note)(Note::RecordRefused(length));
+                    }
+                }
                 Action::Send(records) => {
                     let Some((_, stream)) = &mut self.connection else {
                         continue;
                     };
-                    if let Err(e) = stream.write_all(&wire::blocks(&records)) {
+                    let bytes = wire::blocks(&records);
+                    let written = match self.shared.held() {
+                        Some(held) => held.write(stream, &bytes),
+                        None => stream.write_all(&bytes).map_err(|e| e.to_string()),
+                    };
+                    if let Err(why) = written {
                         let _ = stream.shutdown(Shutdown::Both);
                         self.connection = None;
-                        (self.note)(Note::Lost(e.to_string()));
+                        self.tell_lost(why);
                         queue.extend(self.station.lost());
                     }
                 }
@@ -768,8 +895,9 @@ fn open(e: &Endpoint) -> Result<TcpStream, (String, Option<u8>)> {
     }
 }
 
-/// Reads the blocks of the connection of number `n` until it ends.
-fn blocks(mut s: TcpStream, n: u64, tx: &Sender<Message>) {
+/// Reads the blocks of the connection of number `n` until it ends; no more
+/// than [`Held`] has room for.
+fn blocks(mut s: TcpStream, n: u64, held: &Arc<Held>, tx: &Sender<Message>) {
     let why = loop {
         let mut h = [0u8; HEADER];
         if let Err(e) = s.read_exact(&mut h) {
@@ -788,12 +916,18 @@ fn blocks(mut s: TcpStream, n: u64, tx: &Sender<Message>) {
             break e.to_string();
         }
         match wire::records(&body) {
-            Some(records) if !records.is_empty() => {
-                if tx.send(Message::Records(n, records)).is_err() {
-                    return;
+            Some(records) => {
+                for record in records {
+                    // Without a place the connection is given up: the write
+                    // that fails tells it.
+                    let Some(place) = held.place(record.len()) else {
+                        return;
+                    };
+                    if tx.send(Message::Record(n, record, place)).is_err() {
+                        return;
+                    }
                 }
             }
-            Some(_) => {}
             None => break "a record runs past its block".to_string(),
         }
     };

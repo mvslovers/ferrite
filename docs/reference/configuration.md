@@ -435,7 +435,7 @@ that name the image. An entry without it is the CPC's.
 | `telnet` | `lu`, `group`, `prompt` | A 3215 or 1052 for a telnet client in line mode, on the TN3270 port |
 | `tn3270` | `lu`, `group` | A display for TN3270 sessions |
 | `card-reader` | `path` (required), `format`, `eof` | A card deck placed in a reader's hopper at power-on reset (`eof`) |
-| `socket-reader` | `port` (required), `bind`, `format`, `eof` | A reader that takes a deck from each TCP connection (End of File pressed after each, and at the start with `eof`) |
+| `socket-reader` | `port` (required), `bind`, `format`, `eof` | A reader that takes a deck from each TCP connection, when the sender closes it; [the 3505](devices.md#3505-card-reader-unit3505-2540r-2540-2501) has the limits (End of File pressed after each, and at the start with `eof`) |
 | `print-file` | `path` (required) | A file the printer's lines are appended to as ASCII text, for this device alone; other programs can read it meanwhile; a code with no printable character is a blank, as a 1403 prints nothing for a code not on its chain |
 | `punch-file` | `path` (required), `format` | A file the punched cards are appended to, for this device alone; other programs can read it meanwhile |
 | `ctca` | one of `peer`, `listen` (with `bind`), `connect` | The other side of a channel-to-channel adapter: a device of this CPC, or another Ferrite over TCP |

@@ -298,6 +298,7 @@ dependencies = [
  "jiff",
  "rustix",
  "signal-hook",
+ "socket2",
  "toml",
 ]
 

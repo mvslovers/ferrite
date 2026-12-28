@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -47,6 +47,7 @@ use ferrite_host::ibm2741;
 use ferrite_host::linecon::{self, LineConsole};
 use ferrite_host::listen;
 use ferrite_host::nat::{self, Nat};
+use ferrite_host::outbox::UNREAD;
 use ferrite_host::server::{Client, QUERY_TIME, Registry, Reply, Unattributed, Why};
 use ferrite_host::teletype::{self, Station, Terminal};
 use ferrite_media::ckd::{CkdImage, Fsync, SyncFile};
@@ -76,6 +77,7 @@ pub mod screen;
 pub mod script;
 pub mod se;
 pub mod service;
+pub mod socket_reader;
 pub mod systems;
 pub mod transcript;
 pub mod version;
@@ -153,6 +155,9 @@ pub struct PoweredOn {
     pub telnet_lines: Vec<TelnetLines>,
     /// The other ends of the 2703's BSC lines.
     pub bsc_lines: Vec<BscLine>,
+    /// The TCPNJE links, by device number, with what the end of the run has
+    /// to tell of them.
+    pub nje_links: NjeLinks,
     /// The integrated console, if a 3215 or a 1052 has it.
     pub console: Option<IntegratedConsole>,
     /// The networks of CTCI devices, running while this lives.
@@ -746,25 +751,6 @@ impl BscLine {
     }
 }
 
-/// Serves a socket reader: each connection sends one deck, which goes to
-/// the machine as [`Input::Deck`] when the connection closes.
-pub fn serve_reader(listener: TcpListener, reader: &SocketReader, inputs: Sender<Input>) {
-    let (device, format) = (reader.device, reader.format);
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { continue };
-            let mut bytes = Vec::new();
-            if stream.read_to_end(&mut bytes).is_err() || bytes.is_empty() {
-                continue;
-            }
-            let cards = cards(&bytes, format);
-            if inputs.send(Input::Deck { device, cards }).is_err() {
-                return;
-            }
-        }
-    });
-}
-
 /// A tape's medium as the CPC opened it (D242 Q5): the file, and
 /// `readonly` without the write ring.
 pub fn tape_medium(file: &Path, readonly: bool) -> ferrite_control::MediumState {
@@ -848,6 +834,21 @@ pub fn client_size(device: u16, client: Client, display: Model) -> Message {
         }
     };
     Message::warning(number::CLIENT_SIZE, text)
+}
+
+/// The operator's message when the session of a display's or a telnet
+/// console's client was ended because the client does not read (FE0512W,
+/// D267).
+pub fn unread(device: u16, client: Option<&str>) -> Message {
+    let at = client.map_or_else(String::new, |c| format!(" at {c}"));
+    Message::warning(
+        number::CLIENT_UNREAD,
+        format!(
+            "{device:03X}: the client{at} does not read, and {} MiB of output wait for it: its \
+             session is ended",
+            UNREAD >> 20
+        ),
+    )
 }
 
 /// How many codes of a query reply FE0511I names: a client may send any
@@ -2095,19 +2096,17 @@ pub fn deck(path: &Path, format: DeckFormat) -> Result<Vec<Card>, String> {
 /// (translated to EBCDIC); short cards are filled with blanks, long ones
 /// cut at 80 columns.
 pub fn cards(bytes: &[u8], format: DeckFormat) -> Vec<Card> {
-    let card = |b: &[u8]| {
-        let mut c = [0x40u8; 80];
-        let n = b.len().min(80);
-        c[..n].copy_from_slice(&b[..n]);
-        c
-    };
-    match format {
-        DeckFormat::Binary => bytes.chunks(80).map(card).collect(),
-        DeckFormat::Text => String::from_utf8_lossy(bytes)
-            .lines()
-            .map(|l| card(&ferrite_media::ebcdic::encode(l)))
-            .collect(),
-    }
+    let mut deck = socket_reader::Cutter::new(format);
+    deck.feed(bytes, usize::MAX);
+    deck.end()
+}
+
+/// A card of these bytes: filled with blanks, or cut at 80 columns.
+fn card(bytes: &[u8]) -> Card {
+    let mut c = [0x40u8; 80];
+    let n = bytes.len().min(80);
+    c[..n].copy_from_slice(&bytes[..n]);
+    c
 }
 
 /// The connect screen of the TN3270 sessions: the file `[tn3270]
@@ -3745,6 +3744,13 @@ pub fn terminal_2741(
     Ok(t)
 }
 
+/// The TCPNJE links, by device number, with what the end of the run has to
+/// tell of them.
+pub type NjeLinks = Vec<(u16, ferrite_host::tcpnje::Untold)>;
+
+/// The lines of the 2703s, and what serves their other ends.
+type ServedLines = (Lines, Vec<TelnetLines>, Vec<BscLine>, NjeLinks);
+
 /// The 2703 lines of the IOCDS (D69), by device number, with
 /// the telnet groups of their terminals and the other ends of the BSC
 /// lines. The far stations of the lines whose other end is NJE over TCP
@@ -3757,7 +3763,7 @@ fn lines(
     backends: &BTreeMap<u16, Backend>,
     machine: &Machine,
     reports: &Sender<Input>,
-) -> Result<(Lines, Vec<TelnetLines>, Vec<BscLine>), String> {
+) -> Result<ServedLines, String> {
     let mut controls = BTreeMap::new();
     let mut lines = BTreeMap::new();
     let io = machine.io().clone();
@@ -3784,6 +3790,7 @@ fn lines(
     }
     line_sets(&controls)?;
     let mut bsc_lines = Vec::new();
+    let mut nje_links = Vec::new();
     for (&n, b) in backends {
         let Backend::BscLine {
             port,
@@ -3880,13 +3887,15 @@ fn lines(
         };
         let to = reports.clone();
         let stopped = machine.configuration().all_stopped();
-        ferrite_host::tcpnje::serve(Arc::clone(line), endpoint, stopped, move |note| {
-            let _ = to.send(Input::Connection {
-                device: n,
-                text: note.text(&endpoint),
-                warning: note.warning(),
+        let untold =
+            ferrite_host::tcpnje::serve(Arc::clone(line), endpoint, stopped, move |note| {
+                let _ = to.send(Input::Connection {
+                    device: n,
+                    text: note.text(&endpoint),
+                    warning: note.warning(),
+                });
             });
-        });
+        nje_links.push((n, untold));
     }
     let mut telnet = Vec::new();
     for (&n, b) in backends {
@@ -4003,7 +4012,7 @@ fn lines(
             .lines
             .push(line);
     }
-    Ok((lines, groups.into_values().collect(), bsc_lines))
+    Ok((lines, groups.into_values().collect(), bsc_lines, nje_links))
 }
 
 /// 32 bytes of the host's randomness, from `/dev/urandom`, or where it
@@ -4279,6 +4288,10 @@ pub fn device_message(request: Request) -> Result<Message, Request> {
             display,
         } => client_size(device, client, display),
         Request::Unattributed { device, client } => unattributed(device, &client),
+        Request::Unread { device, client } => unread(device, client.as_deref()),
+        Request::DeckRefused { device, text } => {
+            Message::warning(number::DECK_REFUSED, format!("{device:03X}: {text}"))
+        }
         // Once per facility, from whichever CPU is first.
         Request::Medium { device, failure } => medium(device, failure.as_ref()),
         Request::Packing { device, failure } => packing(device, &failure),
@@ -4330,6 +4343,7 @@ pub const DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
 /// each. Each message goes to `say` as it comes; whether a medium failed.
 pub fn power_off(
     machine: &mut Machine,
+    nje_links: &[(u16, ferrite_host::tcpnje::Untold)],
     mut say: impl FnMut(Message),
     closed: impl FnMut(u16),
 ) -> bool {
@@ -4351,6 +4365,14 @@ pub fn power_off(
                 DRAIN.as_secs()
             ),
         ));
+    }
+    for (device, link) in nje_links {
+        if let Some(text) = link.text() {
+            say(Message::warning(
+                number::CONNECTION_LOST,
+                format!("device {device:03X}: {text}"),
+            ));
+        }
     }
     // The media close as the end of their use does (a compressed image's
     // option "opened" off): the run's threads still hold the devices, and
@@ -4661,7 +4683,8 @@ pub fn power_on_reset_with(
     let mut ctcas = ctca_sides(&backends, &machine, &notices)?;
     let (mut ctcis, networks) = ctci_devices(&dir.emio, &backends, &machine, &notices)?;
     let mut ctcts = ctct_devices(&backends, &machine, &notices)?;
-    let (mut lines, telnet_lines, bsc_lines) = lines(&iocds, dir, &backends, &machine, &notices)?;
+    let (mut lines, telnet_lines, bsc_lines, nje_links) =
+        lines(&iocds, dir, &backends, &machine, &notices)?;
     // The UNIT of a device's control unit, the one of its primary address.
     let control = |d: &iocp::Device| {
         primary_control_unit(d, &iocds)
@@ -6010,6 +6033,7 @@ pub fn power_on_reset_with(
         socket_readers,
         telnet_lines,
         bsc_lines,
+        nje_links,
         console,
         networks,
         stopped_by: vec![None; usize::from(cpus)],

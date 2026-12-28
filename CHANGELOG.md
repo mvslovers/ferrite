@@ -43,11 +43,40 @@ What is new in each version of Ferrite, the latest first. Versions follow
   version 1.1.0 of its document. ([The lines in the
   reference](docs/reference/commands.md#what-an-instruction-step-shows))
 
+### Changed
+
+- What waits for the system or for a client over the network has a limit
+  now ([the reference](docs/reference/devices.md)):
+  - A deck sent to a `socket-reader` has 1,000,000 cards at most, and the next
+    one waits with its sender while so many are in the hopper. **The sender
+    has to close the connection after the last card**, as `nc -N` does: one
+    that sends nothing for 5 minutes and stays connected loses its deck. The
+    new message FE0513W tells of a deck that is not taken, also of one whose
+    connection broke, which was dropped without a word before.
+  - A TN3270 client, or the telnet client of a 3215 or 1052, that does not
+    read loses its session once 16 MiB of output wait for it, and its device is
+    not ready until the next client connects. The new message FE0512W names
+    the client.
+  - On a line with `backend = "tcpnje"` up to 16 records of the partner wait
+    for the system; a partner that sends faster has to wait, and no record is
+    lost by that. A reset of the line, and 60 seconds without a program on it,
+    close the connection also while the partner does not read.
+
 ### Fixed
 
 - A step whose instruction is the operator command of DIAGNOSE X'008' ends
   with it. The CPU executed one more instruction before it stopped.
 - A step in a disabled wait is told by FE0211I each time, as any other is.
+- A TN3270 client that closes its connection while 16 of its records wait for
+  the system leaves its display within a second. The display stayed in use
+  until the system took them
+  ([#92](https://github.com/mvslovers/ferrite/issues/92)).
+- On a line with `backend = "tcpnje"`, FE0218W no longer tells of a record
+  refused with NAK where the system had read none, as after a Read that timed
+  out, and it no longer misses one where the system writes several times in a
+  row. Of many refused records it tells the first, and every 10 seconds the
+  number of the others
+  ([#86](https://github.com/mvslovers/ferrite/issues/86)).
 
 ## [1.1.0] - 2026-12-27
 
