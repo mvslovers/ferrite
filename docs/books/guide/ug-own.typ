@@ -234,7 +234,7 @@ example:
     [#cmd("print-file")], [a text file for a printer], [@ug-media-printers],
     [#cmd("tn3270")], [a display for a 3270 client], [@ug-connect-tn3270],
     [#cmd("integrated")], [a typewriter console in the window of
-      #cmd("ferrite run")], [@ug-run-lines],
+      #cmd("ferrite run"), without other keys], [@ug-run-lines],
   )
 ]
 

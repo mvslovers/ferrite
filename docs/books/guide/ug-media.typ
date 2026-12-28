@@ -226,7 +226,9 @@ A disk needs a control unit that can drive it. Give its type as #cmd("UNIT") in 
     [3330], [#cmd("3830") or #cmd("3880")], [A 3330 model 11 needs #cmd("MODEL=11") in
       the #cmd("IODEVICE").],
     [3340], [#cmd("3830") or #cmd("3880")], [],
-    [3350, 3375], [#cmd("3880")], [],
+    [3350], [#cmd("3880")], [A real 3350 could be on a 3830 too. That of Ferrite works as on a
+      3880.],
+    [3375], [#cmd("3880")], [],
     [3380], [#cmd("3880") or #cmd("3990")], [A 3990 takes all models. A 3880 takes the
       first ones. With a feature in #cmd("cpc.toml") it takes the D and E as well, and with
       another one the D, E, J and K, but not the first ones. The device reference has their
@@ -394,6 +396,10 @@ the message with its number and an M:
 /R 00,M")
 
 From now on a job that asks for the volume #cmd("TAPE01") gets this file.
+
+If the empty tape is in the drive already, for example by an entry in #cmd("emio.toml"), MVS
+finds no label on it. It says #cmd("IEF503I INCORRECT VOLUME LABEL") and takes the tape off. Then
+#cmd("IEC701D") comes as above, and you mount the same file once more.
 
 *Writing to it.* A job that writes asks for its tape in the same way. Mount the tape without
 #cmd("ro") then. Here a job writes to a volume #cmd("NEW01") on the new drive 110, a tape
