@@ -678,6 +678,19 @@ fn group(topics: &[&Topic]) -> String {
     lines.join("\n")
 }
 
+/// Whether `args` are no more than one word or the two words of a command
+/// (`dr`, `display storage`): nothing that is meant as an operand.
+pub fn is_name(args: &[&str]) -> bool {
+    let line = args.join(" ");
+    match short::words(&line)[..] {
+        _ if args.len() < 2 => true,
+        [first, second] => TOPICS
+            .iter()
+            .any(|t| t.words.len() == 2 && t.has(0, first) && t.has(1, second)),
+        _ => false,
+    }
+}
+
 /// What `help` shows for the words after it: the commands without one, else
 /// the command that they begin with, by its name or a short form. What
 /// follows a command is ignored. A word that is no command is refused.
@@ -811,6 +824,23 @@ mod tests {
             ),
         ] {
             assert_eq!(help(line), Err(why.into()), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_name_of_a_command() {
+        for (line, name) in [
+            ("", true),
+            ("dr", true),
+            ("d s", true),
+            ("display psw", true),
+            ("start 99", false),
+            ("dr 0", false),
+            ("compare off", false),
+            ("d s r", false),
+        ] {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            assert_eq!(is_name(&words), name, "{line:?}");
         }
     }
 

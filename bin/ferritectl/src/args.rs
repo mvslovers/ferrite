@@ -1241,7 +1241,8 @@ fn do_words(words: &[String]) -> Result<(Option<String>, Command), String> {
         return Err(DO_USAGE.into());
     };
     // `help` is never a CPC, so that `do help stop` stops nothing; `h` is
-    // one where a command follows, as the other short forms are.
+    // one where a command follows, as the other short forms are, or a line
+    // that is refused (`do h start 99`): its error, and not the help.
     let help = |w: &str| w.eq_ignore_ascii_case("help");
     let h = |w: &str| w.eq_ignore_ascii_case("h");
     let text = |words: &[String]| {
@@ -1250,7 +1251,11 @@ fn do_words(words: &[String]) -> Result<(Option<String>, Command), String> {
         let text = help::text(&words).map_err(|e| format!("do: {e}"))?;
         Ok::<_, String>(Command::DoHelp(text))
     };
-    if help(first) || h(first) && read(rest).is_err() {
+    let name = |words: &[String]| {
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        help::is_name(&words)
+    };
+    if help(first) || h(first) && name(rest) && read(rest).is_err() {
         return Ok((None, text(rest)?));
     }
     if let [second, about @ ..] = rest
@@ -2201,6 +2206,8 @@ mod tests {
             ("help frobnicate", "do: \"frobnicate\" is no command"),
             ("MVS1 help d t", "do: \"display t\" is no command"),
             ("start help", "not a CPU address"),
+            ("h start 99", "\"99\" is not a CPU address"),
+            ("h dr 0 0 0", "display storage absolute|real|virtual"),
             ("sh ls", "sh is not an operation"),
         ] {
             let e = args(&format!("do {words}")).unwrap_err();
