@@ -68,7 +68,9 @@ Notepad opens it too, and shows it as it was then.
 - Runs are appended. At 8 MiB `run.log` becomes `run.log.1`, replacing the
   one before, also during a run; the new file begins with the same head. On
   Windows, where a program that follows the file can keep it from being
-  renamed, its text is copied to `run.log.1` instead.
+  renamed, its text is copied to `run.log.1` instead. Such a program goes on
+  with the new text, but can miss the last lines before the change: look for
+  them in `run.log.1`.
 
 **Passwords are in the log** where the system shows them on its console or
 where they are typed there, as at the logon of VM/370's operator. Ferrite
