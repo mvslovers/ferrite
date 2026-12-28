@@ -356,9 +356,11 @@ pub fn reply_attributes(record: &[u8]) -> Option<Attributes> {
     let pairs = |sf: &[u8], n: Option<&u8>, at: usize| -> Vec<(u8, u8)> {
         sf.get(at..)
             .unwrap_or(&[])
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .take(n.map_or(0, |&n| usize::from(n)))
-            .map(|p| (p[0], p[1]))
+            .map(|&[value, action]| (value, action))
             .collect()
     };
     for sf in query_replies(record) {

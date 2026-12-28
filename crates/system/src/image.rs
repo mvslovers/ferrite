@@ -633,30 +633,6 @@ fn place_new(path: &Path, text: &str) -> Result<(), String> {
     placed
 }
 
-/// A place at which a test has a step fail, as a full disk or the end of
-/// the process does.
-#[cfg(test)]
-pub(crate) mod cut {
-    use std::cell::RefCell;
-
-    thread_local! {
-        static AT: RefCell<Option<String>> = const { RefCell::new(None) };
-    }
-
-    /// The step whose name has `at` in it fails, once.
-    pub(crate) fn at(at: &str) {
-        AT.set(Some(at.into()));
-    }
-
-    pub(super) fn here(step: &str) -> Result<(), String> {
-        if AT.with_borrow(|at| at.as_ref().is_some_and(|at| step.contains(at.as_str()))) {
-            AT.set(None);
-            return Err(format!("{step}: cut off"));
-        }
-        Ok(())
-    }
-}
-
 /// `ferrite image remove`: the image `image` taken off the CPC of the
 /// directory `dir`. Where it would remove shadow files, the changes made
 /// to the image's volumes, or files that neither Ferrite nor the system
@@ -1278,4 +1254,28 @@ pub fn without_entries(text: &str, numbers: &BTreeSet<String>) -> String {
         out.push('\n');
     }
     out
+}
+
+/// A place at which a test has a step fail, as a full disk or the end of
+/// the process does.
+#[cfg(test)]
+pub(crate) mod cut {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static AT: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+
+    /// The step whose name has `at` in it fails, once.
+    pub(crate) fn at(at: &str) {
+        AT.set(Some(at.into()));
+    }
+
+    pub(super) fn here(step: &str) -> Result<(), String> {
+        if AT.with_borrow(|at| at.as_ref().is_some_and(|at| step.contains(at.as_str()))) {
+            AT.set(None);
+            return Err(format!("{step}: cut off"));
+        }
+        Ok(())
+    }
 }
