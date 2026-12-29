@@ -3,7 +3,7 @@
 What is new in each version of Ferrite, the latest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [1.2.0] - DATE
+## [1.2.0] - 2026-12-29
 
 ### Added
 
