@@ -50,6 +50,10 @@ pub struct Flushed {
     /// The device became ready by this flush: it has status of its own to
     /// present, so the channel is to be signalled ([`Device::status`]).
     pub ready: bool,
+    /// The device is to be asked again soon, though it has nothing to
+    /// write, as what it waits for happens outside a channel program. This
+    /// alone has no other device write.
+    pub again: bool,
 }
 
 /// Why writes to a device's medium fail, and what its programs see.

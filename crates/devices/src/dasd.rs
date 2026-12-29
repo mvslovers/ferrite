@@ -4657,6 +4657,7 @@ impl<F: Read + Write + Seek + Send + 'static> Device for Dasd<F> {
                 effect: Effect::EquipmentCheck,
             }),
             ready: false,
+            again: false,
         }
     }
 

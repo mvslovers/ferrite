@@ -2001,6 +2001,7 @@ impl<W: Write> OutputFile<W> {
                 effect: Effect::InterventionRequired,
             }),
             ready: became,
+            again: false,
         }
     }
 }

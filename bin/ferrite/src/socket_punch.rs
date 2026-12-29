@@ -164,8 +164,6 @@ struct State {
     /// missing (on Windows also one that is refused), so the time counts
     /// and not the attempt's end.
     seeking: Option<(Instant, String)>,
-    /// There is a connection.
-    connected: bool,
     /// When the last connection ended.
     ended: Option<Instant>,
     /// The device is not ready.
@@ -188,11 +186,6 @@ impl State {
         if let Some(d) = self.open() {
             d.end = Some(why);
         }
-    }
-
-    fn connection_ended(&mut self) {
-        self.connected = false;
-        self.ended = Some(Instant::now());
     }
 
     /// Whether the oldest deck needs a connection.
@@ -430,9 +423,8 @@ impl Device for Punch {
     }
 
     /// Nothing is written here: the threads send. This makes the punch not
-    /// ready or ready, and has itself called again while that can change: a
-    /// deck is kept and has no connection. Not for as long as a deck is
-    /// kept, as each wait of a CPU has all devices write meanwhile.
+    /// ready or ready, and has itself called again while a deck is kept, as
+    /// the other end can go at any time. No other device writes for that.
     fn flush(&mut self, _before: Option<Instant>) -> Flushed {
         let mut state = self.shared.state();
         if state.ending {
@@ -448,8 +440,8 @@ impl Device for Punch {
         }
         state.not_ready = blocked.is_some();
         Flushed {
-            oldest: (state.not_ready || !state.decks.is_empty() && !state.connected)
-                .then(Instant::now),
+            oldest: None,
+            again: state.not_ready || !state.decks.is_empty(),
             failure: blocked.map(|error| Failure {
                 error,
                 effect: Effect::InterventionRequired,
@@ -644,7 +636,7 @@ impl Sender {
             let Some(deck) = self.ended(&stream) else {
                 drop(stream);
                 let mut state = self.shared.state();
-                state.connection_ended();
+                state.ended = Some(Instant::now());
                 if state.closed {
                     return;
                 }
@@ -653,7 +645,7 @@ impl Sender {
             let (bytes, count) = deck;
             let result = self.send(&stream, &bytes, &count, tell);
             drop(stream);
-            self.shared.state().connection_ended();
+            self.shared.state().ended = Some(Instant::now());
             let (why, again) = match result {
                 Ok(()) => {
                     wait = RETRY;
@@ -757,7 +749,6 @@ impl Sender {
                     Ok(stream) => {
                         state.trouble = None;
                         state.seeking = None;
-                        state.connected = true;
                         state.wanted = false;
                         state.rested = Duration::ZERO;
                         return Some(stream);

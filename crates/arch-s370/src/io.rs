@@ -1332,7 +1332,7 @@ impl Io {
         }
         let (mut changes, mut failing) = (Vec::new(), Vec::new());
         let mut oldest: Option<Instant> = None;
-        let (mut ready, mut retries_alone) = (false, true);
+        let (mut ready, mut again, mut retries_alone) = (false, false, true);
         for set in 0..CHANNEL_SETS {
             // The set's devices, as of now: its lock is not held while
             // they write.
@@ -1356,6 +1356,7 @@ impl Io {
                 let f = device.flush(before);
                 drop(device);
                 ready |= f.ready;
+                again |= f.again;
                 retries_alone &= f.oldest.is_none() || f.failure.is_some();
                 if f.failure.is_some() != was {
                     turned.push((address, f.failure.clone()));
@@ -1392,6 +1393,12 @@ impl Io {
             if !retries_alone {
                 self.0.untried.store(true, Ordering::Release);
             }
+            self.0.write_back_due.fetch_min(due, Ordering::AcqRel);
+        }
+        if again {
+            // By its time alone: a CPU that waits has nothing to write for
+            // it (`untried`).
+            let due = self.nanos(now + WRITE_BACK_AGE);
             self.0.write_back_due.fetch_min(due, Ordering::AcqRel);
         }
         (changes, failing)
@@ -2455,6 +2462,7 @@ mod tests {
                 oldest: self.changed,
                 failure,
                 ready: false,
+                again: false,
             }
         }
     }
@@ -2534,6 +2542,63 @@ mod tests {
         assert!(io.flush_all().is_empty());
     }
 
+    /// A device that waits for something of the host's, with its flushes.
+    struct Waiting(Arc<Mutex<u32>>, Arc<AtomicBool>);
+
+    impl Device for Waiting {
+        fn execute(&mut self, _: u8, _: &mut dyn ferrite_ccw::DataTransfer) -> u8 {
+            END
+        }
+
+        fn flush(&mut self, _: Option<Instant>) -> ferrite_ccw::Flushed {
+            *self.0.lock().unwrap() += 1;
+            ferrite_ccw::Flushed {
+                again: self.1.load(Ordering::SeqCst),
+                ..ferrite_ccw::Flushed::default()
+            }
+        }
+    }
+
+    /// A device that wants to be asked again is asked each second, without
+    /// a channel program, and not at each wait of a CPU.
+    #[test]
+    fn a_device_that_waits_is_asked_again_by_time_alone() {
+        let (mut cpu, mem) = setup(&[
+            0x9C, 0x00, 0x06, 0x10, // SIO   X'610'
+            0x9D, 0x00, 0x06, 0x10, // TIO   X'610'        cc 1, cleared
+            0x9C, 0x00, 0x06, 0x10, // SIO   X'610'
+        ]);
+        let flushes = Arc::new(Mutex::new(0));
+        let again = Arc::new(AtomicBool::new(true));
+        cpu.io.attach(
+            0x610,
+            ChannelType::BlockMultiplexer,
+            Box::new(Waiting(Arc::clone(&flushes), Arc::clone(&again))),
+        );
+        let io = cpu.io.clone();
+        assert_eq!(run(&mut cpu, &mem, 1), [0]);
+        assert!(io.write_back().is_empty());
+        assert_eq!(*flushes.lock().unwrap(), 1);
+        for asked in 1..5 {
+            // Not at a wait before the time.
+            io.0.write_back_due.store(
+                io.nanos(Instant::now() + 3600 * WRITE_BACK_AGE),
+                Ordering::Relaxed,
+            );
+            assert!(io.write_back().is_empty());
+            assert_eq!(*flushes.lock().unwrap(), asked);
+            // After it, and then it is due again.
+            io.0.write_back_due.store(0, Ordering::Relaxed);
+            assert!(io.write_back().is_empty());
+            assert_eq!(*flushes.lock().unwrap(), asked + 1);
+            assert_ne!(io.0.write_back_due.load(Ordering::Relaxed), NOT_DUE);
+        }
+        again.store(false, Ordering::SeqCst);
+        io.0.write_back_due.store(0, Ordering::Relaxed);
+        assert!(io.write_back().is_empty());
+        assert_eq!(io.0.write_back_due.load(Ordering::Relaxed), NOT_DUE);
+    }
+
     /// A printer whose file cannot be written: not ready, its output kept.
     struct Stuck(Arc<std::sync::atomic::AtomicU32>);
 
@@ -2552,6 +2617,7 @@ mod tests {
                 oldest: Instant::now().checked_sub(2 * WRITE_BACK_AGE),
                 failure: Some(disk_full()),
                 ready: false,
+                again: false,
             }
         }
     }
@@ -2652,6 +2718,7 @@ mod tests {
                 oldest: Instant::now().checked_sub(2 * WRITE_BACK_AGE),
                 failure: Some(disk_full()),
                 ready: false,
+                again: false,
             })
             .unwrap();
             assert_eq!(first.join().unwrap().len(), 1);
@@ -3865,6 +3932,7 @@ mod tests {
                 oldest: Some(Instant::now() + 60 * WRITE_BACK_AGE),
                 failure: None,
                 ready: false,
+                again: false,
             }
         }
     }
@@ -3956,6 +4024,7 @@ mod tests {
                     oldest: None,
                     failure: Some(disk_full()),
                     ready: false,
+                    again: false,
                 }
             }
         }

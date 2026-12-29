@@ -202,12 +202,9 @@ fn a_deck_goes_out_whole_after_the_pause() {
         .set_read_timeout(Some(Duration::from_millis(100)))
         .unwrap();
     assert!(first.read(&mut [0; 1]).is_err(), "a card before the end");
-    // The deck asks for no write-back of the devices while it is open.
-    let end = Instant::now() + SOON;
-    while b.punch.flush(None).oldest.is_some() {
-        assert!(Instant::now() < end, "still asked for");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    // It wants to be asked again, but not that the other devices write.
+    let f = b.punch.flush(None);
+    assert!(f.again && f.oldest.is_none());
     assert!(b.card("LAST"));
     hold(&b, false);
     first.set_read_timeout(Some(SOON)).unwrap();
@@ -675,6 +672,16 @@ mod run {
         assert!(status.success());
     }
 
+    /// Waits until the log of the run says `text`.
+    fn logged(dir: &Path, text: &str) {
+        let end = Instant::now() + SOON;
+        let log = dir.join("logs/run.log");
+        while !std::fs::read_to_string(&log).is_ok_and(|t| t.contains(text)) {
+            assert!(Instant::now() < end, "no {text}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     /// Everything a run wrote, and its exit code.
     fn output(child: Run) -> (String, Option<i32>) {
         let out = child.output(Instant::now() + SOON);
@@ -728,13 +735,7 @@ mod run {
         let dir = Scratch::new("run-punch-last");
         let mut child = started(&dir, &address, 3600, 3, DISABLED);
         let stream = next(&listener);
-        // The log of the run tells when all is punched.
-        let end = Instant::now() + SOON;
-        let log = dir.join("logs/run.log");
-        while !std::fs::read_to_string(&log).is_ok_and(|t| t.contains("disabled wait")) {
-            assert!(Instant::now() < end, "no disabled wait");
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        logged(&dir, "disabled wait");
         child
             .stdin
             .take()
@@ -748,6 +749,26 @@ mod run {
             text.contains(" took a deck of 3 cards, ended as the run ends"),
             "{text}"
         );
+    }
+
+    /// The other end goes while a deck is kept, and the system does
+    /// nothing more: the operator is told all the same.
+    #[test]
+    fn an_other_end_that_goes_is_told_without_any_io() {
+        let (listener, to) = receiver();
+        let Endpoint::Connect(address) = to else {
+            unreachable!()
+        };
+        let dir = Scratch::new("run-punch-gone");
+        // The pause ends the deck, and a missing other end is noticed then.
+        let _child = started(&dir, &address, 5, 3, DISABLED);
+        let stream = next(&listener);
+        logged(&dir, "disabled wait");
+        // Longer than a write-back that the channel programs left due.
+        std::thread::sleep(Duration::from_millis(2500));
+        drop(listener);
+        drop(stream);
+        logged(&dir, "FE0505E 00D: ");
     }
 
     /// SIGTERM with a system up and a deck open: nothing is sent, the
