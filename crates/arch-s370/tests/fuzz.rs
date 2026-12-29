@@ -4908,10 +4908,6 @@ enum Deviation {
     /// Hercules: COMPARE LOGICAL LONG with R1 = R2 ended by an access
     /// exception counts the progress twice in the common length register.
     ClclSamePair,
-    /// Hercules: a monitor event in BC mode stores neither the monitor
-    /// class (locations 148-149) nor the monitor code (156-159)
-    /// (GA22-7000-10, "Monitor Event", p. 6-21).
-    MonitorEventBc,
 }
 
 /// The EX target as modified by R1, if the target lies in the code or data
@@ -4958,9 +4954,6 @@ fn deviation(case: &Case) -> Deviation {
         if !clcl_zero_lengths(case).is_empty() {
             return Deviation::ClclZeroLength;
         }
-    }
-    if case.insn[0] == 0xAF && case.psw[1] & 0x08 == 0 {
-        return Deviation::MonitorEventBc;
     }
     Deviation::None
 }
@@ -5334,7 +5327,8 @@ fn load_overflow_without_event(case: &Case, t: &[u8; 6]) -> bool {
 /// storage-alteration event occurs when "all or part of an operand" is
 /// stored within the area (GA22-7000-10, p. 4-19), and Hercules looks at
 /// those two bytes alone (H229). Whether there is an event is found by what
-/// Ferrite does.
+/// Ferrite does; if none of the operand's bytes is in the area, the event
+/// would be Ferrite's error, and the case is compared.
 fn stctl_past_the_first_byte(case: &Case, t: &[u8; 6]) -> bool {
     let (mut cpu, mem) = setup(case);
     cpu.step(&mem);
@@ -5346,7 +5340,9 @@ fn stctl_past_the_first_byte(case: &Case, t: &[u8; 6]) -> bool {
     let (first, _) = operand_windows(t, &case.gpr)[0];
     let registers = u32::from((t[1] & 0xF).wrapping_sub(t[1] >> 4) & 0xF) + 1;
     let block = (first + 4 * registers - 1) & 0x00FF_F800;
-    !in_area(first) && (block <= first || !in_area(block))
+    !in_area(first)
+        && (block <= first || !in_area(block))
+        && (1..4 * registers).any(|i| in_area(first.wrapping_add(i) & 0x00FF_FFFF))
 }
 
 /// PER's event masks (CR9 bits 0-3) after a case's instruction.
@@ -6456,7 +6452,7 @@ fn explained_difference(oracle: &mut Client, case: &Case, what: &str) -> bool {
     let theirs = Ended::from_low_core(case, &oracle.read_storage(0, 0x98).unwrap());
     other_access_exception(case, &t, &ours, &theirs)
         || clm_decided_before_the_exception(oracle, case, &t, &ours, &theirs)
-        || conversion_past_the_first_byte(oracle, case, &t, &ours, &theirs)
+        || conversion_alters_storage(oracle, case, &t, &ours, &theirs)
         || xts_block_too_long(case, &t, &ours, &theirs)
 }
 
@@ -6514,10 +6510,11 @@ fn other_access_exception(case: &Case, t: &[u8; 6], ours: &Ended, theirs: &Ended
 
 /// COMPARE LOGICAL CHARACTERS UNDER MASK whose operand crosses a block of
 /// 2K, with an access exception for the bytes after it and unequal bytes
-/// before: "it is unpredictable whether access exceptions are indicated for
-/// those portions of a fetch-type operand which are not required for
-/// completing the operation" (GA22-7000-10, p. 6-30). Hercules completes
-/// it, which has to give the PSW of the comparison of the bytes before.
+/// before: "Access exceptions may or may not be recognized for the portion
+/// of a storage operand to the right of the first unequal byte"
+/// (GA22-7000-10, p. 7-15). Hercules completes the instruction, which has
+/// to give the PSW of the comparison of the bytes before.
+/// Not covered: a case that has a PER event as well.
 fn clm_decided_before_the_exception(
     oracle: &mut Client,
     case: &Case,
@@ -6551,29 +6548,42 @@ fn clm_decided_before_the_exception(
         && compare(oracle, &alone).is_none()
 }
 
-/// CU14 or CUTFU that stores into PER's storage area, but not with the
-/// first byte of its first operand: the storage-alteration event is for
-/// any byte stored (GA22-7000-10, p. 4-19). Hercules reports it for the
-/// first byte and a few others at a boundary of 2K (H230). With the event
-/// masked off the case has to be the same on both.
-fn conversion_past_the_first_byte(
+/// CU14 or CUTFU with PER's storage-alteration event, which is for any byte
+/// stored within the area (GA22-7000-10, p. 4-19). Hercules reports it for
+/// the first operand's first byte and a few others at a boundary of 2K, and
+/// for that first byte also when nothing is stored (H230). Whether there is
+/// an event is found by the bytes that Ferrite stores, from R1's address
+/// before to the one after. With the event masked off the case has to be the
+/// same on both.
+fn conversion_alters_storage(
     oracle: &mut Client,
     case: &Case,
     t: &[u8; 6],
     ours: &Ended,
     theirs: &Ended,
 ) -> bool {
-    if !matches!((t[0], t[1]), (0xB9, 0xB0) | (0xB2, 0xA7)) || !ours.stored || theirs.stored {
+    if !matches!((t[0], t[1]), (0xB9, 0xB0) | (0xB2, 0xA7)) || ours.stored == theirs.stored {
         return false;
     }
-    let first = case.gpr[usize::from(t[3] >> 4)] & 0x00FF_FFFF;
+    let r1 = usize::from(t[3] >> 4);
+    let first = case.gpr[r1] & 0x00FF_FFFF;
+    let (mut cpu, mem) = setup(case);
+    cpu.step(&mem);
+    let stored = cpu.gpr[r1].wrapping_sub(first) & 0x00FF_FFFF;
+    let event = (0..stored).any(|i| in_per_area(case, first.wrapping_add(i) & 0x00FF_FFFF));
+    let known = if ours.stored {
+        event && !in_per_area(case, first)
+    } else {
+        stored == 0 && in_per_area(case, first)
+    };
     let mut masked = case.clone();
     masked.per[0] &= !0x2000_0000;
-    !in_per_area(case, first) && compare(oracle, &masked).is_none()
+    known && compare(oracle, &masked).is_none()
 }
 
 /// PCC's Compute XTS Parameter: Hercules accesses 16 bytes after the
-/// parameter block, and has their access exception (H231).
+/// parameter block, and has their access exception (H231). Not covered: a
+/// case in which Ferrite has a PER event other than for storage.
 fn xts_block_too_long(case: &Case, t: &[u8; 6], ours: &Ended, theirs: &Ended) -> bool {
     let code = case.gpr[0] & 0x7F;
     if (t[0], t[1]) != (0xB9, PCC)
@@ -6771,7 +6781,10 @@ fn compare(oracle: &mut Client, case: &Case) -> Option<String> {
         ours.fpr[r] = 0;
         theirs.fpr[r] = 0;
     }
-    let monitor_bc = dev == Deviation::MonitorEventBc
+    // MONITOR CALL in BC mode, also as EXECUTE's target: Hercules stores
+    // neither the monitor class nor the monitor code (H5).
+    let monitor_bc = case.psw[1] & 0x08 == 0
+        && executed(case).is_some_and(|t| t[0] == 0xAF)
         && step == Step::ProgramInterruption(ProgramException::MonitorEvent);
     if ours != theirs {
         let mut diff = String::new();
