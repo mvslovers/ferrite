@@ -6030,6 +6030,7 @@ pub fn power_on_reset_with(
     machine.start_writers();
     notes.extend(shadow_notes(&shadows));
     notes.extend(entries::without_file(&iocds, &backends));
+    notes.extend(entries::no_deck(&iocds, &backends));
     notes.extend(entries::left_over(dir, slot, &iocds, &backends));
     // The device server of this CPC's drives (D135).
     if let Some(server) = &dir.cpc.device_server {

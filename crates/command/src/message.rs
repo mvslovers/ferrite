@@ -51,7 +51,8 @@ pub mod number {
     /// A device of a type that is not modelled yet (W).
     pub const NOT_MODELLED: u16 = 103;
     /// A device without its backend in `emio.toml` (W): not attached, or a
-    /// punch, a printer or a 2703 line that is attached all the same.
+    /// punch, a printer or a 2703 line that is attached all the same; or
+    /// one whose entry is for a reader or a punch, which it is not.
     pub const NO_BACKEND: u16 = 104;
     /// A device with paths in channel sets 0 and 1, attached in set 0 (W).
     pub const BOTH_SETS: u16 = 105;

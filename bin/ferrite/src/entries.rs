@@ -1,6 +1,7 @@
 //! The entries of `emio.toml` against the CPC's IOCDSs, at the power-on
-//! reset: an entry whose device no IOCDS has (FE0121W), and a punch or a
-//! printer of the IOCDS that no entry gives a file (FE0104W).
+//! reset: an entry whose device no IOCDS has (FE0121W), a punch or a
+//! printer of the IOCDS that no entry gives a file (FE0104W), and an entry
+//! of a reader's or a punch's TCP port for a device that is none (FE0104W).
 //!
 //! One `emio.toml` serves all the IOCDSs of a CPC. So an entry whose
 //! device is not in the IOCDS of this power-on reset, but in another
@@ -130,6 +131,37 @@ pub fn without_file(iocds: &Iocds, backends: &BTreeMap<u16, Backend>) -> Vec<Mes
             format!(
                 "device {:03X}: {why}: attached, what it {what} is lost",
                 d.number
+            ),
+        ));
+    }
+    messages
+}
+
+/// FE0104W for each device of `iocds` that is no card reader and whose
+/// entry in `backends` is a `socket-reader`, or no card punch with a
+/// `socket-punch`: nothing listens on the port or connects, which only the
+/// other end would notice. A punch or a printer is [`without_file`]'s.
+pub fn no_deck(iocds: &Iocds, backends: &BTreeMap<u16, Backend>) -> Vec<Message> {
+    let mut messages = Vec::new();
+    for d in iocds.devices.iter().filter(|d| d.address.is_some()) {
+        let Some(backend) = backends.get(&d.number) else {
+            continue;
+        };
+        let reader = matches!(d.unit.as_str(), "3505" | "2540R" | "2540" | "2501");
+        let told = matches!(d.unit.as_str(), "2540P" | "3525" | "1403" | "3211" | "3287");
+        let of = match backend {
+            Backend::SocketReader { .. } if !reader && !told => "card reader",
+            Backend::SocketPunch { .. } if !told => "card punch",
+            _ => continue,
+        };
+        messages.push(Message::warning(
+            number::NO_BACKEND,
+            format!(
+                "device {:03X}: its backend in emio.toml is {}, for a {of}, not for a {}: passed \
+                 over, no deck comes or goes",
+                d.number,
+                backend.name(),
+                d.unit
             ),
         ));
     }

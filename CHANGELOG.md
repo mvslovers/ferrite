@@ -67,7 +67,8 @@ What is new in each version of Ferrite, the latest first. Versions follow
   without a word.
 - FE0104W, when a CPC starts, names each card punch and printer that has no
   file in `emio.toml` (or a punch no `socket-punch`): what it punches or
-  prints is lost, as before.
+  prints is lost, as before. It also names a `socket-reader` or
+  `socket-punch` entry of a device that is no card reader or punch.
 - A card punch can send its cards over TCP, as a card reader takes them:
   `backend = "socket-punch"` with `connect`, the address of a program or of a
   second CPC's `socket-reader`, or with `port`, to which a client connects.

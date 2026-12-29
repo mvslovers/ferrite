@@ -170,6 +170,43 @@ fn a_punch_or_printer_with_another_backend_loses_its_output_too() {
     );
 }
 
+/// The port of a deck for a device that is no card reader or punch is not
+/// opened, which the sender alone would notice.
+#[test]
+fn a_port_for_decks_at_another_device_is_told() {
+    let dir = Scratch::new("entries-no-deck");
+    let entry = |device: &str, backend: &str, port: u16| {
+        format!("[device.\"{device}\"]\nbackend = \"{backend}\"\nport = {port}\n")
+    };
+    cpc(
+        &dir,
+        &[
+            entry("00C", "socket-punch", 47010),
+            entry("00D", "socket-punch", 47011),
+            entry("00E", "socket-reader", 47012),
+            entry("0C0", "socket-reader", 47013),
+        ]
+        .concat(),
+    );
+    let mut iocp = source(&["00E"]);
+    iocp += "         IODEVICE ADDRESS=00D,UNIT=2540P,CUNUMBR=000\n";
+    iocp += "         CNTLUNIT CUNUMBR=001,PATH=00,SHARED=N,UNIT=3272,              X\n";
+    iocp += "               UNITADD=((C0,8))\n";
+    iocp += "         IODEVICE ADDRESS=0C0,UNIT=3277,CUNUMBR=001\n";
+    slot(&dir, "A0", &iocp);
+    assert_eq!(
+        warnings(&dir, false),
+        [
+            "FE0104W device 00E: its backend in emio.toml is socket-reader, not print-file: \
+             attached, what it prints is lost",
+            "FE0104W device 00C: its backend in emio.toml is socket-punch, for a card punch, not \
+             for a 3505: passed over, no deck comes or goes",
+            "FE0104W device 0C0: its backend in emio.toml is socket-reader, for a card reader, \
+             not for a 3277: passed over, no deck comes or goes",
+        ]
+    );
+}
+
 #[test]
 fn an_adapter_or_line_that_is_not_in_the_iocds_refuses_the_start() {
     for (name, keys) in [
