@@ -4429,7 +4429,9 @@ pub fn power_off(
 
 /// Whether an open deck of a punch may get more cards, before the run ends:
 /// some CPU operates, an enabled wait included, or was stopped by the
-/// operator, or does not answer.
+/// operator, or does not answer. None comes from a CPU in the check-stop
+/// state or in the load state, that of a load that failed, which only a
+/// reset or another load ends.
 pub fn deck_goes_on(on: &PoweredOn) -> bool {
     // Asked also while no deck is open: a first card can still come before
     // the CPUs end.
@@ -4442,8 +4444,8 @@ pub fn deck_goes_on(on: &PoweredOn) -> bool {
         .paused_within(std::time::Duration::from_secs(1), |cpus, _| {
             cpus.iter().any(|c| match c.state {
                 RunState::Stopped => held(c.address),
-                RunState::CheckStop => false,
-                _ => !ferrite_cpc::disabled_wait(&c.psw),
+                RunState::CheckStop | RunState::Load => false,
+                RunState::Operating => !ferrite_cpc::disabled_wait(&c.psw),
             })
         })
         .unwrap_or(true)

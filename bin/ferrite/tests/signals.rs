@@ -484,3 +484,42 @@ fn sigint_ends_a_run_not_loaded() {
 fn thread_sleep(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
+
+/// A load that fails over a running system leaves CPU 0 in the load
+/// state: no system is up, and a signal ends the run with 0 (D266).
+#[test]
+fn sigterm_after_a_failed_load_has_no_system_up() {
+    let dir = directory("sigterm-failed-load");
+    cpc(&dir);
+    std::fs::write(dir.join("profiles/load/bad.toml"), "address = \"00E\"\n").unwrap();
+    let (mut child, received) = start(&dir);
+    let mut seen = Vec::new();
+    printed(&dir, &received, &mut seen);
+    let stdin = child.stdin.as_mut().unwrap();
+    writeln!(stdin, "load bad").unwrap();
+    line_with(&received, &mut seen, "IPL from 00E failed");
+    line_with(&received, &mut seen, "FE0211I");
+    sigterm(&child);
+    let status = ended(&mut child, &seen);
+    seen.extend(received.iter());
+    assert!(status.success(), "{status:?}: {seen:?}");
+    assert!(!seen.iter().any(|l| l.contains("FE0240W")), "{seen:?}");
+}
+
+/// A load refused before it resets anything leaves the system running: it
+/// is still up (D266).
+#[test]
+fn sigterm_after_a_refused_load_has_a_system_up() {
+    let dir = directory("sigterm-refused-load");
+    cpc(&dir);
+    std::fs::write(dir.join("profiles/load/none.toml"), "address = \"777\"\n").unwrap();
+    let (mut child, received) = start(&dir);
+    let mut seen = Vec::new();
+    printed(&dir, &received, &mut seen);
+    writeln!(child.stdin.as_mut().unwrap(), "load none").unwrap();
+    line_with(&received, &mut seen, "777 is not in the IOCDS");
+    sigterm(&child);
+    let status = ended(&mut child, &seen);
+    seen.extend(received.iter());
+    assert_eq!(status.code(), Some(4), "{seen:?}");
+}

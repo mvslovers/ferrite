@@ -836,3 +836,38 @@ mod run {
         assert!(read < 81 * CARDS);
     }
 }
+
+/// An open deck waits for more cards only while a CPU can still punch
+/// some: not after a load that failed, whose CPU stays in the load state.
+#[test]
+fn a_failed_load_gives_a_deck_no_more_cards() {
+    let dir = common::directory("socket-punch-failed-load");
+    common::cpc(&dir);
+    let append = |file: &str, text: &str| {
+        let old = std::fs::read_to_string(dir.join(file)).unwrap();
+        std::fs::write(dir.join(file), old + text).unwrap();
+    };
+    append(
+        "iocds/A0.iocp",
+        "         IODEVICE ADDRESS=00D,UNIT=2540P,CUNUMBR=000\n",
+    );
+    append(
+        "emio.toml",
+        "[device.\"00D\"]\nbackend = \"socket-punch\"\nconnect = \"127.0.0.1:9\"\n",
+    );
+    let cpc = ferrite_se::config::CpcDirectory::open(&dir).unwrap();
+    let mut on = ferrite::power_on_reset(&cpc, "default", channel().0).unwrap();
+    let profile = |address: Option<&str>, ldipl: Option<&str>| ferrite_se::config::LoadProfile {
+        description: None,
+        address: address.map(Into::into),
+        ldipl: ldipl.map(Into::into),
+        clear: false,
+        stop: false,
+        script: None,
+    };
+    assert!(!ferrite::deck_goes_on(&on), "not loaded");
+    ferrite::load(&mut on, &cpc, &profile(None, Some("prog.txt"))).unwrap();
+    assert!(ferrite::deck_goes_on(&on), "the program loops");
+    ferrite::load(&mut on, &cpc, &profile(Some("00E"), None)).unwrap_err();
+    assert!(!ferrite::deck_goes_on(&on), "the load failed");
+}

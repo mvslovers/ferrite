@@ -518,7 +518,11 @@ impl Se {
                 Ok(reply.kind)
             }
             Err(refused) => {
-                if let Some(before) = before {
+                // Refused before it touched the CPUs: CPU 0 is as before. A
+                // load that failed has reset it, and its end was reported.
+                if let Some(before) = before
+                    && self.last[0].is_none()
+                {
                     (self.running[0], self.states[0]) = before;
                 }
                 Err(refused.text)
