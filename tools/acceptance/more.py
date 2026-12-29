@@ -234,8 +234,8 @@ def all_logged(program, log):
 
 
 def steps_told(log):
-    """The run's end is in its log: FE0220I, then only what the devices tell
-    while the power goes off."""
+    """The run's end is in its log: FE0220I. A message of another thread can
+    come after it, such as FE0311I, the end of the script that quit."""
     lines = texts(log)
     end = max((n for n, l in enumerate(lines) if l.startswith('FE0220I ')), default=None)
     if end is None:
