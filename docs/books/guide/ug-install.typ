@@ -269,7 +269,8 @@ the parts that grow large, name their places in #cmd("ferrite.toml")
 #idx("FE0808E")
 *If you forgot a Support Element.* One that you did not end goes on in the old version, though its program is
 replaced. It starts the CPC with the new one. If the two do not understand each other, the CPC is
-#cmd("incompatible"), with the message #cmd("FE0808E"), and an activation fails. A Support Element of 1.0.0 or 1.1.0
+#cmd("incompatible"), with the message #cmd("FE0808E"), and no system comes up. An
+activation without a load can still say that it succeeded, so look at #cmd("ferritectl status"). A Support Element of 1.0.0 or 1.1.0
 and a CPC of 1.2.0 are such a pair. End the #cmd("ferrite se") and start it again: the new one takes the CPC over, and nothing is lost.
 
 *If you did not power off a CPC.* The new Support Element takes it over as well, if it was started by the version before, and

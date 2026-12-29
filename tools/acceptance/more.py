@@ -233,6 +233,19 @@ def all_logged(program, log):
         raise a.Failed('%d lines are not in the log, the first: %s' % (len(missing), missing[0]))
 
 
+def steps_told(log):
+    """The run's end is in its log: FE0220I, then only what the devices tell
+    while the power goes off."""
+    lines = texts(log)
+    end = max((n for n, l in enumerate(lines) if l.startswith('FE0220I ')), default=None)
+    if end is None:
+        raise a.Failed('FE0220I is not in run.log, whose last line is: ' + lines[-1])
+    for l in lines[end + 1:]:
+        if not re.match(r'FE\d{4}[IW] ', l):
+            raise a.Failed('after FE0220I, and no message: ' + l)
+        a.LOG.say('  after FE0220I: ' + l)
+
+
 def followed(name, program, before, after):
     """What a follower showed of the two files. It goes on in the new one.
     On Windows, where the file is copied and emptied, it can miss the last
@@ -310,15 +323,7 @@ def run_u(run, _):
         all_logged(first, before + after)
         if not any(l.startswith('==> /S SHUTDOWN') for l in texts(after)):
             raise a.Failed('what was typed is not in the log')
-        # What the devices tell while the power goes off comes after it.
-        lines = texts(after)
-        end = max((n for n, l in enumerate(lines) if l.startswith('FE0220I ')), default=None)
-        if end is None:
-            raise a.Failed('FE0220I is not in run.log, whose last line is: ' + lines[-1])
-        for l in lines[end + 1:]:
-            if not re.match(r'FE\d{4}[IWE] ', l):
-                raise a.Failed('after FE0220I, and no message: ' + l)
-            a.LOG.say('  after FE0220I: ' + l)
+        steps_told(after)
         if not a.WINDOWS:
             for path in (log, log + '.1'):
                 mode = os.stat(path).st_mode & 0o777
@@ -344,8 +349,7 @@ def run_u(run, _):
         all_logged(second, now[len(after):])
         if not any(l.startswith('FE0223I') for l in texts(now[len(after):])):
             raise a.Failed('no FE0223I in the log')
-        if not texts(now)[-1].startswith('FE0220I '):
-            raise a.Failed('the last line is not FE0220I')
+        steps_told(now[len(after):])
     # On Windows it is the program that follows the log which decides whether
     # the file is renamed or copied, so each has a run for itself.
     for name, command in commands(log).items():

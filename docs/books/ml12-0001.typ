@@ -59,7 +59,7 @@ The book describes Ferrite 1.2.0. Its screens were taken with versions from
 1.0.0 on, and look a little different where a message has changed since. From
 version 1.2.0, or a build shortly before it, are those of Chapters 2 and 7,
 the start of a system in Chapter 3, the debugging session in Chapter 4, and
-some more in Chapters 4, 5 and 8.
+some more in Chapters 4, 5, 6, 8 and 9.
 
 == Who Should Read This Book
 
