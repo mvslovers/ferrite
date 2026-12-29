@@ -267,6 +267,29 @@ mod tests {
     }
 
     #[test]
+    fn compare_and_swap_alters_every_byte_of_its_operand() {
+        // "all or part of an operand" in the area is an event
+        // (GA22-7000-10, p. 4-19): CS 1,2,X'500' and CDS 2,4,X'500' with
+        // an area of one byte, before, in and after the operand.
+        for (code, len) in [([0xBA, 0x12, 0x05, 0x00], 4), ([0xBB, 0x24, 0x05, 0x00], 8)] {
+            for at in 0x4FF..=0x508 {
+                let (mut cpu, mem) = setup(&code, STORE, at, at);
+                let step = cpu.step(&mem);
+                if (0x500..0x500 + len).contains(&at) {
+                    assert_eq!(
+                        step,
+                        Step::ProgramInterruption(ProgramException::Per),
+                        "{at:X}"
+                    );
+                    assert_eq!(per_code(&mem), (STORE, 0x1000));
+                } else {
+                    assert_eq!(step, Step::Executed, "{at:X}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn nullified_instruction_reports_only_fetching() {
         // L 1,X'800' with DAT on and an invalid segment: page tables are
         // not set up, CR1 designates a segment table of zeros (invalid

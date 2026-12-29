@@ -146,6 +146,10 @@ What is new in each version of Ferrite, the latest first. Versions follow
   row. Of many refused records it tells the first, and every 10 seconds the
   number of the others
   ([#86](https://github.com/mvslovers/ferrite/issues/86)).
+- Program-event recording: COMPARE AND SWAP, COMPARE DOUBLE AND SWAP, and
+  the later instructions that update a word in storage as one, such as ADD
+  IMMEDIATE to storage and LOAD AND ADD, have a storage-alteration event for
+  every byte of their operand, not only for the first one.
 
 ## [1.1.0] - 2026-12-27
 

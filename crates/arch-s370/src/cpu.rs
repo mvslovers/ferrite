@@ -3091,6 +3091,12 @@ impl Cpu {
         crate::stats::count(crate::stats::Counter::AccessMisses, 1);
         let store = used.stores();
         let abs = self.access(mem, logical, store)?;
+        if store && self.per.get().is_some() {
+            // The access has recorded the first byte alone.
+            for k in 1..len {
+                self.per_store(logical + k);
+            }
+        }
         let _ = mem.mark(abs, store);
         self.cache_access(mem, logical, abs, store);
         self.operand_referenced(logical, abs, len, used);
