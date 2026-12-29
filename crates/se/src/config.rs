@@ -960,6 +960,22 @@ pub enum Backend {
 /// The longest `pause` of a `socket-punch`, in seconds.
 pub const LONGEST_PAUSE: u32 = 3600;
 
+/// Whether `host` can be the host of `host:port`: a name, or an address. One
+/// with a colon is an IPv6 address, in brackets or without, or else what is
+/// left of one that was given without its port.
+fn is_host(host: &str) -> bool {
+    if !host.contains(':') {
+        return !host.is_empty();
+    }
+    let address = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host);
+    // `%` and the interface follow a link-local address.
+    let address = address.split_once('%').map_or(address, |(a, _)| a);
+    address.parse::<std::net::Ipv6Addr>().is_ok()
+}
+
 /// The `pause` of a `socket-punch` that gives none, in seconds: longer than
 /// a spool takes between two cards of a job, as a job cut in two is worse
 /// than one that waits (D270).
@@ -984,7 +1000,7 @@ impl Backend {
         }
         if let Some(address) = connect
             && !address.rsplit_once(':').is_some_and(|(host, port)| {
-                !host.is_empty() && port.parse::<u16>().is_ok_and(|p| p > 0)
+                is_host(host) && port.parse::<u16>().is_ok_and(|p| p > 0)
             })
         {
             return Err(format!("connect {address:?} is not host:port"));
@@ -1606,7 +1622,13 @@ mod tests {
                 pause: 10,
             }
         );
-        for good in ["localhost:3505", "[::1]:3505", "10.0.0.1:1"] {
+        for good in [
+            "localhost:3505",
+            "[::1]:3505",
+            "::1:3505",
+            "[fe80::1%2]:3505",
+            "10.0.0.1:1",
+        ] {
             read(&format!("connect = \"{good}\"\npause = 3600")).unwrap();
         }
         for (keys, why) in [
@@ -1618,6 +1640,9 @@ mod tests {
             ("connect = \"localhost\"", "is not host:port"),
             ("connect = \":3505\"", "is not host:port"),
             ("connect = \"a:0\"", "is not host:port"),
+            ("connect = \"::1\"", "is not host:port"),
+            ("connect = \"fe80::1\"", "is not host:port"),
+            ("connect = \"[::1]\"", "is not host:port"),
             ("port = 1\npause = 0", "pause is 1 to 3600 seconds"),
             ("port = 1\npause = 3601", "pause is 1 to 3600 seconds"),
         ] {

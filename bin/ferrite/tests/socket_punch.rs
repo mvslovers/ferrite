@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use common::Scratch;
 use ferrite::SocketReader;
 use ferrite::socket_punch::{self, Endpoint, Limits, Punch, SocketPunch};
-use ferrite::socket_reader::serve_reader;
+use ferrite::socket_reader::{self, serve_reader, serve_reader_with};
 use ferrite_ccw::{Device, Start, start, unit};
 use ferrite_cpc::{Fate, Input};
 use ferrite_devices::punch::{CardPunch, Model};
@@ -262,6 +262,50 @@ fn a_socket_reader_takes_a_deck() {
     assert_eq!(cards.len(), 2);
     assert_eq!(cards[0][..7], ferrite_media::ebcdic::encode("//A JOB")[..]);
     b.taken("2 cards");
+}
+
+/// A reader ends a connection that is silent for long, also that of a deck
+/// that is still open: the punch makes another, tells nothing and stays
+/// ready. Another punch's deck does not wait for it.
+#[test]
+fn a_reader_takes_a_deck_that_was_open_for_long() {
+    let (listener, to) = receiver();
+    let (events, inputs) = channel();
+    let reader = SocketReader {
+        device: 0x00C,
+        port: listener.local_addr().unwrap().port(),
+        format: DeckFormat::Text,
+        bind: "127.0.0.1".into(),
+    };
+    let hopper = Arc::new(Mutex::new(CardReader::default()));
+    let silence = Duration::from_millis(500);
+    let limits_of_reader = socket_reader::Limits {
+        silence,
+        ..Default::default()
+    };
+    serve_reader_with(vec![listener], &reader, hopper, events, limits_of_reader);
+    let cards = |n: usize| match inputs.recv_timeout(SOON) {
+        Ok(Input::Deck { cards, .. }) => assert_eq!(cards.len(), n),
+        other => panic!("{other:?}"),
+    };
+    let mut open = bed("punch-open-long", None, to.clone(), limits());
+    hold(&open, true);
+    assert!(open.card("ONE"));
+    let mut quick = bed("punch-beside", None, to, limits());
+    assert!(quick.card("//A JOB"));
+    cards(1);
+    quick.taken("1 card");
+    // Longer than the reader waits, with a card and without one.
+    for card in ["TWO", "THREE"] {
+        std::thread::sleep(silence * 3);
+        assert!(open.punch.flush(None).failure.is_none());
+        assert!(open.card(card));
+    }
+    std::thread::sleep(silence * 3);
+    hold(&open, false);
+    cards(3);
+    open.taken("3 cards");
+    assert!(open.files().is_empty());
 }
 
 /// While the CPUs are stopped the pause does not run, and it begins anew.

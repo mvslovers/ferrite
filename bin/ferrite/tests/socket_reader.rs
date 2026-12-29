@@ -105,6 +105,13 @@ fn small() -> (SocketAddr, Arc<Mutex<CardReader>>, Receiver<Input>) {
 
 /// [`small`] with so many addresses.
 fn listening<const N: usize>() -> ([SocketAddr; N], Arc<Mutex<CardReader>>, Receiver<Input>) {
+    waiting(SILENCE)
+}
+
+/// [`listening`] to senders that may send nothing for so long.
+fn waiting<const N: usize>(
+    silence: Duration,
+) -> ([SocketAddr; N], Arc<Mutex<CardReader>>, Receiver<Input>) {
     let listeners = [(); N].map(|()| TcpListener::bind("127.0.0.1:0").unwrap());
     let addresses = listeners.each_ref().map(|l| l.local_addr().unwrap());
     let hopper = Arc::new(Mutex::new(CardReader::default()));
@@ -117,7 +124,8 @@ fn listening<const N: usize>() -> ([SocketAddr; N], Arc<Mutex<CardReader>>, Rece
     };
     let limits = Limits {
         cards: 10,
-        silence: SILENCE,
+        silence,
+        connections: 4,
     };
     serve_reader_with(
         listeners.into(),
@@ -233,6 +241,36 @@ fn the_next_deck_waits_for_room() {
     hopper.lock().unwrap().hopper.pop_front();
     assert_eq!(taken(&inputs), 2);
     assert!(start.elapsed() < SOON);
+}
+
+/// A connection that has sent nothing yet, as that of a punch whose deck is
+/// still open, does not keep the others waiting; its own deck is taken when
+/// it comes.
+#[test]
+fn a_silent_connection_holds_nobody_up() {
+    let ([address], _, inputs) = waiting(6 * SOON);
+    let mut open = TcpStream::connect(address).unwrap();
+    for cards in 1..4 {
+        drop(sender(address, cards));
+        assert_eq!(taken(&inputs), cards);
+    }
+    open.write_all(&[0x40; 5 * 80]).unwrap();
+    drop(open);
+    assert_eq!(taken(&inputs), 5);
+}
+
+/// So many connections at most, on all addresses together: the next one has
+/// its turn when a silent one is ended.
+#[test]
+fn the_connections_are_bounded() {
+    let ([one, _other], _, inputs) = listening();
+    // The other address has the fourth place, for its next connection.
+    std::thread::sleep(SILENCE / 5);
+    let start = Instant::now();
+    let _silent = [(); 3].map(|()| TcpStream::connect(one).unwrap());
+    drop(sender(one, 2));
+    assert_eq!(taken(&inputs), 2);
+    assert!(start.elapsed() >= SILENCE, "{:?}", start.elapsed());
 }
 
 /// The two addresses of a reader on `localhost` have one hopper, and so one

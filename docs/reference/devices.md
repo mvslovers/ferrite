@@ -321,9 +321,13 @@ and the 2501 are modelled by it.
   from TCP connections (`socket-reader`), or the operator's `mount`.
 - `socket-reader`: a connection sends one deck, which goes to the hopper when
   the sender closes the connection, as `nc -N` of Debian and Ubuntu does
-  after the file. A deck has 1,000,000 cards at most. The reader takes one connection after the
+  after the file. A deck has 1,000,000 cards at most. The reader takes one deck after the
   other; the next sender waits until the deck before is in the hopper and
-  the hopper has fewer than 1,000,000 cards. A deck that is longer, whose
+  the hopper has fewer than 1,000,000 cards. A connection has its turn when its
+  first byte is there, so that a `socket-punch` whose deck is still open keeps
+  nobody waiting. A connection without a byte is closed after 5 minutes; the
+  punch makes another. A reader has 64 connections at most, and the next ones
+  wait. A deck that is longer, whose
   sender sends nothing for 5 minutes with the connection open, or whose
   connection breaks, is not taken, no card of it, and FE0513W says why (once
   in 10 seconds for a reader; the next one has the number of those not

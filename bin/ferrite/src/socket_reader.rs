@@ -1,10 +1,12 @@
 //! A card reader that takes its decks from a TCP port (`socket-reader`).
 //! Each connection sends one deck, which goes to the machine whole when the
-//! sender closes the connection. What waits is bounded (D267).
+//! sender closes the connection. A connection has its turn once its first
+//! byte is there: that of a `socket-punch` is made with the first card of a
+//! deck and silent until its last. What waits is bounded (D267).
 
 use std::io::{self, Read};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -13,7 +15,7 @@ use ferrite_cpc::Input;
 use ferrite_devices::reader::{Card, CardReader};
 use ferrite_host::outbox;
 use ferrite_host::seldom::Seldom;
-use ferrite_host::waiting::Queue;
+use ferrite_host::waiting::{Place, Queue};
 use ferrite_se::config::DeckFormat;
 
 use crate::{NOTICE_EVERY, SocketReader, card};
@@ -27,6 +29,10 @@ pub struct Limits {
     pub cards: usize,
     /// How long a sender may send nothing.
     pub silence: Duration,
+    /// The connections of the port at most, on all its addresses together,
+    /// silent ones among them; an address that waits for its next connection
+    /// has a place for it. The next ones wait until one of these ends.
+    pub connections: usize,
 }
 
 impl Default for Limits {
@@ -34,12 +40,16 @@ impl Default for Limits {
         Self {
             cards: 1_000_000,
             silence: Duration::from_secs(300),
+            connections: 64,
         }
     }
 }
 
 /// How often the hopper is looked at while the next deck waits for room.
 const LOOK: Duration = Duration::from_millis(250);
+
+/// How often the connections that sent nothing yet are looked at.
+const FIRST_BYTE: Duration = Duration::from_millis(20);
 
 /// The bytes of a line that a card can need: 80 characters of UTF-8.
 const LINE: usize = 4 * 80;
@@ -134,28 +144,87 @@ pub fn serve_reader_with(
     inputs: Sender<Input>,
     limits: Limits,
 ) {
-    let port = Arc::new(Port {
+    let port = Port {
         device: reader.device,
         format: reader.format,
         hopper,
         limits,
         way: Queue::new(1),
-        refusals: Mutex::new(Seldom::new(NOTICE_EVERY)),
-    });
+        refusals: Seldom::new(NOTICE_EVERY),
+    };
+    let places = Queue::new(limits.connections);
+    let (accepted, connections) = channel();
     for listener in listeners {
-        let (port, inputs) = (Arc::clone(&port), inputs.clone());
+        let (places, accepted) = (Arc::clone(&places), accepted.clone());
         thread::spawn(move || {
             loop {
-                let Ok((stream, from)) = listener.accept() else {
+                let Some(place) = places.place(LOOK) else {
                     continue;
                 };
-                if let Some(input) = port.deck(stream, from)
-                    && inputs.send(input).is_err()
-                {
-                    return;
+                match listener.accept() {
+                    Ok((stream, from)) => {
+                        let connection = Connection {
+                            stream,
+                            from,
+                            since: Instant::now(),
+                            _place: place,
+                        };
+                        if accepted.send(connection).is_err() {
+                            return;
+                        }
+                    }
+                    // It can fail for long, as without a file descriptor.
+                    Err(_) => thread::sleep(LOOK),
                 }
             }
         });
+    }
+    thread::spawn(move || port.serve(&connections, &inputs));
+}
+
+/// A connection to a reader's port.
+struct Connection {
+    stream: TcpStream,
+    from: SocketAddr,
+    /// When it was accepted.
+    since: Instant,
+    /// Its place among the connections of the port.
+    _place: Place,
+}
+
+/// What a connection that is looked at has.
+enum First {
+    /// Its deck has begun.
+    Byte,
+    Nothing,
+    /// It ended without a byte.
+    End,
+}
+
+impl Connection {
+    /// Looks for its first byte, and does not wait for it.
+    fn first(&self) -> First {
+        // An accepted stream can have the mode of its listener.
+        if self.stream.set_nonblocking(true).is_err() {
+            return First::End;
+        }
+        let first = match self.stream.peek(&mut [0]) {
+            Ok(0) => First::End,
+            Ok(_) => First::Byte,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) =>
+            {
+                First::Nothing
+            }
+            Err(_) => First::End,
+        };
+        if self.stream.set_nonblocking(false).is_err() {
+            return First::End;
+        }
+        first
     }
 }
 
@@ -167,13 +236,60 @@ struct Port {
     limits: Limits,
     /// One deck at a time is on its way to the hopper.
     way: Arc<Queue>,
-    refusals: Mutex<Seldom>,
+    refusals: Seldom,
 }
 
 impl Port {
+    /// Takes the decks of `connections`, one at a time: of those with a byte
+    /// that which was accepted first. One that sends nothing holds nobody
+    /// up, and is closed after the time of [`Limits::silence`]: no deck, and
+    /// no message.
+    fn serve(mut self, connections: &Receiver<Connection>, inputs: &Sender<Input>) {
+        let mut waiting: Vec<Connection> = Vec::new();
+        loop {
+            let next = if waiting.is_empty() {
+                connections
+                    .recv()
+                    .map_err(|_| RecvTimeoutError::Disconnected)
+            } else {
+                connections.recv_timeout(FIRST_BYTE)
+            };
+            match next {
+                Ok(connection) => waiting.push(connection),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            waiting.extend(connections.try_iter());
+            let silence = self.limits.silence;
+            let mut begun = None;
+            let mut at = 0;
+            while at < waiting.len() {
+                match waiting[at].first() {
+                    First::Byte => {
+                        begun = Some(waiting.remove(at));
+                        break;
+                    }
+                    First::Nothing if waiting[at].since.elapsed() < silence => at += 1,
+                    First::Nothing | First::End => drop(waiting.remove(at)),
+                }
+            }
+            if let Some(Connection {
+                stream,
+                from,
+                _place,
+                ..
+            }) = begun
+                && let Some(input) = self.deck(stream, from)
+                && inputs.send(input).is_err()
+            {
+                return;
+            }
+        }
+    }
+
     /// What a sender's connection gives for the machine. The sender waits,
     /// not yet read, until there is room for a deck.
-    fn deck(&self, stream: TcpStream, from: SocketAddr) -> Option<Input> {
+    fn deck(&mut self, stream: TcpStream, from: SocketAddr) -> Option<Input> {
         let place = loop {
             if let Some(place) = self.way.place(LOOK) {
                 break place;
@@ -193,7 +309,7 @@ impl Port {
             Err(why) => {
                 // No orderly end, which the sender would take for yes.
                 outbox::reset(stream);
-                let mut refusals = self.refusals.lock().unwrap();
+                let refusals = &mut self.refusals;
                 if !refusals.tells(Instant::now()) {
                     return None;
                 }
