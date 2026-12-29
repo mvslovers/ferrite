@@ -111,7 +111,8 @@ const LOOK: Duration = Duration::from_millis(250);
 ///
 /// The host's.
 pub fn read(mut stream: &TcpStream, buf: &mut [u8], ended: &AtomicBool) -> io::Result<usize> {
-    stream.set_read_timeout(Some(LOOK))?;
+    // macOS refuses it on a connection that is reset: the read tells why.
+    let _ = stream.set_read_timeout(Some(LOOK));
     loop {
         match stream.read(buf) {
             Err(e)

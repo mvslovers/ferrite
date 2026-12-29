@@ -151,6 +151,8 @@ fn taken(inputs: &Receiver<Input>) -> usize {
 /// A connection that sends so many cards and stays open.
 fn sender(address: SocketAddr, cards: usize) -> TcpStream {
     let mut s = TcpStream::connect(address).unwrap();
+    // Before the reader can reset it, as macOS refuses it then.
+    s.set_read_timeout(Some(SOON)).unwrap();
     s.write_all(&vec![0x40; 80 * cards]).unwrap();
     s
 }
@@ -173,7 +175,6 @@ fn a_deck_with_too_many_cards_is_not_taken() {
         format!("the deck from {from} is not taken: it has more than 10 cards")
     );
     // The sender gets an error, not an orderly end.
-    s.set_read_timeout(Some(SOON)).unwrap();
     let end = s.read(&mut [0]).unwrap_err();
     assert!(broken(&end), "{end}");
     // The next deck is taken.
@@ -198,7 +199,6 @@ fn a_sender_that_stays_silent_is_ended() {
              connection after the last card (nc -N)"
         )
     );
-    s.set_read_timeout(Some(SOON)).unwrap();
     let end = s.read(&mut [0]).unwrap_err();
     assert!(broken(&end), "{end}");
     // Others soon after are counted with the next message, not told alone.
