@@ -6457,7 +6457,9 @@ fn explained_difference(oracle: &mut Client, case: &Case, what: &str) -> bool {
 
 /// EXECUTE of an instruction with an operand at the interval timer: with
 /// the displacements that lead there 512 higher, the case has to be the same
-/// on both. An instruction without a displacement is taken as it is.
+/// on both. Not compared, but taken as explained: an instruction of one byte
+/// of operation code below X'40', and those of X'B2', X'B3' and X'B9', most
+/// of which have no displacement.
 fn same_beside_the_interval_timer(oracle: &mut Client, case: &Case, t: &[u8; 6]) -> bool {
     if t[0] < 0x40 || matches!(t[0], 0xB2 | 0xB3 | 0xB9) {
         return true;
@@ -6483,7 +6485,9 @@ fn same_beside_the_interval_timer(oracle: &mut Client, case: &Case, t: &[u8; 6])
 /// event: the interruption takes the PSW stored, and if that is invalid,
 /// its specification exception takes it again, without an end. The event is
 /// looked for in what the instruction does without PER, and there the case
-/// has to be the same on both, the PSW stored among it.
+/// has to be the same on both, the PSW stored among it. Not covered: an
+/// instruction that also has a program exception of its own, and the fetch
+/// event of an EXECUTE target in the data area.
 fn loop_by_a_stored_psw(oracle: &mut Client, case: &Case) -> bool {
     if per_events(case) == 0 {
         return false;
