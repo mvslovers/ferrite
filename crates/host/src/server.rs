@@ -93,14 +93,15 @@ pub const WAITING: usize = 16;
 /// still there: it does not read meanwhile, so nothing else would tell.
 const LOOK: Duration = Duration::from_millis(250);
 
-/// A place for a record of the client of `stream`; none if the client went
-/// while the machine took none.
-fn place(queue: &Arc<Queue>, stream: &Timed) -> Option<Place> {
+/// A place for a record of the client of `conn`; none if the client went
+/// while the machine took none, and no other record of it waits.
+fn place(queue: &Arc<Queue>, conn: &mut Connection<Timed>) -> Option<Place> {
     loop {
         if let Some(place) = queue.place(LOOK) {
             return Some(place);
         }
-        if stream.gone() {
+        let more = conn.waits();
+        if conn.stream().gone(more) {
             return None;
         }
     }
@@ -273,15 +274,19 @@ impl Timed {
     }
 
     /// Whether the client has gone, without taking what it sent. One that
-    /// closed in order after more than was read is not seen yet: its data
-    /// come before the end. A time limit and not a non-blocking read: that
-    /// would hold for the writer's handle too.
-    fn gone(&self) -> bool {
+    /// closed in order after more than was taken is not seen yet: its data
+    /// come before the end, also if they were read already (`more`). A time
+    /// limit and not a non-blocking read: that would hold for the writer's
+    /// handle too.
+    fn gone(&self, more: bool) -> bool {
         if self.ended.load(Ordering::SeqCst) {
             return true;
         }
         if matches!(self.stream.take_error(), Ok(Some(_)) | Err(_)) {
             return true;
+        }
+        if more {
+            return false;
         }
         let look = self
             .stream
@@ -818,7 +823,7 @@ fn session<T: From<Event>>(
                     missing.tell(registry, events, device);
                 }
                 Ok(Some(Inbound::Record(record))) => {
-                    let Some(place) = place(&queue, conn.stream()) else {
+                    let Some(place) = place(&queue, &mut conn) else {
                         break;
                     };
                     let inbound = Event::Inbound {
@@ -1324,6 +1329,38 @@ mod tests {
             panic!("{events:?}");
         };
         assert_eq!(records.len(), WAITING);
+    }
+
+    /// Records that came together, more than wait: all are given, also if
+    /// the client goes before the machine takes one.
+    #[test]
+    fn records_that_were_read_come_after_their_client_went() {
+        use crate::client::Client as Tester;
+        const COUNT: usize = WAITING + 4;
+        let wait = Duration::from_secs(10);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut registry = Registry::default();
+        registry.add(0x240, None, None);
+        let (events, received) = channel::<Event>();
+        serve(listener, Arc::new(Mutex::new(registry)), events);
+        let mut client = Tester::connect(addr, "240");
+        let told = received.recv_timeout(wait).unwrap();
+        assert!(matches!(told, Event::Connected { .. }), "{told:?}");
+        let record = |n| [0, 0, 0, 0, 0, aid::ENTER, 0x40, 0x40, n, 0xFF, 0xEF];
+        let together: Vec<u8> = (0..COUNT as u8).flat_map(record).collect();
+        client.send_bytes(&together).unwrap();
+        drop(client);
+        // The machine takes nothing, for longer than one look.
+        thread::sleep(LOOK * 3);
+        for n in 0..COUNT as u8 {
+            match received.recv_timeout(wait) {
+                Ok(Event::Inbound { record, .. }) => assert_eq!(record[3], n),
+                e => panic!("record {n}: {e:?}"),
+            }
+        }
+        let end = received.recv_timeout(wait).unwrap();
+        assert!(matches!(end, Event::Disconnected { .. }), "{end:?}");
     }
 
     /// A client that does not read: its session ends once so much waits for

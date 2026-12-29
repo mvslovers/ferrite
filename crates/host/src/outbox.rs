@@ -39,6 +39,8 @@ pub enum Refused {
 pub struct Outbox {
     pieces: Sender<Vec<u8>>,
     waiting: Arc<AtomicUsize>,
+    /// The writer's end is gone.
+    gone: Arc<AtomicBool>,
     most: usize,
 }
 
@@ -47,6 +49,13 @@ pub struct Outbox {
 pub struct Unread {
     pieces: Receiver<Vec<u8>>,
     waiting: Arc<AtomicUsize>,
+    gone: Arc<AtomicBool>,
+}
+
+impl Drop for Unread {
+    fn drop(&mut self) {
+        self.gone.store(true, Ordering::SeqCst);
+    }
 }
 
 /// A queue for one connection, of [`UNREAD`] bytes.
@@ -58,14 +67,17 @@ pub fn outbox() -> (Outbox, Unread) {
 pub fn outbox_of(most: usize) -> (Outbox, Unread) {
     let (sender, receiver) = channel();
     let waiting = Arc::new(AtomicUsize::new(0));
+    let gone = Arc::new(AtomicBool::new(false));
     let outbox = Outbox {
         pieces: sender,
         waiting: Arc::clone(&waiting),
+        gone: Arc::clone(&gone),
         most,
     };
     let unread = Unread {
         pieces: receiver,
         waiting,
+        gone,
     };
     (outbox, unread)
 }
@@ -77,6 +89,10 @@ impl Outbox {
     ///
     /// They are not queued: too much waits already, or the writer is gone.
     pub fn send(&self, bytes: Vec<u8>) -> Result<(), Refused> {
+        // First: what waited for a writer that is gone counts no more.
+        if self.gone.load(Ordering::SeqCst) {
+            return Err(Refused::Gone);
+        }
         if self.waiting.load(Ordering::SeqCst) >= self.most {
             return Err(Refused::Full(bytes));
         }
@@ -90,7 +106,7 @@ impl Unread {
     /// Hands each piece to `write` as it comes, until the machine's end is
     /// gone or a write fails. A piece counts until it is written.
     pub fn write_all(self, mut write: impl FnMut(Vec<u8>) -> io::Result<()>) {
-        for bytes in self.pieces {
+        for bytes in &self.pieces {
             let size = bytes.len() + PIECE;
             if write(bytes).is_err() {
                 break;
@@ -221,6 +237,11 @@ mod tests {
         drop(unread);
         let (outbox, _) = outbox_of(1000);
         assert_eq!(outbox.send(vec![1]), Err(Refused::Gone));
+        // A writer that fails with much waiting is gone too.
+        let (outbox, unread) = outbox_of(1000);
+        assert_eq!(outbox.send(vec![1; 5000]), Ok(()));
+        unread.write_all(|_| Err(io::ErrorKind::BrokenPipe.into()));
+        assert_eq!(outbox.send(vec![2]), Err(Refused::Gone));
     }
 
     /// A client that does not read: its connection ends, and the writer

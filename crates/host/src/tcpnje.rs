@@ -652,8 +652,10 @@ impl<N: Fn(Note)> Far<N> {
                 }
             }
             Message::Lost(n, why) => {
-                if self.connection.as_ref().is_some_and(|(c, _)| *c == n) {
-                    self.connection = None;
+                if let Some((_, stream)) = self.connection.take_if(|(c, _)| *c == n) {
+                    // The connection has other handles: dropped, it would
+                    // stay open.
+                    let _ = stream.shutdown(Shutdown::Both);
                     self.tell_lost(why);
                     let actions = self.station.lost();
                     self.act(actions);
@@ -792,11 +794,18 @@ impl<N: Fn(Note)> Far<N> {
         self.heard = Instant::now();
         self.numbers += 1;
         let n = self.numbers;
-        if let (Ok(reading), Ok(ending)) = (stream.try_clone(), stream.try_clone()) {
-            let tx = self.tx.clone();
-            let held = Held::new(ending, MOST, STUCK);
-            self.shared.connected(Arc::clone(&held));
-            thread::spawn(move || blocks(reading, n, &held, &tx));
+        let tx = self.tx.clone();
+        match (stream.try_clone(), stream.try_clone()) {
+            (Ok(reading), Ok(ending)) => {
+                let held = Held::new(ending, MOST, STUCK);
+                self.shared.connected(Some(Arc::clone(&held)));
+                thread::spawn(move || blocks(reading, n, &held, &tx));
+            }
+            // Nobody would read it.
+            (Err(e), _) | (_, Err(e)) => {
+                self.shared.connected(None);
+                let _ = tx.send(Message::Lost(n, e.to_string()));
+            }
         }
         self.connection = Some((n, stream));
     }
@@ -842,8 +851,13 @@ impl<N: Fn(Note)> Far<N> {
                     if let Err(why) = written {
                         let _ = stream.shutdown(Shutdown::Both);
                         self.connection = None;
+                        let undriven = why == UNDRIVEN;
                         self.tell_lost(why);
-                        queue.extend(self.station.lost());
+                        queue.extend(if undriven {
+                            self.station.abandoned()
+                        } else {
+                            self.station.lost()
+                        });
                     }
                 }
                 Action::Connect => {

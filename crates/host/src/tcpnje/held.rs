@@ -187,9 +187,9 @@ pub struct Shared {
 }
 
 impl Shared {
-    /// The link has this connection now.
-    pub fn connected(&self, held: Arc<Held>) {
-        *self.held.lock().unwrap() = Some(held);
+    /// The link has this connection now; none if it cannot be held.
+    pub fn connected(&self, held: Option<Arc<Held>>) {
+        *self.held.lock().unwrap() = held;
     }
 
     /// The link's latest connection.

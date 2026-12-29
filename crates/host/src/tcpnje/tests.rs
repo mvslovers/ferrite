@@ -2349,7 +2349,7 @@ fn a_dead_program_ends_a_write_to_a_partner_that_does_not_read() {
     let other = TcpListener::bind("127.0.0.1:0").unwrap();
     let stopped = Arc::new(AtomicBool::new(true));
     let all = Arc::clone(&stopped);
-    let (l, mut d, _, notes) =
+    let (l, mut d, lport, notes) =
         far_station_with(other.local_addr().unwrap(), SILENT, LIMIT, move || {
             all.load(Ordering::Acquire)
         });
@@ -2361,6 +2361,27 @@ fn a_dead_program_ends_a_write_to_a_partner_that_does_not_read() {
     stopped.store(false, Ordering::Release);
     let lost = notes.recv_timeout(LIMIT + Duration::from_secs(5));
     assert_eq!(lost, Ok(Note::Lost("no program drives the line".into())));
+    // Nobody listens for a program that is gone, once its last turn is old.
+    let end = Instant::now() + Duration::from_secs(15);
+    while TcpStream::connect(("127.0.0.1", lport)).is_ok() {
+        assert!(Instant::now() < end, "the station listens");
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// A connection that this side takes for lost is closed: its partner is not
+/// left on a link that nobody reads.
+#[test]
+fn a_lost_connection_is_closed() {
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (l, mut d, _, notes) = far_station(other.local_addr().unwrap());
+    let mut p = partner_signed_on(&other, &l, &mut d, &notes);
+    p.send(&[0; HEADER]);
+    let lost = notes.recv_timeout(Duration::from_secs(5));
+    assert_eq!(lost, Ok(Note::Lost("a block of length 0".into())));
+    let wait = Some(Duration::from_secs(5));
+    p.s.set_read_timeout(wait).unwrap();
+    assert_eq!(p.s.read(&mut [0]).unwrap(), 0);
 }
 
 /// The records refused one after the other: the first is told by itself, the
