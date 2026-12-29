@@ -67,8 +67,7 @@ fn a_mistyped_number_is_told_with_the_printer_it_leaves_without_a_file() {
     assert_eq!(
         warnings(&dir, false),
         [
-            "FE0104W device 00E: no file in emio.toml (print-file): attached, what it prints is \
-             lost",
+            "FE0104W device 00E: no print-file in emio.toml: attached, what it prints is lost",
             "FE0121W emio.toml: device 01E: in no IOCDS of the CPC: passed over; compare with \
              the IOCP source",
         ]
@@ -79,8 +78,12 @@ fn a_mistyped_number_is_told_with_the_printer_it_leaves_without_a_file() {
 #[test]
 fn entries_that_fit_are_not_told() {
     let dir = Scratch::new("entries-fit");
-    // The reader needs none.
-    cpc(&dir, &print_file("00E"));
+    // The reader needs none, and the punch's cards go out over TCP.
+    let punch = "[device.\"00D\"]\nbackend = \"socket-punch\"\nport = 47008\n";
+    cpc(&dir, &[&print_file("00E"), punch].concat());
+    let mut iocp = source(&["00E"]);
+    iocp += "         IODEVICE ADDRESS=00D,UNIT=2540P,CUNUMBR=000\n";
+    slot(&dir, "A0", &iocp);
     assert_eq!(warnings(&dir, false), [""; 0]);
 }
 
@@ -151,10 +154,9 @@ fn a_punch_or_printer_with_another_backend_loses_its_output_too() {
     assert_eq!(
         warnings(&dir, false),
         [
-            "FE0104W device 00D: no file in emio.toml (punch-file): attached, what it punches is \
-             lost",
-            "FE0104W device 00E: no file in emio.toml (print-file): attached, what it prints is \
-             lost",
+            "FE0104W device 00D: no punch-file or socket-punch in emio.toml: attached, what it \
+             punches is lost",
+            "FE0104W device 00E: no print-file in emio.toml: attached, what it prints is lost",
         ]
     );
 }

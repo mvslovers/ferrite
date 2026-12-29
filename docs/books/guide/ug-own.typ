@@ -396,6 +396,8 @@ example:
       [@ug-media-disks],
     [#cmd("tape")], [a tape image, mounted at the start], [@ug-media-tapes],
     [#cmd("card-reader")], [a deck that lies in the reader at the start], [@ug-media-cards],
+    [#cmd("socket-punch")], [a program or a card reader that takes the cards of a punch over TCP],
+      [@ug-media-punches],
     [#cmd("socket-reader")], [a TCP port that takes decks], [@ug-media-cards],
     [#cmd("punch-file")], [a file for a card punch, as text or as EBCDIC cards],
       [@ug-media-punches],

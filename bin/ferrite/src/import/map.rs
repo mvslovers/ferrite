@@ -1512,10 +1512,37 @@ impl Mapper<'_> {
         }
         self.add(s, set, number, "3525", "2821", 16, Class::Output);
         if sockdev {
+            let file = file.unwrap_or_default();
+            let (host, p) = match file.rsplit_once(':') {
+                Some((h, p)) => (Some(h), p),
+                None => (None, file.as_str()),
+            };
+            let Some(p) = port(p) else {
+                return self.note(
+                    Kind::NoHostSide,
+                    s,
+                    format!(
+                        "{file}: a socket punch of Ferrite takes a TCP port, not a Unix socket; \
+                         attached without one"
+                    ),
+                );
+            };
+            let mut t = vec![
+                ("backend", vs("socket-punch")),
+                ("port", Value::Int(p.into())),
+            ];
+            if let Some(h) = host {
+                t.push(("bind", vs(bind_address(h))));
+            }
+            if !text {
+                t.push(("format", vs("binary")));
+            }
+            self.cpc.devices.get_mut(&number).unwrap().backend = Some(t);
             return self.note(
-                Kind::NoHostSide,
+                Kind::Changed,
                 s,
-                "sockdev: Ferrite's punch writes to a file only; attached without one",
+                "sockdev: a connection carries one deck, and Ferrite closes it after the deck; \
+                 the client connects again for the next one",
             );
         }
         if !append {
@@ -2759,7 +2786,7 @@ impl Mapper<'_> {
                  (Hercules on all of the host's): this host only, at 127.0.0.1 and, but for a \
                  ctce, ctct or tcpnje, at ::1. Wider: `[tn3270] bind` in \
                  cpc.toml for the TN3270 server, `bind` of the device's entry in emio.toml for \
-                 a socket-reader, telnet-line, bsc-line, ctce, ctct or tcpnje",
+                 a socket-reader, socket-punch, telnet-line, bsc-line, ctce, ctct or tcpnje",
             );
         }
         if self.options.try_ports {
@@ -2964,7 +2991,9 @@ impl Mapper<'_> {
                 continue;
             };
             let (key, default) = match backend.as_str() {
-                "socket-reader" | "telnet-line" | "bsc-line" => ("port", LOCALHOST),
+                "socket-reader" | "socket-punch" | "telnet-line" | "bsc-line" => {
+                    ("port", LOCALHOST)
+                }
                 "ctce" | "ctct" | "tcpnje" => ("lport", "127.0.0.1"),
                 _ => continue,
             };
@@ -3644,6 +3673,8 @@ mod tests {
                      001E 3505 jcl/none.jcl eof\n\
                      000D 3525 pch/pch00d.txt ascii\n001D 3525 pch/pch01d.txt\n\
                      000E 1403 prt/prt00e.txt crlf\n000F 3211 1403 sockdev\n\
+                     002D 3525 3525 sockdev ascii\n003D 3525 127.0.0.1:3526 sockdev\n\
+                     004D 3525 /tmp/punch sockdev\n\
                      0002 3211 prt/prt00e.txt fcb=legacy\n003E 3203 prt/x.txt\n",
                 ),
                 ("jcl/dummy", "//\n"),
@@ -3679,6 +3710,13 @@ mod tests {
             b(0x01D),
             "backend=Str(\"punch-file\") path=Str(\"punchcards/pch01d.txt\") format=Str(\"binary\")"
         );
+        assert_eq!(b(0x02D), "backend=Str(\"socket-punch\") port=Int(3525)");
+        assert_eq!(
+            b(0x03D),
+            "backend=Str(\"socket-punch\") port=Int(3526) bind=Str(\"127.0.0.1\") \
+             format=Str(\"binary\")"
+        );
+        assert_eq!(b(0x04D), "");
         assert_eq!(
             b(0x00E),
             "backend=Str(\"print-file\") path=Str(\"printers/prt00e.txt\")"

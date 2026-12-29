@@ -118,6 +118,9 @@ pub mod number {
     pub const NETWORK: u16 = 207;
     /// A port of a network the host did not let Ferrite forward (W; D73).
     pub const NOT_FORWARDED: u16 = 208;
+    /// Where a card punch sends its cards, or where they are taken (I;
+    /// D270).
+    pub const SOCKET_PUNCH: u16 = 209;
     /// The CPU entered a disabled wait (W).
     pub const DISABLED_WAIT: u16 = 210;
     /// The CPU stopped (I).
@@ -258,6 +261,9 @@ pub mod number {
     /// The system unloaded a tape: a program's Rewind Unload, not the
     /// operator's `unmount` (I).
     pub const TAPE_UNLOADED: u16 = 405;
+    /// A deck of a card punch was taken by the other end of its connection
+    /// (I; D270).
+    pub const DECK_SENT: u16 = 406;
 
     /// A read of the integrated console waits for the operator (I).
     pub const PROCEED: u16 = 501;
@@ -295,6 +301,9 @@ pub mod number {
     pub const CLIENT_UNREAD: u16 = 512;
     /// A deck from a socket was not taken (W; D267).
     pub const DECK_REFUSED: u16 = 513;
+    /// The connection of a card punch broke while a deck was sent, or the
+    /// other end does not take or confirm it (W; D270).
+    pub const DECK_WAITS: u16 = 514;
 
     /// `ferrite import`: the CPC directory written (I).
     pub const IMPORTED: u16 = 601;
@@ -377,7 +386,7 @@ pub mod number {
     pub const NOT_ON_IPV6: u16 = 847;
 
     /// All numbers, for the test that they differ.
-    pub const ALL: [u16; 129] = [
+    pub const ALL: [u16; 132] = [
         FAILED,
         IOCP,
         NO_PATH,
@@ -408,6 +417,7 @@ pub mod number {
         BSC_LINE,
         NETWORK,
         NOT_FORWARDED,
+        SOCKET_PUNCH,
         DISABLED_WAIT,
         STOPPED,
         UNIMPLEMENTED,
@@ -468,6 +478,7 @@ pub mod number {
         DECK_FAILED,
         DRIVE_DISPLAY,
         TAPE_UNLOADED,
+        DECK_SENT,
         PROCEED,
         REQUEST,
         ALARM,
@@ -481,6 +492,7 @@ pub mod number {
         NO_ATTRIBUTES,
         CLIENT_UNREAD,
         DECK_REFUSED,
+        DECK_WAITS,
         IMPORTED,
         IMPORT_NOT_MAPPED,
         IMPORT_NO_EFFECT,

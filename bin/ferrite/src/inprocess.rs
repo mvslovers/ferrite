@@ -52,11 +52,12 @@ use ferrite_system::stamp;
 use crate::console::Orders;
 use crate::message::{Message, number};
 use crate::orders::{self, Wait};
+use crate::socket_punch::Endpoint;
 use crate::socket_reader::serve_reader;
 use crate::{
-    Faultable, Medium, PoweredOn, SlotChoice, cancel_at_console, compare, device_message, fault,
-    fault_numbered, inspect, not_installed, offload, offload_numbered, place_deck, power_off,
-    power_on_reset_with, type_at_console, usage_standing,
+    Faultable, Medium, PoweredOn, SlotChoice, cancel_at_console, compare, deck_goes_on,
+    device_message, fault, fault_numbered, inspect, not_installed, offload, offload_numbered,
+    place_deck, power_off, power_on_reset_with, type_at_console, usage_standing,
 };
 
 /// Where the events go, in their order.
@@ -363,6 +364,30 @@ fn listen(
         beside(&format!("card reader {:03X}", r.device), &listeners);
         serve_reader(listeners.all, r, Arc::clone(hopper), reports.clone());
     }
+    for p in &on.socket_punches {
+        let what = format!("card punch {:03X}", p.device);
+        let listeners = match &p.endpoint {
+            Endpoint::Connect(address) => {
+                say(Message::info(
+                    number::SOCKET_PUNCH,
+                    format!("{what} sends its decks to {address}"),
+                ));
+                Vec::new()
+            }
+            Endpoint::Listen(bind, port) => {
+                let listeners = listen::listen(bind, *port)
+                    .map_err(|e| format!("device {:03X}: socket punch port {e}", p.device))?;
+                say(Message::info(
+                    number::SOCKET_PUNCH,
+                    format!("{what} sends its decks to clients of {}", listeners.at),
+                ));
+                beside(&what, &listeners);
+                listeners.all
+            }
+        };
+        let stopped = on.machine.configuration().all_stopped();
+        p.serve(listeners, stopped, reports.clone());
+    }
     for group in &on.telnet_lines {
         let devices: Vec<String> = group
             .lines
@@ -539,7 +564,8 @@ impl Serving {
             | Request::Shell { .. }
             | Request::Order => return,
             // Taken above.
-            Request::ClientSize { .. }
+            Request::Punched { .. }
+            | Request::ClientSize { .. }
             | Request::Unattributed { .. }
             | Request::Unread { .. }
             | Request::DeckRefused { .. }
@@ -650,9 +676,12 @@ impl Serving {
             OrderKind::PowerOff => {
                 let closed = self.closed.lock().unwrap().take();
                 let mut messages = Vec::new();
+                let up = deck_goes_on(&self.on);
                 let failed = power_off(
                     &mut self.on.machine,
                     &self.on.nje_links,
+                    &self.on.socket_punches,
+                    up,
                     |m| messages.push(m),
                     |address| {
                         if let Some(c) = &closed {
@@ -889,7 +918,15 @@ pub fn carry_out(
         OrderKind::Faults { device } => faults(on, device).map(ReplyKind::Faults),
         OrderKind::PowerOff => {
             let mut messages = Vec::new();
-            let failed = power_off(&mut on.machine, &on.nje_links, |m| messages.push(m), |_| {});
+            let up = deck_goes_on(on);
+            let failed = power_off(
+                &mut on.machine,
+                &on.nje_links,
+                &on.socket_punches,
+                up,
+                |m| messages.push(m),
+                |_| {},
+            );
             Ok(ReplyKind::PoweredOff { messages, failed })
         }
     }

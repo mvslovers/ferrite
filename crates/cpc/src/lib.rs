@@ -225,6 +225,16 @@ pub enum Input {
         /// The sender and why.
         text: String,
     },
+    /// What became of a deck of a card punch that sends its cards over
+    /// TCP.
+    Punched {
+        /// The device number.
+        device: u16,
+        /// The deck, and what became of it.
+        text: String,
+        /// Taken, waiting, or not sent.
+        fate: Fate,
+    },
     /// A deck for the card reader at a device number, as from a socket.
     Deck {
         /// The device number.
@@ -356,6 +366,18 @@ impl From<Event> for Input {
     }
 }
 
+/// What became of a deck that a card punch sends over TCP (D270).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fate {
+    /// The other end has taken it.
+    Taken,
+    /// Its connection broke, or the other end does not take or confirm it:
+    /// the punch keeps it.
+    Waiting,
+    /// It is not sent: it is in a file, or lost if that failed.
+    NotSent,
+}
+
 /// What the service element carries out ([`Machine::next`]).
 #[derive(Debug, PartialEq, Eq)]
 pub enum Request {
@@ -430,6 +452,16 @@ pub enum Request {
         device: u16,
         /// The sender and why.
         text: String,
+    },
+    /// What became of a deck of a card punch that sends its cards over
+    /// TCP: the operator is told.
+    Punched {
+        /// The device number.
+        device: u16,
+        /// The deck, and what became of it.
+        text: String,
+        /// Taken, waiting, or not sent.
+        fate: Fate,
     },
     /// Writes to a device's medium began to fail, or work again.
     Medium {
@@ -1459,6 +1491,7 @@ impl Machine {
                 place,
             },
             Input::DeckRefused { device, text } => Request::DeckRefused { device, text },
+            Input::Punched { device, text, fate } => Request::Punched { device, text, fate },
             Input::Cpu { cpu, report } => Request::Cpu { cpu, report },
             Input::NotInstalled { cpu, note } => Request::NotInstalled { cpu, note },
             Input::Medium { device, failure } => Request::Medium { device, failure },

@@ -28,6 +28,7 @@ ferrite-se.workspace = true
 ferrite-se-api.workspace = true
 ferrite-se-server.workspace = true
 ferrite-system.workspace = true
+socket2.workspace = true
 
 # Ctrl-C, SIGTERM, SIGHUP, SIGQUIT and SIGTSTP told apart (D183):
 # signal-hook, already in Cargo.lock through crossterm (licence
@@ -44,8 +45,6 @@ ctrlc = "3.5"
 rustix = { workspace = true, features = ["pty"] }
 
 [dev-dependencies]
-# A sender that breaks its connection with a reset.
-socket2.workspace = true
 # The control interface's suite (D224 Q9).
 ferrite-control = { workspace = true, features = ["suite"] }
 # A TN3270 session through the SE's tunnel, negotiated by the client's

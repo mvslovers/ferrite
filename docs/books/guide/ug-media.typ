@@ -537,8 +537,42 @@ backend = \"punch-file\"
 path = \"punchcards/pch00b.bin\"
 format = \"binary\"")
 
-*A punch has no TCP port.* #idx("card punch", "TCP port")Only a reader can have one, and a punch always writes to a file. To
-bring its cards to another system, send the file to a port of a reader there.
+*Cards over TCP.* #idx("card punch", "TCP port")#idx("socket-punch")Instead of a file, a punch can have the other end of a TCP
+connection. This punch sends its cards to the card reader of a second CPC, whose port is 3506,
+and what the first system punches is a job for the second one:
+
+#screen("[device.\"00B\"]
+backend = \"socket-punch\"
+connect = \"localhost:3506\"
+format = \"binary\"")
+
+#tab(caption: [Keys of a card punch with socket-punch])[
+  #table(columns: (0.95in, 0.95in, 1fr),
+    table.header([Key], [Default], [Meaning]),
+    [#cmd("connect")], [], [The address that takes the cards, #cmd("host:port").],
+    [#cmd("port")], [], [Or a port of the punch, to which a program connects to get the cards. Give
+      one of the two.],
+    [#cmd("bind")], [#cmd("\"localhost\"")], [The address of your host for #cmd("port").],
+    [#cmd("format")], [#cmd("\"text\"")], [As for a file. Take #cmd("\"binary\"") for a second CPC,
+      with a reader that has the same.],
+    [#cmd("pause")], [#cmd("10")], [A deck ends after so many seconds without a card, 1 to 3600.],
+  )
+]
+
+Each deck has a connection of its own, and the end of the connection is the end of the deck. A
+punch does not know where a job ends, so Ferrite waits: when no card has come for ten seconds,
+it sends the deck, and #cmd("FE0406I") tells you how many cards it had. Two jobs that are punched
+one right after the other are one deck. JES2 reads two jobs from it. The reader of VM/370 looks for
+a user on the first card only and gives that user everything, so punch files for it one by one.
+
+Any program that can listen will do in place of a second CPC. With #cmd("format = \"text\""),
+#cmd("nc -l 3506 > deck.txt") on Linux takes one deck.
+
+If nobody takes the cards, the punch is not ready, the system asks for the operator, and
+#cmd("FE0505E") tells you why. No card is lost by that: start the other end, and the system goes on.
+What could not be sent when you end the run is in a file in the directory of the CPC. Its name begins
+with #cmd("00B-not-sent"), and #cmd("FE0505E") names it. With #cmd("port"), whoever can reach the port
+gets the cards. Leave it on your own host (@ug-connect-security).
 
 Do not forget the entry in #cmd("emio.toml"). Without it the punch works, but its cards are
 thrown away. #cmd("FE0104W") tells you so when the CPC starts.
@@ -640,8 +674,8 @@ backend = \"print-file\"
 path = \"printers/prt01e.txt\"")
 
 #cmd("path") is the only key. Ferrite makes the file if it is not there. If it is, Ferrite adds to it; it does
-not begin a new one at each start, as Hercules does. A printer always writes text, and like a
-punch it has no TCP port. Without an entry in #cmd("emio.toml") what it prints is lost too, and
+not begin a new one at each start, as Hercules does. A printer always writes text, and it
+has no TCP port. Without an entry in #cmd("emio.toml") what it prints is lost too, and
 #cmd("FE0104W") tells you so.
 
 #idx("1403 printer", "character set feature")

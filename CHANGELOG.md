@@ -66,7 +66,19 @@ What is new in each version of Ferrite, the latest first. Versions follow
   no IOCDS of the CPC has, as after a mistyped number. They were passed over
   without a word.
 - FE0104W, when a CPC starts, names each card punch and printer that has no
-  file in `emio.toml`: what it punches or prints is lost, as before.
+  file in `emio.toml` (or a punch no `socket-punch`): what it punches or
+  prints is lost, as before.
+- A card punch can send its cards over TCP, as a card reader takes them:
+  `backend = "socket-punch"` with `connect`, the address of a program or of a
+  second CPC's `socket-reader`, or with `port`, to which a client connects.
+  Each connection carries one deck, which ends when no card was punched for 10
+  seconds (`pause`). While nobody takes the cards the punch is not ready, and
+  a deck whose connection breaks is sent again. What cannot be sent is in a
+  file in the CPC directory at the end of the run. `ferrite import hercules`
+  maps `sockdev` of a punch to it. New messages: FE0209I, FE0406I, FE0514W.
+  ([Cards over TCP in the
+  reference](docs/reference/devices.md#cards-over-tcp-socket-punch))
+  ([#131](https://github.com/mvslovers/ferrite/issues/131))
 
 ### Changed
 

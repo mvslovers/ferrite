@@ -89,25 +89,31 @@ pub fn left_over(
 }
 
 /// FE0104W for each punch and printer of `iocds` that `backends` gives no
-/// file: it is attached and works, and its cards or lines are dropped.
+/// file (or a punch no other end over TCP): it is attached and works, and its
+/// cards or lines are dropped.
 pub fn without_file(iocds: &Iocds, backends: &BTreeMap<u16, Backend>) -> Vec<Message> {
     let mut messages = Vec::new();
     // One without an address is not attached at all (FE0102W).
     for d in iocds.devices.iter().filter(|d| d.address.is_some()) {
         let backend = backends.get(&d.number);
         let (kind, what) = match d.unit.as_str() {
-            "2540P" | "3525" if !matches!(backend, Some(Backend::PunchFile { .. })) => {
-                ("punch-file", "punches")
+            "2540P" | "3525"
+                if !matches!(
+                    backend,
+                    Some(Backend::PunchFile { .. } | Backend::SocketPunch { .. })
+                ) =>
+            {
+                ("no punch-file or socket-punch", "punches")
             }
             "1403" | "3211" | "3287" if !matches!(backend, Some(Backend::PrintFile { .. })) => {
-                ("print-file", "prints")
+                ("no print-file", "prints")
             }
             _ => continue,
         };
         messages.push(Message::warning(
             number::NO_BACKEND,
             format!(
-                "device {:03X}: no file in emio.toml ({kind}): attached, what it {what} is lost",
+                "device {:03X}: {kind} in emio.toml: attached, what it {what} is lost",
                 d.number
             ),
         ));

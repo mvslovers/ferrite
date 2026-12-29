@@ -530,6 +530,14 @@ impl Se {
         self.cpc.on_closed(closed);
         let id = self.next_id();
         let reply = self.cpc.order(Order::new(id, OrderKind::PowerOff));
+        // The loop takes no input any more: what the devices told up to the
+        // reply is shown here, as the deck that a card punch sent at the end.
+        // The CPUs' ends are the end of the run itself.
+        while let Ok(input) = self.inputs.try_recv() {
+            if let Input::Control(Event::Message(m)) = input {
+                self.screen.message(m);
+            }
+        }
         // The SE's power off came first.
         if reply.is_err()
             && let Some(failed) = self.powered_off_by_se()
