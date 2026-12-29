@@ -310,8 +310,15 @@ def run_u(run, _):
         all_logged(first, before + after)
         if not any(l.startswith('==> /S SHUTDOWN') for l in texts(after)):
             raise a.Failed('what was typed is not in the log')
-        if not texts(after)[-1].startswith('FE0220I '):
-            raise a.Failed('the last line is not FE0220I')
+        # What the devices tell while the power goes off comes after it.
+        lines = texts(after)
+        end = max((n for n, l in enumerate(lines) if l.startswith('FE0220I ')), default=None)
+        if end is None:
+            raise a.Failed('FE0220I is not in run.log, whose last line is: ' + lines[-1])
+        for l in lines[end + 1:]:
+            if not re.match(r'FE\d{4}[IWE] ', l):
+                raise a.Failed('after FE0220I, and no message: ' + l)
+            a.LOG.say('  after FE0220I: ' + l)
         if not a.WINDOWS:
             for path in (log, log + '.1'):
                 mode = os.stat(path).st_mode & 0o777
