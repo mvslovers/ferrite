@@ -5341,7 +5341,7 @@ fn stctl_past_the_first_byte(case: &Case, t: &[u8; 6]) -> bool {
     let registers = u32::from((t[1] & 0xF).wrapping_sub(t[1] >> 4) & 0xF) + 1;
     let block = (first + 4 * registers - 1) & 0x00FF_F800;
     !in_area(first)
-        && (block <= first || !in_area(block))
+        && (block == first & 0x00FF_F800 || !in_area(block))
         && (1..4 * registers).any(|i| in_area(first.wrapping_add(i) & 0x00FF_FFFF))
 }
 
@@ -6444,9 +6444,8 @@ fn explained_difference(oracle: &mut Client, case: &Case, what: &str) -> bool {
     if what.starts_with("Ferrite: ") {
         return what.contains("interruption loop") && loop_by_a_stored_psw(oracle, case);
     }
-    // Without EXECUTE such a case is not compared at all.
     if touches_interval_timer(case, &t) {
-        return true;
+        return same_beside_the_interval_timer(oracle, case, &t);
     }
     let ours = Ended::on_ferrite(case);
     let theirs = Ended::from_low_core(case, &oracle.read_storage(0, 0x98).unwrap());
@@ -6456,10 +6455,35 @@ fn explained_difference(oracle: &mut Client, case: &Case, what: &str) -> bool {
         || xts_block_too_long(case, &t, &ours, &theirs)
 }
 
+/// EXECUTE of an instruction with an operand at the interval timer: with
+/// the displacements that lead there 512 higher, the case has to be the same
+/// on both. An instruction without a displacement is taken as it is.
+fn same_beside_the_interval_timer(oracle: &mut Client, case: &Case, t: &[u8; 6]) -> bool {
+    if t[0] < 0x40 || matches!(t[0], 0xB2 | 0xB3 | 0xB9) {
+        return true;
+    }
+    let (target, _) = operand_windows(&case.insn, &case.gpr)[0];
+    // The first displacement, the second one of the SS format, or both.
+    [&[2][..], &[4], &[2, 4]].into_iter().any(|fields| {
+        let mut beside = case.clone();
+        for &at in fields {
+            let byte = if u64::from(target) == EX_TARGET {
+                &mut beside.ex_target[at]
+            } else {
+                &mut beside.data[(target - DATA) as usize + at]
+            };
+            *byte = *byte & 0xF0 | byte.wrapping_add(2) & 0x0F;
+        }
+        executed(&beside).is_some_and(|moved| !touches_interval_timer(&beside, &moved))
+            && compare(oracle, &beside).is_none()
+    })
+}
+
 /// An instruction that stores over the program new PSW and has a PER
 /// event: the interruption takes the PSW stored, and if that is invalid,
-/// its specification exception takes it again, without an end. Without PER
-/// the case has to be the same on both, the PSW stored among it.
+/// its specification exception takes it again, without an end. The event is
+/// looked for in what the instruction does without PER, and there the case
+/// has to be the same on both, the PSW stored among it.
 fn loop_by_a_stored_psw(oracle: &mut Client, case: &Case) -> bool {
     if per_events(case) == 0 {
         return false;
@@ -6467,10 +6491,29 @@ fn loop_by_a_stored_psw(oracle: &mut Client, case: &Case) -> bool {
     let mut quiet = case.clone();
     quiet.psw[0] &= !0x40;
     let (mut cpu, mem) = setup(&quiet);
+    let read = |at: u32, n: usize| {
+        let mut bytes = vec![0u8; n];
+        mem.read(u64::from(at), &mut bytes).unwrap();
+        bytes
+    };
+    let areas = [(0, 0x1000), (DATA, DATA_LEN)];
+    let before = areas.map(|(at, n)| read(at, n));
+    let registers: Vec<u32> = (0..16).map(|r| cpu.gpr[r]).collect();
     cpu.step(&mem);
-    let mut new_psw = [0u8; 8];
-    mem.read(0x68, &mut new_psw).unwrap();
-    new_psw != WAIT_PROGRAM && compare(oracle, &quiet).is_none()
+    let stored = areas.iter().zip(&before).any(|(&(at, n), before)| {
+        let after = read(at, n);
+        (0..n).any(|i| after[i] != before[i] && in_per_area(case, at + i as u32))
+    });
+    let altered = (0..16).any(|r| cpu.gpr[r] != registers[r] && case.per[0] & 0x8000 >> r != 0);
+    let next = CODE as u32 + ferrite_isa::length(case.insn[0]) as u32;
+    let fetched =
+        in_per_area(case, CODE as u32) || execute_type(case) && in_per_area(case, EX_TARGET as u32);
+    let events = per_events(case);
+    let event = events & 0x8 != 0 && cpu.psw.address != next
+        || events & 0x4 != 0 && fetched
+        || events & 0x2 != 0 && stored
+        || events & 0x1 != 0 && altered;
+    event && read(0x68, 8) != WAIT_PROGRAM && compare(oracle, &quiet).is_none()
 }
 
 /// Hercules ended the case with another of the access exceptions that its
@@ -6542,10 +6585,18 @@ fn clm_decided_before_the_exception(
     alone.insn = *t;
     alone.insn[1] = t[1] & 0xF0 | first;
     let (mut cpu, mem) = setup(&alone);
-    cpu.step(&mem) == Step::Executed
-        && cpu.psw.cc != 0
-        && oracle.get_state().unwrap().psw[..8] == cpu.psw.to_bytes()
-        && compare(oracle, &alone).is_none()
+    if cpu.step(&mem) != Step::Executed || cpu.psw.cc == 0 {
+        return false;
+    }
+    // CLM may be the target of an EXECUTE that is longer.
+    cpu.psw.address = CODE as u32 + ferrite_isa::length(case.insn[0]) as u32;
+    let mut expected = cpu.psw.to_bytes();
+    let mut psw = oracle.get_state().unwrap().psw;
+    if case.psw[1] & 0x08 == 0 {
+        mask_ilc(&mut expected);
+        mask_ilc(&mut psw);
+    }
+    psw[..8] == expected && compare(oracle, &alone).is_none()
 }
 
 /// CU14 or CUTFU with PER's storage-alteration event, which is for any byte
@@ -6589,6 +6640,7 @@ fn xts_block_too_long(case: &Case, t: &[u8; 6], ours: &Ended, theirs: &Ended) ->
     if (t[0], t[1]) != (0xB9, PCC)
         || !matches!(code, 50 | 52 | 58 | 60)
         || ours.interrupted && !ours.stored
+        || ours.access.is_some()
         || theirs.access.is_none()
     {
         return false;
@@ -6978,14 +7030,26 @@ fn dump(oracle: &mut Client, case: &Case) {
 /// the fixed seed. Anything else is an error: the run would compare other
 /// cases than the ones asked for.
 fn seed() -> u64 {
-    match std::env::var("FERRITE_FUZZ_SEED") {
-        Ok(s) if !s.is_empty() => match s.strip_prefix("0x") {
-            Some(hex) => u64::from_str_radix(hex, 16),
-            None => s.parse(),
-        }
-        .unwrap_or_else(|_| panic!("FERRITE_FUZZ_SEED={s} is not a number")),
-        _ => 0x5EED_0370,
+    let value = std::env::var("FERRITE_FUZZ_SEED").unwrap_or_default();
+    parse_seed(&value).unwrap_or_else(|| panic!("FERRITE_FUZZ_SEED={value} is not a number"))
+}
+
+fn parse_seed(value: &str) -> Option<u64> {
+    match value.strip_prefix("0x") {
+        _ if value.is_empty() => Some(0x5EED_0370),
+        Some(hex) => u64::from_str_radix(hex, 16).ok(),
+        None => value.parse().ok(),
     }
+}
+
+#[test]
+fn a_seed_is_decimal_or_hexadecimal() {
+    // CI's run for a pull request gives the empty value.
+    assert_eq!(parse_seed(""), Some(0x5EED_0370));
+    assert_eq!(parse_seed("0x5EED0370"), Some(0x5EED_0370));
+    assert_eq!(parse_seed("188"), Some(188));
+    assert_eq!(parse_seed("5EED0370"), None);
+    assert_eq!(parse_seed("0x"), None);
 }
 
 /// A run of `generate`'s cases on Ferrite alone: no panics, no
