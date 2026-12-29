@@ -402,6 +402,15 @@ fn the_last_message() {
         &[],
     );
     assert!(said.contains("as `address = \"250\"` that names"), "{said}");
+    // Without a disk that has its image, another one, else a tape drive.
+    for (lines, to, address) in [
+        ("0580 3420 *\n0251 3350 none.3350\n", "missing", "251"),
+        ("0580 3420 *\n", "tape", "580"),
+    ] {
+        let (_, said, _) = import(lines, Path::new(to), &[]);
+        let expected = format!("as `address = \"{address}\"` that names");
+        assert!(said.contains(&expected), "{expected}:\n{said}");
+    }
 
     // Failures: the directory is there, and no configuration.
     let (code, said, error) = import(disk, Path::new("none"), &[]);

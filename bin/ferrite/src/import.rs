@@ -168,16 +168,25 @@ fn ending(cpc: &Cpc, directory: &Path, run: &str, messages: &[Message]) -> Messa
         }
         Some(_) => cpc.load_at_power_on,
         None => {
-            // A disk that the configuration has, as the example; the load
-            // is from channel set 0.
-            let disk = cpc
+            // A device that the configuration has, as the example: a disk
+            // with its image, else one whose image is to be put right, else
+            // a tape drive or a card reader. The load is from channel set 0.
+            let example = cpc
                 .devices
                 .values()
-                .find(|d| d.class == map::Class::Dasd && d.backend.is_some() && d.set == 0)
-                .map_or(0x150, |d| d.number);
+                .filter(|d| d.set == 0)
+                .filter_map(|d| match d.class {
+                    map::Class::Dasd if d.backend.is_some() => Some((0, d.number)),
+                    map::Class::Dasd => Some((1, d.number)),
+                    map::Class::Tape => Some((2, d.number)),
+                    map::Class::Reader => Some((3, d.number)),
+                    _ => None,
+                })
+                .min()
+                .map_or(0x150, |(_, number)| number);
             first.push(format!(
                 "make the file profiles/load/default.toml in the CPC directory, with a line such \
-                 as `address = \"{disk:03X}\"` that names the device to load from"
+                 as `address = \"{example:03X}\"` that names the device to load from"
             ));
             false
         }
