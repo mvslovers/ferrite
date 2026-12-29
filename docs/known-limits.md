@@ -22,11 +22,6 @@ system.
 - **Ferrite's shared disks are Ferrite's own**: Hercules can neither
   serve them nor use them, and must not run on the same images at the
   same time.
-- **`--fetch` needs a server that this host can check.** A publisher's
-  server that does not send its whole chain of certificates is refused on
-  Linux (`invalid peer certificate`), though a browser may take it. Get
-  the archive with the browser then; the User's Guide shows how, in
-  "The Download Fails".
 - **On Windows**, closing the console window ends the run at once, as
   pulling the plug does: use `quit`. Other programs cannot read an image
   while a run has it open.
