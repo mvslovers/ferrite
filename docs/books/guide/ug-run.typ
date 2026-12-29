@@ -395,7 +395,7 @@ directory, and follow the file there:
 
 #screen("$ tail -F logs/run.log")
 
-In PowerShell the same is #cmd("Get-Content logs\\run.log -Wait"). You can also open the file in an
+In PowerShell the same is #cmd("Get-Content logs\\run.log -Wait -Encoding UTF8"). You can also open the file in an
 editor at any time. An editor such as Notepad shows it as it was at that moment; open it again to
 see more. In this way an earlier display of storage stays in view while you go on in the window.
 

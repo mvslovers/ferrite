@@ -168,8 +168,14 @@ FILLER = '00:00:00  a line of an earlier run'
 
 
 def read(path):
+    """The log's text, which has a line at least."""
+    if not os.path.exists(path):
+        raise a.Failed('there is no ' + path)
     with open(path, encoding='utf-8', newline='\n') as f:
-        return f.read()
+        text = f.read()
+    if not text:
+        raise a.Failed('nothing is in ' + path)
+    return text
 
 
 def fill(log, room=ROOM):
@@ -236,17 +242,26 @@ def followed(name, program, before, after):
     end = time.monotonic() + 20 * a.OPT.slow    # it looks about once a second
     while new[-1] not in program.lines and time.monotonic() < end:
         time.sleep(0.3)
-    seen = collections.Counter(program.lines)
-    count = lambda lines: sum(1 for l in lines if seen[l])
-    last = next((n for n, l in enumerate(reversed(old)) if seen[l]), len(old))
+    # Both files begin with the same words, so what was shown is divided at
+    # the new one's first line, which says that it goes on from the other.
+    lines = list(program.lines)
+    at = lines.index(new[0]) if new[0] in lines else len(lines)
+    shown_old, shown_new = collections.Counter(lines[:at]), collections.Counter(lines[at:])
+    count = lambda lines, seen: sum(1 for l in lines if seen[l])
+    last = next((n for n, l in enumerate(reversed(old)) if shown_old[l]), len(old))
     a.LOG.say('  %s showed %d of %d lines of this run before the change of files, not the last %d, '
               '%d of %d after it%s' % (
-                  name, count(old), len(old), last, count(new), len(new),
+                  name, count(old, shown_old), len(old), last, count(new, shown_new), len(new),
                   '' if program.running()
                   else '; it ended, exit code %s' % program.proc.returncode))
+    for line in [l for l in old[:len(old) - last] if not shown_old[l]][:5]:
+        a.LOG.say('    missed before those: ' + line)
+    known = {FILLER, *old, *new}
+    for line in [l for l in program.lines if l not in known][:5]:
+        a.LOG.say('    shown, but not in the log so: ' + line)
     if last and not a.WINDOWS:
         raise a.Failed('%s did not show the last lines before the change' % name)
-    if count(new) < len(new):
+    if count(new, shown_new) < len(new):
         raise a.Failed('%s did not go on in the new file' % name)
 
 
@@ -299,8 +314,9 @@ def run_u(run, _):
             raise a.Failed('the last line is not FE0220I')
         if not a.WINDOWS:
             for path in (log, log + '.1'):
-                if os.stat(path).st_mode & 0o777 != 0o600:
-                    raise a.Failed('others can read ' + path)
+                mode = os.stat(path).st_mode & 0o777
+                if mode != 0o600:
+                    raise a.Failed('the mode of %s is %03o, not 600' % (path, mode))
     with run.step('U8 what the other program showed'):
         for name, program in programs.items():
             followed(name, program, before, after)
@@ -328,7 +344,7 @@ def run_u(run, _):
     for name, command in commands(log).items():
         with run.step('U10 a change of files with %s alone' % name):
             os.remove(log + '.1')
-            fill(log, 200)
+            fill(log, 1 << 10)
             program = follow(run, {name: command})[name]
             third = a.Program(run, [a.OPT.ferrite, 'run', 'OLD', '--plain', '--no-load'], 'CPC',
                               stdin=True)

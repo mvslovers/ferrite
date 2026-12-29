@@ -49,7 +49,8 @@ the file at the start. `[diagnostics] run_log = false` in
 
 The file is written as the run goes on, so that another program can show it
 meanwhile: `tail -F logs/run.log` (with `-f` it goes silent at the change of
-files, below), or on Windows `Get-Content logs\run.log -Wait` in PowerShell.
+files, below), or on Windows
+`Get-Content logs\run.log -Wait -Encoding UTF8` in PowerShell.
 Notepad opens it too, and shows it as it was then.
 
 - The text is UTF-8, with a line feed at the end of each line. A line has
