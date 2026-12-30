@@ -209,12 +209,16 @@ For each one the list has the name that you use in the commands, the publisher
 and the page of the release. Nothing is downloaded by this command.
 @ug-first takes the first of them.
 
+#idx("Hercules", "moving over from")
+If you have a System/370 that runs on Hercules, you can go on with that one: @ug-hercules-import shows how to import it.
+
 == Where Ferrite Keeps Its Files <ug-install-files>
 
 #idx("files", "of Ferrite")
 #idx("FERRITE_HOME")
 Ferrite writes nothing into the directory where the programs are. Its data,
-its settings and its notes about what runs are kept apart:
+its settings and its notes about what runs are kept apart. The one exception is a CPC that you have put there yourself
+(@ug-install-upgrade-new).
 
 #tab(caption: [Ferrite's directories on Linux and macOS])[
   #table(columns: (2.3in, 1fr),
@@ -262,6 +266,10 @@ the parts that grow large, name their places in #cmd("ferrite.toml")
   repository. It says whether something in your CPC
   directories has to change.
 + Replace both programs. Your CPCs, volumes and settings stay where they are.
+
+  #note[If you want to delete the directory of the old version, look first whether a CPC is in it. An import with a name
+  alone, given in that directory, has put its CPC there (@ug-hercules-import-where). A CPC is a directory with a
+  #cmd("cpc.toml"). Move it out before you delete anything.]
 + Start each Support Element again, and only then activate its CPC.
 
 #idx("Support Element", "of another version than its CPC")

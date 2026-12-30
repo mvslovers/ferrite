@@ -35,6 +35,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - `ferrite import hercules` refuses a file that has no device statement which
   Ferrite can take over, with exit code 1, and writes no CPC. A text file made
   a CPC with a card reader alone before, and the import "succeeded".
+- The User's Guide tells more of the import from Hercules: all options, where
+  the CPC goes, an example for Windows, and why a system whose console is a
+  3270 display needs a client at it before the load.
 
 ### Fixed
 
@@ -185,6 +188,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
     connection broke, which was dropped without a word before. Ferrite resets
     the connection of a deck that it refuses, so that the sender gets an
     error.
+  - A `socket-reader` has 64 connections at most, and the next ones wait. A
+    connection has its turn when its first byte is there, so that one that
+    sends nothing keeps nobody waiting; it is closed after 5 minutes.
   - A TN3270 client, or the telnet client of a 3215 or 1052, that does not
     read, or reads too slowly, loses its session once 16 MiB of output wait for
     it, and its device is not ready until the next client connects. The new

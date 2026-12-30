@@ -78,6 +78,9 @@ and each dump that you take. Outside the directory there are only these:
   this system, which then needs no #cmd("--fetch")\;
 - the token of the Support Element, and a note about each one that runs, if you use #cmd("ferrite se").
 
+An import from Hercules has no #cmd("--dir"). There you give the directory after the configuration file
+(@ug-hercules-import-windows).
+
 Give the directory where this book gives the name of a CPC to the command #cmd("ferrite"). The name alone works
 only for a CPC in the usual place.
 

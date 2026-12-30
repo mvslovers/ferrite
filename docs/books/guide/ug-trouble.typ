@@ -137,6 +137,14 @@ explains each code, for VM the manual _System Messages_. A code during the load 
 volume that is missing or that is not the one that the system expects. Compare the volumes in
 #cmd("emio.toml") with what the system needs, and look for #cmd("FE0104W") above.
 
+*MVS stops with the code 007.* #idx("wait state", "007")#idx("console", "not available")It has found no console. If its console is a 3270 display, no client was
+connected to it when the load began:
+
+#screen("FE0210W CPU 0: disabled wait, PSW 0002000080000007")
+
+Connect a client to that display, and type #cmd("load") again. If the CPC loads as soon as you run it, the client is
+always too late. Start it with #cmd("--no-load") then; @ug-hercules-first-3270 has the steps.
+
 *It just stands still*, with two CPUs. #idx("CPU", "two")MVS 3.8j can miss a signal between its CPUs
 while it comes up. That is rare, and an error of its own, which it has on Hercules as well. Give it
 a line at the console, for example #cmd("/D T"), and it goes on.

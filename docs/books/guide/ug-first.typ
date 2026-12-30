@@ -8,7 +8,7 @@ In this chapter you bring up MVS 3.8j, log on to it, run a job and shut it
 down again. The system is MVS/CE, one of the four releases that Ferrite knows
 by name, because it needs the least attention from its operator. If you prefer
 another one, read @ug-first-others first; most of what follows holds for it as
-well.
+well. If you have a system of your own on Hercules, @ug-hercules-import shows how to bring it over.
 
 You need Ferrite and a 3270 client (@ug-install), a connection to the
 Internet, and two terminals. No knowledge of MVS is needed: each command is

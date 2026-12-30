@@ -47,6 +47,13 @@ What is different:
 == Importing Your Configuration <ug-hercules-import>
 
 #idx("ferrite import hercules")
+#idx("import")
+#idx("importing a Hercules configuration")
+#idx("Hercules", "importing a configuration")
+The command is #cmd("ferrite import hercules"), with the configuration file, the directory for the new CPC, and
+the device to load from. #cmd("ferrite import --help") shows all it takes. The steps here are for Linux and macOS;
+@ug-hercules-import-windows has the same for Windows.
+
 + Shut the system down on Hercules, and end Hercules.
 
 + Copy the directory of the system, and import the copy. Ferrite will write to
@@ -63,10 +70,9 @@ What is different:
 
   #shot("ug-hercules/import", ("$ ferrite", "its panel"), ("FE0606W", "3880"), ("FE0606W conf/tk5.cnf:84", "FE0103W"), ("FE0601I", "next:"))
 
-  The last argument is the directory to write, which must be new or empty. The
-  name of the directory becomes the name of the CPC, here #cmd("MYTK5"). Below
-  #cmd("~/.local/share/ferrite/cpcs") you can use this name alone in the
-  commands, as with a CPC of #cmd("ferrite cpc new").
+  The second name is the directory to write, which must be new or empty. It
+  becomes the name of the CPC, here #cmd("MYTK5"). @ug-hercules-import-where
+  tells which directory to choose.
 
   #cmd("--load 390") names the device to load from. It is the address that you
   give to Hercules' #cmd("ipl") command; a Hercules configuration does not have
@@ -79,21 +85,74 @@ If you start Hercules with a run-command file, give it to the import too, as
 loads at once when you run it, as Hercules did. All other commands in the file
 are reported, not carried out.
 
-These options help where the usual does not fit:
+=== Where the CPC Goes <ug-hercules-import-where>
+
+#idx("CPC directory", "of an import")
+The second name after #cmd("hercules") is a path, as in any command of your shell. It decides where the CPC is, and
+how you name it later:
+
+- *Below #cmd("cpcs/") of Ferrite's data directory*, as in the example above. #cmd("ferrite") then finds the CPC by its
+  name from every directory, as it finds those of #cmd("ferrite cpc new"): #cmd("ferrite run MYTK5"). This is the
+  best place if you have no reason for another one. @ug-install-files tells where the data directory is.
+- *In a place of your own*, such as #cmd("/data/cpcs/MYTK5"). Give #cmd("ferrite") the path then, not the name.
+- *A name alone*, such as #cmd("MYTK5"), makes a directory below the one that you stand in. #cmd("ferrite run MYTK5")
+  finds it only while you stand there. From anywhere else you need the path. If you leave the second name out, the CPC
+  goes there too, with the name of the configuration file, here #cmd("tk5").
+
+The last message of the import shows the full path, and a #cmd("ferrite run") command that works in every directory.
+
+#note[Do not leave a CPC in the directory where you unpacked the programs. Whoever deletes that directory at the next
+version deletes the CPC too.]
+
+You can move a CPC while it is off. Nothing in it has to be changed, as it names your images by their full paths. This
+makes a CPC that was imported as #cmd("MYTK5") known by its name everywhere:
+
+#screen("$ mkdir -p ~/.local/share/ferrite/cpcs
+$ mv MYTK5 ~/.local/share/ferrite/cpcs/")
+
+=== The Other Options <ug-hercules-import-options>
+
+You seldom need these:
 
 #deflist(width: 1.6in,
+  [#cmd("--load-at-power-on")], [The CPC loads as soon as you run it, without your #cmd("load"). Do not use
+    it if the console of the system is a 3270 display (@ug-hercules-first-3270).],
   [#cmd("--base") #var("directory")], [The directory that Hercules runs in, if
     it is neither the one of the configuration nor the one above it. Relative
     paths in a configuration count from there.],
   [#cmd("--name") #var("name")], [The name of the CPC, if it is not to be the
-    name of its directory.],
+    name of its directory. Messages and #cmd("ferritectl") use it. #cmd("ferrite run") still wants the name of the
+    directory.],
   [#cmd("--free-ports")], [Moves the ports if another CPC on this host has the
-    same ones.],
+    same ones. Ferrite chooses the new ones and tells you which.],
+  [#cmd("--port-offset") #var("n")], [Adds #var("n") to every port, so that you know the new ones beforehand: with
+    #cmd("100") the displays are at 3370 in place of 3270. Give this or #cmd("--free-ports"), not both.],
 )
 
 A configuration with variables, symbols and #cmd("INCLUDE") files is read as
 Hercules reads it. If your start script sets environment variables for it, set
 them for the import as well.
+
+=== On Windows <ug-hercules-import-windows>
+
+#idx("Windows", "importing a Hercules configuration")
+The command is the same in PowerShell. Only the paths look different. Here the systems are on the drive E:, and the
+new CPC goes there too:
+
+#screen("PS> Copy-Item -Recurse E:\\mvs-tk5 E:\\tk5-copy
+PS> ferrite import hercules E:\\tk5-copy\\conf\\tk5.cnf E:\\cpcs\\MYTK5 --load 390
+PS> ferrite run E:\\cpcs\\MYTK5")
+
+The import makes #cmd("E:\\cpcs") if it is not there. You may write the paths with #cmd("/") as well.
+In the copied configuration look for full paths here too. They begin with a drive letter.
+
+To have the CPC known by its name alone, put it below #cmd("cpcs") of Ferrite's data directory:
+
+#screen("PS> cd E:\\tk5-copy
+PS> ferrite import hercules conf\\tk5.cnf $env:LOCALAPPDATA\\Ferrite\\cpcs\\MYTK5 --load 390
+PS> ferrite run MYTK5")
+
+If you have set #cmd("FERRITE_HOME"), it is #cmd("$env:FERRITE_HOME\\cpcs\\MYTK5") instead.
 
 == Reading the Report <ug-hercules-report>
 
@@ -127,7 +186,7 @@ need not read it now. The warnings follow, right above the last message:
       port that is there twice.],
     [#cmd("FE0608W")], [A file is missing, or is not what the statement says.
       The device has no medium.], [Correct the path, and import again.],
-    [#cmd("FE0838W")], [A port that #cmd("--free-ports") moved concerns somebody
+    [#cmd("FE0838W")], [A port that #cmd("--free-ports") or #cmd("--port-offset") moved concerns somebody
       else too, such as the partner of a connection.],
       [Change it there as well.],
   )
@@ -143,7 +202,9 @@ of them have an entry in #cmd("emio.toml"). The second number is smaller even if
 nothing is missing, because a display without a group needs no entry.
 
 If the import fails, the last message is #cmd("FE0001E"). It says that no CPC was
-written, and why. The return code is then 1.
+written, and why. The return code is then 1. One reason is a file with no device in it that Ferrite can take over. The
+message then names the devices that were left out. If it names none, look whether you gave the configuration file itself,
+and not, for example, the file with the run commands.
 
 #idx("Hercules", "TCP/IP of an import")
 *If your configuration had the TCP/IP instruction*, as those of TK5 and MVS/CE do, the CPC has
@@ -169,6 +230,9 @@ look at the Hercules configuration again.
   Unlike a CPC that Ferrite made from a system it knows, an imported one waits
   after the power-on reset, as Hercules waits for its #cmd("ipl").
 
++ If the console of your system is a 3270 display, connect a client to it now (@ug-hercules-first-3270). TK5 has a
+  console of the type 3215, which is this window, and needs none.
+
 + Type #cmd("load"):
 
   #shot("ug-hercules/first-run", ("==> load", end))
@@ -177,7 +241,7 @@ look at the Hercules configuration again.
   #cmd("IEA101A"). If a script of Hercules did this so far, you do it by hand
   the first time.
 
-+ Connect your 3270 client to the port that Hercules used, 3270 unless your
++ Connect the 3270 clients of your users to the port that Hercules used, 3270 unless your
   configuration has another #cmd("CNSLPORT").
 
 If a start is refused with the message that a file is in use, another program
@@ -195,6 +259,39 @@ and the volumes would be damaged.]
 Printed and punched output goes to #cmd("printers/") and #cmd("punchcards/")
 in the CPC directory, not to the files that Hercules wrote. The path of each
 file is in #cmd("emio.toml").
+
+=== A System Whose Console Is a 3270 Display <ug-hercules-first-3270>
+
+#idx("console", "3270 display")
+#idx("display", "as the console")
+#idx("load", "with a 3270 console")
+A 3270 display is ready only while a client is connected to it. If it is the only console that your system knows, the
+client has to be there *before* the load. The import tells you of such a system, with #cmd("FE0609I") and the words
+#cmd("no integrated console"). Without a client MVS finds no console and stops with the wait state code 007:
+
+#screen("FE0210W CPU 0: disabled wait, PSW 0002000080000007")
+
+So do it in this order:
+
++ Run the CPC without a load. An imported CPC waits by itself. If you imported it with #cmd("--load-at-power-on"), or
+  with a run-command file that has an #cmd("ipl") command, add #cmd("--no-load"):
+
+  #screen("$ ferrite run MYMVS --no-load")
+
+  To have it so for every run, set #cmd("load = false") in #cmd("profiles/reset/default.toml") of the CPC directory.
+
++ Connect a client to the console:
+
+  #screen("$ c3270 CONSOLE@localhost:3270")
+
+  #cmd("CONSOLE") stands here for the name of a display. The message #cmd("FE0201I") lists the names. If your
+  configuration gave the console a group of its own, as that of MVS/CE does with #cmd("console"), only a client that
+  asks for this name gets it. If it has none, use the device number, such as #cmd("010@localhost:3270").
+
++ Wait for Ferrite's own screen, which names the display and says that it is ready. Then type #cmd("load") in the window of
+  #cmd("ferrite run"). The first question of the system comes on the display.
+
+If you see the code 007 all the same, connect the client and type #cmd("load") again. You need not end the run.
 
 == Hercules Commands and Their Equivalents <ug-hercules-commands>
 
