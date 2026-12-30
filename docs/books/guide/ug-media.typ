@@ -482,8 +482,9 @@ Each connection is one deck, and its end is the end of the file.
 
 With #cmd("-N") the #cmd("nc") of Debian and Ubuntu closes the connection after the last
 card. Other versions do not know it, and on macOS it has another meaning. Leave it out there.
-A sender that keeps the connection open and sends nothing for five minutes loses its deck, and
-#cmd("FE0513W") tells you so. A deck may have 1,000,000 cards.
+A sender that keeps the connection open and sends nothing for five minutes loses its deck, and so
+does one whose deck is not complete after ten minutes. #cmd("FE0513W") tells you so. A deck may
+have 1,000,000 cards.
 
 The port takes a deck from whoever can reach it, and with it a job. It listens on
 your own host only, and there it should stay (@ug-connect-security).

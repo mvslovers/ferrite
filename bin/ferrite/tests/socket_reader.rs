@@ -7,7 +7,7 @@ mod scratch;
 
 use scratch::Scratch;
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
@@ -105,12 +105,14 @@ fn small() -> (SocketAddr, Arc<Mutex<CardReader>>, Receiver<Input>) {
 
 /// [`small`] with so many addresses.
 fn listening<const N: usize>() -> ([SocketAddr; N], Arc<Mutex<CardReader>>, Receiver<Input>) {
-    waiting(SILENCE)
+    waiting(SILENCE, 6 * SOON)
 }
 
-/// [`listening`] to senders that may send nothing for so long.
+/// [`listening`] to senders that may send nothing for so long, and take so
+/// long for a deck.
 fn waiting<const N: usize>(
     silence: Duration,
+    deck: Duration,
 ) -> ([SocketAddr; N], Arc<Mutex<CardReader>>, Receiver<Input>) {
     let listeners = [(); N].map(|()| TcpListener::bind("127.0.0.1:0").unwrap());
     let addresses = listeners.each_ref().map(|l| l.local_addr().unwrap());
@@ -125,6 +127,7 @@ fn waiting<const N: usize>(
     let limits = Limits {
         cards: 10,
         silence,
+        deck,
         connections: 4,
     };
     serve_reader_with(
@@ -217,6 +220,63 @@ fn a_sender_that_stays_silent_is_ended() {
     assert_eq!(taken(&inputs), 4);
 }
 
+/// A deck that is never silent for long, and does not end in its time, is
+/// not taken, and the next one has its turn.
+#[test]
+fn a_deck_that_takes_too_long_is_not_taken() {
+    let whole = 2 * SILENCE;
+    let ([address], _, inputs) = waiting(SILENCE, whole);
+    let start = Instant::now();
+    let mut slow = sender(address, 1);
+    let from = slow.local_addr().unwrap();
+    let mut next = sender(address, 2);
+    next.shutdown(Shutdown::Write).unwrap();
+    // A card's column at a time, until the reader resets the connection.
+    let trickle = std::thread::spawn(move || {
+        while start.elapsed() < SOON {
+            if slow.write_all(&[0x40]).is_err() {
+                return true;
+            }
+            std::thread::sleep(SILENCE / 10);
+        }
+        false
+    });
+    assert_eq!(
+        refused(&inputs),
+        format!(
+            "the deck from {from} is not taken: it was not complete after 2 s; the sender must \
+             close the connection after the last card (nc -N)"
+        )
+    );
+    assert!(start.elapsed() >= whole, "{:?}", start.elapsed());
+    assert_eq!(taken(&inputs), 2);
+    assert_eq!(next.read(&mut [0]).unwrap(), 0);
+    assert!(trickle.join().unwrap(), "the slow sender was not reset");
+}
+
+/// The time of a deck does not run while it waits for its turn and for
+/// room in the hopper.
+#[test]
+fn a_deck_that_waited_long_is_taken() {
+    let ([address], hopper, inputs) = waiting(SILENCE, SILENCE);
+    drop(sender(address, 1));
+    let Ok(Input::Deck { cards, place, .. }) = inputs.recv_timeout(SOON) else {
+        panic!("no deck");
+    };
+    // Still open, so that the reader has to read it when it has its turn.
+    let mut s = sender(address, 2);
+    std::thread::sleep(SILENCE + SILENCE / 2);
+    hopper.lock().unwrap().hopper.extend([cards[0]; 10]);
+    drop(place);
+    std::thread::sleep(SILENCE + SILENCE / 2);
+    hopper.lock().unwrap().hopper.clear();
+    // Longer than the reader takes to look at the hopper again.
+    std::thread::sleep(SILENCE / 2);
+    s.write_all(&[0x40; 80]).unwrap();
+    drop(s);
+    assert_eq!(taken(&inputs), 3);
+}
+
 /// The next deck stays with its sender while the hopper is full, and while
 /// the deck before it is on its way; its waiting is no silence.
 #[test]
@@ -248,7 +308,7 @@ fn the_next_deck_waits_for_room() {
 /// it comes.
 #[test]
 fn a_silent_connection_holds_nobody_up() {
-    let ([address], _, inputs) = waiting(6 * SOON);
+    let ([address], _, inputs) = waiting(6 * SOON, 6 * SOON);
     let mut open = TcpStream::connect(address).unwrap();
     for cards in 1..4 {
         drop(sender(address, cards));

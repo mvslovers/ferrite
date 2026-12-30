@@ -17,6 +17,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
   in decimal, as without it. It was hexadecimal, so that 16 bytes were `10`.
   A script that reads the count has to be changed if it alters 10 bytes or
   more at once.
+- A deck sent to a `socket-reader` has to be complete 10 minutes after the
+  reader began to read it, beside the 5 minutes that its sender may send
+  nothing. The time that a deck waits for its turn or for room in the hopper
+  does not count. FE0513W tells of a deck that is not taken for this.
+  ([Card readers in the reference](docs/reference/devices.md#card-readers))
 
 ### Fixed
 
@@ -36,6 +41,10 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - The Support Element's answer 426, to a request for the events or a display
   that asks for no WebSocket, has `Connection: Upgrade` beside `Upgrade`, as
   RFC 9110 asks for.
+- A port that cannot accept a connection, as when the host has no file
+  descriptor left, waits a quarter of a second before it tries again: that
+  of the 3270 displays, the device server, the 2703 lines, the CTCE links
+  and the Support Element.
 
 ## [1.2.0] - 2026-12-29
 

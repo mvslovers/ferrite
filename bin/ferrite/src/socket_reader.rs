@@ -29,6 +29,10 @@ pub struct Limits {
     pub cards: usize,
     /// How long a sender may send nothing.
     pub silence: Duration,
+    /// How long a deck may take as a whole, from when the reader begins to
+    /// read it: its wait for its turn and for room in the hopper is not the
+    /// sender's.
+    pub deck: Duration,
     /// The connections of the port at most, on all its addresses together,
     /// silent ones among them; an address that waits for its next connection
     /// has a place for it. The next ones wait until one of these ends.
@@ -40,6 +44,7 @@ impl Default for Limits {
         Self {
             cards: 1_000_000,
             silence: Duration::from_secs(300),
+            deck: Duration::from_secs(600),
             connections: 64,
         }
     }
@@ -335,11 +340,24 @@ fn receive(
     format: DeckFormat,
     limits: Limits,
 ) -> Result<Vec<Card>, String> {
-    let _ = stream.set_read_timeout(Some(limits.silence));
+    let end = Instant::now() + limits.deck;
     let mut deck = Cutter::new(format);
     let mut buf = vec![0; 1 << 16];
     let mut any = false;
+    let late = || {
+        format!(
+            "it was not complete after {} s; the sender must close the connection after the last \
+             card (nc -N)",
+            limits.deck.as_secs()
+        )
+    };
     loop {
+        // Looked at after each read too, for a sender that is never silent.
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(late());
+        }
+        let _ = stream.set_read_timeout(Some(limits.silence.min(left)));
         let n = match stream.read(&mut buf) {
             Ok(0) => return Ok(deck.end()),
             Ok(n) => n,
@@ -352,6 +370,9 @@ fn receive(
                     io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
                 ) =>
             {
+                if left < limits.silence {
+                    return Err(late());
+                }
                 return Err(format!(
                     "nothing came for {} s; the sender must close the connection after the last \
                      card (nc -N)",

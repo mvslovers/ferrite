@@ -328,7 +328,8 @@ and the 2501 are modelled by it.
   nobody waiting. A connection without a byte is closed after 5 minutes; the
   punch makes another. A reader has 64 connections at most, and the next ones
   wait. A deck that is longer, whose
-  sender sends nothing for 5 minutes with the connection open, or whose
+  sender sends nothing for 5 minutes with the connection open, that is not
+  complete 10 minutes after the reader began to read it, or whose
   connection breaks, is not taken, no card of it, and FE0513W says why (once
   in 10 seconds for a reader; the next one has the number of those not
   shown). The connection of a deck that Ferrite refuses is reset, so that
