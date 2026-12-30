@@ -44,7 +44,12 @@ The third column is about this CPC. Without a directory the command leaves it ou
 #idx("operation exception")
 #idx("0C1 (abend code)")
 An instruction of a facility that the machine lacks is an operation exception, as any other invalid operation code is. Under MVS the program ends
-with the abend code 0C1. You can try this in five minutes, with the CPC MVSCE of @ug-first.
+with the abend code 0C1. You can try this in ten minutes, with the CPC MVSCE of @ug-first.
+
+This CPC has the facilities of the example already. So take them out first: shut MVS down (@ug-first-shutdown), and in
+#cmd("cpc.toml") leave only these two in the list:
+
+#screen("facilities = [\"tcpip\", \"diag8\"]")
 
 The example uses two instructions that are younger than System/370: LOAD HALFWORD IMMEDIATE and ADD HALFWORD
 IMMEDIATE, which have a number in the instruction itself. The assembler of MVS 3.8j does not know them, so they are
@@ -93,6 +98,10 @@ Leave in what is there already: the shutdown of MVS/CE needs #cmd("diag8"), and 
 
 This time the program runs to its end. Nothing had to be changed in MVS: these instructions are for programs, and the
 system does not take part in them.
+
+At the end put the list back as it was, for the other programs that use later instructions:
+
+#screen("facilities = [\"tcpip\", \"diag8\", \"hercules-370-extension\", \"hercules-ipm-dxr\"]")
 
 A few things to know:
 
@@ -160,7 +169,8 @@ The CPCs that Ferrite makes for a system have the facilities that its release ha
 #tab(caption: [The facilities of the known systems])[
   #table(columns: (1.3in, 2.2in, 1fr),
     table.header([System], [Optional facilities], [What for]),
-    [MVS/CE], [#cmd("tcpip"), #cmd("diag8")], [The FTP and HTTP servers, and the shutdown.],
+    [MVS/CE], [#cmd("tcpip"), #cmd("diag8"), #cmd("hercules-370-extension"), #cmd("hercules-ipm-dxr")], [The
+      FTP and HTTP servers, the shutdown, and programs such as IMON/370, which use later instructions.],
     [TK5], [#cmd("tcpip"), #cmd("diag8"), #cmd("hercules-370-extension"), #cmd("hercules-ipm-dxr")], [The
       servers and the shutdown, and programs such as PDS 8.6 and IMON/370, which use later instructions.],
     [TK4-], [#cmd("diag8"), #cmd("mvs-assists"), #cmd("mvs-assists-3033x"), #cmd("hercules-ipm-dxr")], [The shutdown.
@@ -267,12 +277,12 @@ needs, as in @ug-facilities-example.
 #tab(caption: [Facilities with later instructions])[
   #table(columns: (2.2in, 1fr),
     table.header([Facility], [What its instructions do]),
-    [#cmd("hercules-ipm-dxr")], [INSERT PROGRAM MASK, and the division of extended floating point. IMON/370 on TK5 uses them.],
+    [#cmd("hercules-ipm-dxr")], [INSERT PROGRAM MASK, and the division of extended floating point. IMON/370 uses them.],
     [#cmd("hercules-bsm-bassm")], [Branches that can change the addressing mode. Here there is only one mode, so they just branch.],
     [#cmd("hercules-cfc-upt")], [COMPARE AND FORM CODEWORD and UPDATE TREE, for sort programs.],
     [#cmd("hercules-cuse")], [COMPARE UNTIL SUBSTRING EQUAL.],
     [#cmd("hercules-halfword-immediates")], [Load, insert, AND and OR with 16 bits in the instruction itself.],
-    [#cmd("immediate-and-relative")], [Branches relative to the instruction, and arithmetic and tests with a number in the instruction. PDS 8.6 and IMON/370 on TK5 use them.],
+    [#cmd("immediate-and-relative")], [Branches relative to the instruction, and arithmetic and tests with a number in the instruction. PDS 8.6 and IMON/370 use them.],
     [#cmd("n3-instructions")], [Additions with a carry, arithmetic with unsigned numbers, loads with the bytes reversed, and branches over long distances.],
     [#cmd("long-displacement")], [Loads, stores and arithmetic with a displacement of 20 bits.],
     [#cmd("extended-immediate")], [Operations with 32 bits in the instruction itself.],

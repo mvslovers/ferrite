@@ -76,9 +76,10 @@ storage = { min = 16 }
 facilities = ["tcpip", "diag8"]
 
 # What the release's configuration has beyond that: the check warns of
-# a CPC without it.
+# a CPC without it (IMON/370, a package of MVS/CE's package manager,
+# needs DXR and instructions with an immediate operand for its option R).
 [wants]
-facilities = []
+facilities = ["hercules-370-extension", "hercules-ipm-dxr"]
 
 # The release's files the CPC uses, relative to the directory the
 # archive unpacks to; each becomes a read-only base of the shared media

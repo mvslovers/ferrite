@@ -11,8 +11,12 @@ cpu_id = "FD13400101480000"
 # X'75', Hercules' TCP/IP instruction, which FTPD uses, as the release's
 # mvsce.rc enables it (HERC_TCPIP_EXTENSION). DIAGNOSE X'008', as the
 # release's DIAG8CMD ENABLE: BREXX's ADDRESS COMMAND 'CP ...', and the
-# shutdown's `CP SCRIPT SCRIPTS/SHUTDOWN.RC`.
-facilities = ["tcpip", "diag8"]
+# shutdown's `CP SCRIPT SCRIPTS/SHUTDOWN.RC`. The instructions beyond
+# S/370 that the release's Hercules has by mvsce.rc's `facility enable
+# herc_370_extension`, and IPM and DXR, which Hercules has without that:
+# IMON/370's function R needs them, a package of MVS/CE's package
+# manager.
+facilities = ["tcpip", "diag8", "hercules-370-extension", "hercules-ipm-dxr"]
 
 # The TN3270 server: the console (LU CONSOLE) and the TSO displays
 # (group TSO), on this host only.

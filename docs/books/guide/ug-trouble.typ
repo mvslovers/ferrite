@@ -92,7 +92,7 @@ where Ferrite has looked:
 
 *The address is in use.* #idx("port", "in use")Another program has the port, most often another CPC:
 
-#shot("ug-trouble/port-busy")
+#shot("ug-trouble/port-busy", ("$ ferrite", "FE0845I"), "…", "FE0001E")
 
 End the other one, or give this CPC ports of its own (@ug-own-second).
 

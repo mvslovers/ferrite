@@ -36,6 +36,13 @@ What is new in each version of Ferrite, the latest first. Versions follow
 
 ### Fixed
 
+- A CPC made with `--from mvsce` or the template `3033-mvsce` has the
+  facilities `hercules-370-extension` and `hercules-ipm-dxr`, as MVS/CE's
+  release has on Hercules. Without them IMON/370, a package of MVS/CE's
+  package manager, ended with FE0213I at its option R, the CPU's speed.
+  **A CPC that you have already** needs both names in its `cpc.toml`,
+  `facilities = ["tcpip", "diag8", "hercules-370-extension",
+  "hercules-ipm-dxr"]`, and a new start of the CPC.
 - `ferrite import Hercules` is taken, as `hercules` in any case.
 - On Windows, the `ferrite run` command that ends an import is written so that
   PowerShell takes a path with a comma, `$`, a backtick or `%NAME%` in it.

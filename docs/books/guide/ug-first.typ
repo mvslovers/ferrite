@@ -61,12 +61,15 @@ what differs from the release as it runs on Hercules.
 + Give the terminal at least 80 columns and 24 lines, better 100 and 30.
   Start the CPC by typing the command there, not with a double-click on the program:
 
-  #shot("ug-first/run-start")
+  #shot("ug-first/run-start", ("FE0004I", "includes n3-instructions"), ("FE0107I facility tcpip", " of hosts"), ("FE0110I", end))
 
   This powers the CPC on and loads MVS. The window has three parts. Most of it
   shows messages: Ferrite's own, which begin with #cmd("FE"), and those of the
   system. Under them is the status line, with the state of the CPUs, and at the
   bottom the line in which you type.
+
+  Some fifty lines at the start, #cmd("FE0108I") and #cmd("FE0107I"), name the instructions of later machines that
+  this CPC has (@ug-facilities-later). Here most of them are left out. You need not do anything about them.
 
 + MVS has stopped and asks a question. The message #cmd("IEA101A") wants the
   system parameters. Answer it with an empty reply. Type a slash and press Enter:

@@ -584,7 +584,7 @@ programs with one switch. It installs every facility that it includes.
   `msa-extension-5`, `msa-extension-7`, `compression`.
 - Limits: IUCV and MVCRL are missing. Of some of the facilities only a
   part is there: see each.
-- Used by: some programs on TK5: see each.
+- Used by: some programs on TK5 and MVS/CE: see each.
 - Manual: none from IBM for the whole. Each facility below names its
   own.
 
@@ -597,7 +597,7 @@ mask, and the division of extended floating point. Hercules has both
 without its switch, so `hercules-370-extension` does not include them.
 
 - Instructions: IPM, DXR.
-- Used by: IMON/370 on TK5.
+- Used by: IMON/370 on TK5 and MVS/CE.
 - Manual: SA22-7085-1, pp. 7-27 and 9-9.
 
 ### `hercules-bsm-bassm`
@@ -662,7 +662,7 @@ tests with a value in the instruction itself.
 - Instructions: TMH, TML, BRC, BRAS, BRCT, LHI, AHI, MHI, CHI, BRXH,
   BRXLE, MS, MSR.
 - Not together with: `direct-control`.
-- Used by: PDS 8.6 and IMON/370 on TK5.
+- Used by: PDS 8.6 on TK5, and IMON/370 on TK5 and MVS/CE.
 - Manual: SA22-7209-02, preface; SA22-7832-12, chapters 5 and 7.
 
 ### `n3-instructions`
