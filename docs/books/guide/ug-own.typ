@@ -669,7 +669,9 @@ The number of paths that each control unit can have, and the features for more t
 System/370 machines were not all alike. Beyond the base, a model could have _facilities_ that others lacked, such
 as the assists for VM. #cmd("facilities") in #cmd("cpc.toml") says which ones this machine has beyond the standard:
 
-#screen("facilities = [\"tcpip\", \"diag8\"]")
+This is the line of MVS/CE's template:
+
+#screen("facilities = [\"tcpip\", \"diag8\", \"hercules-370-extension\", \"hercules-ipm-dxr\"]")
 
 The templates have what their systems need, so leave this line as it is until a program or a system asks for
 more. @ug-facilities shows how you notice that, how to add or remove a facility, and what each one is for.

@@ -1,5 +1,5 @@
 $ ferrite run SECOND
-FE0004I ferrite 1.2.0 (909d025, x86_64-unknown-linux-gnu, rustc 1.100.1)
+FE0004I ferrite 1.2.0 (fde79a4, x86_64-unknown-linux-musl, rustc 1.100.1)
 FE0845I CPC SECOND: /home/ferrite/.local/share/ferrite/cpcs/SECOND, by its name in $FERRITE_HOME/cpcs/
 FE0238I the messages, the console and what is typed are logged in /home/ferrite/.local/share/ferrite/cpcs/SECOND/logs/run.log, passwords too where they are shown or typed
 FE0108I facility hercules-370-extension includes immediate-and-relative: installed with it
@@ -55,4 +55,4 @@ FE0107I facility compare-and-swap-and-store: the function code 0, with operands 
 FE0107I facility floating-point-extension: the conversions from and to integers of 64 bits are operation exceptions, as on Hercules, and there is no decimal floating point
 FE0107I facility hercules-370-extension: IUCV and MVCRL are not there, and only a part of some of the facilities it includes
 FE0110I 16 disks write their shadow files, their images are only read: 150 151 152 153 180 190 220 221 222 223 224 225 250 251 252 253
-FE0001E TN3270 port 127.0.0.1:3270: Address already in use (os error 98)
+FE0001E TN3270 port 127.0.0.1:3270: Address in use (os error 98)

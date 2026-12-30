@@ -1,4 +1,4 @@
-FE0004I ferrite 1.2.0 (909d025, x86_64-unknown-linux-gnu, rustc 1.100.1)
+FE0004I ferrite 1.2.0 (fde79a4, x86_64-unknown-linux-musl, rustc 1.100.1)
 FE0845I CPC MVSCE: /home/ferrite/.local/share/ferrite/cpcs/MVSCE, by its name in $FERRITE_HOME/cpcs/
 FE0238I the messages, the console and what is typed are logged in /home/ferrite/.local/share/ferrite
 /cpcs/MVSCE/logs/run.log, passwords too where they are shown or typed
