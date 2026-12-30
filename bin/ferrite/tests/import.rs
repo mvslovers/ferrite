@@ -44,6 +44,17 @@ fn scratch(name: &str) -> Scratch {
     Scratch::new(&format!("import-{name}"))
 }
 
+/// `dir` as a program is told it that runs there: without the symbolic links
+/// in it, as in macOS' directory for temporary files, `/var/folders/...` in
+/// `/private/var`. On Windows as it is, where the canonical form is another.
+fn resolved(dir: &Path) -> PathBuf {
+    if cfg!(windows) {
+        dir.to_path_buf()
+    } else {
+        std::fs::canonicalize(dir).unwrap()
+    }
+}
+
 /// `ferrite` with arguments.
 fn ferrite(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_ferrite"))
@@ -286,7 +297,8 @@ fn numbers(report: &str) -> Vec<&str> {
 /// nothing was imported.
 #[test]
 fn the_last_message() {
-    let d = scratch("ending");
+    let made = scratch("ending");
+    let d = resolved(&made);
     let home = d.join("home");
     let import = |lines: &str, to: &Path, more: &[&str]| {
         let configuration = d.join("h.cnf");
@@ -444,7 +456,8 @@ fn the_last_message() {
 /// `$FERRITE_HOME/cpcs/`, else by its full path.
 #[test]
 fn the_command_runs_the_cpc_from_anywhere() {
-    let d = scratch("anywhere");
+    let made = scratch("anywhere");
+    let d = resolved(&made);
     let home = d.join("home");
     let cpcs = home.join("cpcs");
     std::fs::create_dir_all(&cpcs).unwrap();
