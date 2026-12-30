@@ -1887,6 +1887,13 @@ fn do_shows_and_alters_storage() {
         bodies(&se, "alterStorage"),
         [serde_json::json!({"space": "absolute", "address": "100", "data": "C1C2C3"})]
     );
+    // The count is decimal with `--plain` too.
+    let twelve = "0".repeat(24);
+    let r = done(
+        &se,
+        &["alter", "storage", "absolute", "200", &twelve, "--plain"],
+    );
+    assert_eq!(r.out, "000200\t12\n");
     let r = done(
         &se,
         &["display", "storage", "absolute", "100", "20", "--plain"],

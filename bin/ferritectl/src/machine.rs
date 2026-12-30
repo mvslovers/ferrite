@@ -430,7 +430,7 @@ pub fn alter_storage(
     let r = Request::operation(op("alterStorage"), &[cpc, image]).json(&body);
     let response = c.send(r?)?;
     let table = format!("{at:06X}  {}\n", inspect::count_altered(bytes.len()));
-    let plain = record(&[format!("{at:06X}"), format!("{:X}", bytes.len())]);
+    let plain = record(&[format!("{at:06X}"), bytes.len().to_string()]);
     Ok(End::ok(Value::Null, table, plain).with("status", response.status))
 }
 
