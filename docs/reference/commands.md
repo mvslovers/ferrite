@@ -1247,7 +1247,8 @@ PowerShell and cmd.exe; a path with `$`, a backtick, a typographic quotation
 mark or more than one `%` cannot be written for both, and the command is then
 PowerShell's, and says so. FE0001E: the import failed, no CPC directory was
 written, and why; so ends the import of a file that has no device statement
-which Ferrite can take over, as one that is no Hercules configuration. The exit
+which Ferrite can take over, as one that is no Hercules configuration, with the
+devices that were left out and why. The exit
 code is 0 without warnings, 4 with them, 1 for a failure.
 
 | Option | Default | Meaning |

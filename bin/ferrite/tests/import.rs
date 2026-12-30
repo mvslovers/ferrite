@@ -530,7 +530,23 @@ fn a_file_without_a_device_is_refused() {
     import("# A title\n\nWhat it is, in a few words.\n\n```sh\ncargo build --release\n```\n");
     import("");
     // Words that are hexadecimal digits begin no device statement.
-    import("A file of text.\nAdd nothing to it.\n");
+    let error = import("A file of text.\nAdd nothing to it.\n");
+    assert!(error.contains("a.cnf:2: Add nothing to it."), "{error}");
+    let error = import(&"A file of text.\n".repeat(12));
+    assert_eq!(error.matches("A file of text.").count(), 10, "{error}");
+    assert!(error.ends_with("and 2 more\n"), "{error}");
+    // A configuration whose devices are all left out: which, and why.
+    let error = import("ARCHMODE S/370\n0009 3215-X\n0700 HTTP\n");
+    for left_out in [
+        "a.cnf:2: 0009 3215-X\n        3215-X: no device type the import knows: left out",
+        "a.cnf:3: 0700 HTTP\n",
+    ] {
+        assert!(error.contains(left_out), "{left_out}:\n{error}");
+    }
+    assert!(
+        !error.contains("is it a Hercules configuration?"),
+        "{error}"
+    );
     let error = import("ARCHMODE S/370\nINCLUDE none/devices.cnf\n");
     assert!(
         error.contains("a.cnf:2: INCLUDE none/devices.cnf: no such file"),
@@ -556,6 +572,18 @@ fn a_wrong_line_and_the_help() {
         (
             &["hercules", "a", "b", "150"],
             "150: one word too many after the configuration and the directory",
+        ),
+        (
+            &["hercules", "a", "--port-offset"],
+            "--port-offset: its value is missing",
+        ),
+        (
+            &["hercules", "a", "--port-offset", "x"],
+            "--port-offset x: an offset from 0 to 65535",
+        ),
+        (
+            &["hercules", "a", "--port-offset", "1", "--free-ports"],
+            "--port-offset and --free-ports: one of them, once",
         ),
     ] {
         let out = ferrite(&[&["import"], args].concat());

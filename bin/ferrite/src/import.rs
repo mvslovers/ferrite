@@ -78,9 +78,14 @@ example:
   ferrite import hercules tk5/conf/tk5.cnf MYTK5 --load 390
   ferrite run MYTK5";
 
-/// The usage as the error of a line that is wrong: what is wrong first.
+/// The usage below the error of a line that is wrong.
+fn usage() -> String {
+    format!("{USAGE}\nwhat each is for: ferrite import --help")
+}
+
+/// The error of a line that is wrong: what is wrong, then the usage.
 fn wrong(what: &str) -> String {
-    format!("{what}\n{USAGE}\nwhat each is for: ferrite import --help")
+    format!("{what}\n{}", usage())
 }
 
 /// The message of a note's kind.
@@ -575,7 +580,7 @@ fn arguments(args: &[String]) -> Result<Arguments, String> {
             "--rc" => rc = Some(PathBuf::from(value(a, &mut it)?)),
             "--name" => name = Some(value(a, &mut it)?),
             "--base" => base = Some(PathBuf::from(value(a, &mut it)?)),
-            o if ports_option(o, &mut it, &mut ports, USAGE)? => {}
+            o if ports_option(o, &mut it, &mut ports, &usage())? => {}
             o if o.starts_with("--") => return Err(wrong(&format!("{o}: no such option"))),
             _ => positional.push(a.clone()),
         }
@@ -630,17 +635,30 @@ fn hercules(args: &[String]) -> Result<ExitCode, String> {
 }
 
 /// The error of a file that gives the CPC no device: most often it is no
-/// Hercules configuration. An INCLUDE that was not found is told, as the
-/// devices may be in its file.
+/// Hercules configuration. Told are the devices left out, with the reason,
+/// and an INCLUDE that was not found, as the devices may be in its file: of
+/// a long text whose lines read as devices, the first ten.
 fn no_device(cpc: &Cpc, configuration: &Path) -> String {
     let mut text = format!(
-        "{}: no device statement in it that Ferrite can take over: is it a Hercules \
-         configuration? A device statement is a line with a device's number and type, \
-         such as `0150 3350 dasd/mvsres.3350`",
+        "{}: no device statement in it that Ferrite can take over",
         configuration.display()
     );
-    for n in cpc.notes.iter().filter(|n| n.kind == Kind::NoFile) {
+    let notes: Vec<&Note> = cpc
+        .notes
+        .iter()
+        .filter(|n| matches!(n.kind, Kind::NoFile | Kind::NotModelled))
+        .collect();
+    if !notes.iter().any(|n| n.kind == Kind::NotModelled) {
+        text.push_str(
+            ": is it a Hercules configuration? A device statement is a line with a device's \
+             number and type, such as `0150 3350 dasd/mvsres.3350`",
+        );
+    }
+    for n in notes.iter().take(10) {
         let _ = write!(text, "\n{}", told(n, &cpc.base));
+    }
+    if let Some(more @ 1..) = notes.len().checked_sub(10) {
+        let _ = write!(text, "\nand {more} more");
     }
     text
 }

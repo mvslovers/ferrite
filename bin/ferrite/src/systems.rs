@@ -174,7 +174,9 @@ pub(crate) fn ports_option<'a>(
         match a {
             "--free-ports" => Choice::Free,
             "--port-offset" => {
-                let n = args.next().ok_or(usage)?;
+                let n = args
+                    .next()
+                    .ok_or_else(|| format!("--port-offset: its value is missing\n{usage}"))?;
                 Choice::Offset(n.parse().map_err(|_| {
                     format!("--port-offset {n}: an offset from 0 to 65535\n{usage}")
                 })?)
