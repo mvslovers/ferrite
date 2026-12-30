@@ -24,6 +24,8 @@ use std::time::Duration;
 
 use ferrite_devices::ibm2703::{Call, Line};
 
+use crate::listen;
+
 /// How long a leased line waits before it calls its other end again.
 pub const RETRY: Duration = Duration::from_secs(1);
 
@@ -51,8 +53,8 @@ pub fn serve(line: Arc<Line>, endpoints: Endpoints) {
     for listener in endpoints.listen {
         let line = Arc::clone(&line);
         thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
+            loop {
+                let (stream, _) = listen::accept(&listener);
                 match line.call() {
                     Some(call) => carry(call, stream),
                     // A call there, or a switched line that does not

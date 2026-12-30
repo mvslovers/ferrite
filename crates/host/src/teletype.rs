@@ -35,6 +35,7 @@ use std::time::Duration;
 
 use ferrite_devices::ibm2703::{Call, Line, twx};
 
+use crate::listen;
 use crate::telnet::{self, Event, Parser};
 
 /// The character that ends a line on the client's Enter.
@@ -224,10 +225,8 @@ pub const BUSY: &[u8] = b"\r\nBUSY: no line answers\r\n";
 /// line that answers, with that line's terminal.
 pub fn serve(listener: TcpListener, lines: Vec<(Arc<Line>, Station)>) {
     thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else {
-                continue;
-            };
+        loop {
+            let (mut stream, _) = listen::accept(&listener);
             let answered = lines
                 .iter()
                 .find_map(|(line, t)| line.call().map(|call| (call, t.clone())));

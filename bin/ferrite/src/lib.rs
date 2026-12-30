@@ -3081,7 +3081,8 @@ fn device_server(
     std::thread::Builder::new()
         .name("device-server".into())
         .spawn(move || {
-            for stream in listener.incoming().flatten() {
+            loop {
+                let (stream, _) = listen::accept(&listener);
                 let (drives, tell) = (Arc::clone(&drives), Arc::clone(&tell));
                 let _ = stream.set_nodelay(true);
                 let Ok(reader) = stream.try_clone() else {

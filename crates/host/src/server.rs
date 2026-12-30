@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 use ferrite_devices::ds3270::{Attributes, reply_attributes, reply_codes, reply_size};
 
 use crate::linecon::{self, LineConsole};
+use crate::listen;
 use crate::menu::{self, Choice};
 use crate::outbox::{self, Unread, outbox};
 use crate::tn3270::{Connection, Inbound, Request, frame, is_reply};
@@ -637,7 +638,8 @@ pub fn serve<T: From<Event> + Send + 'static>(
     events: Sender<T>,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
+        loop {
+            let (stream, _) = listen::accept(&listener);
             let registry = Arc::clone(&registry);
             let events = events.clone();
             thread::spawn(move || {

@@ -38,6 +38,7 @@ use std::time::{Duration, Instant};
 use ferrite_devices::ctca::{Event, Link, Receiver};
 use ferrite_devices::ctce::{self, HEADER, Hello, MAX_DATA};
 
+use crate::listen::PAUSE;
 use crate::outbound::Outbound;
 
 /// Where a side is and whom it talks to.
@@ -218,6 +219,9 @@ fn listen(shared: &Arc<Shared>, tx: &Sender<Message>) {
                 .name("ctce reader".into())
                 .spawn(move || accepted(&shared, &tx, stream, from));
         }
+        // An error that lasts, as without a free file descriptor, would come
+        // again at once from the next listener.
+        thread::sleep(PAUSE);
     }
 }
 

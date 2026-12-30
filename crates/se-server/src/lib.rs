@@ -576,10 +576,15 @@ fn on_its_thread(loopback: TcpListener) -> io::Result<mpsc::Sender<(Arc<Se>, Arc
     Ok(start)
 }
 
+/// How long the SE waits when a listener gives no connection but an error.
+const ACCEPT_PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// Serves each connection to `listener` on a thread of its own.
 fn accept(listener: &TcpListener, se: &Arc<Se>, http: &Arc<http::Http>) {
     loop {
         let Ok(stream) = listen::accept(listener) else {
+            // It can fail for long, as without a free file descriptor.
+            std::thread::sleep(ACCEPT_PAUSE);
             continue;
         };
         let se = Arc::clone(se);

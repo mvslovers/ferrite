@@ -8,7 +8,10 @@
 //! host without it is served at 127.0.0.1 alone.
 
 use std::collections::BTreeSet;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
+use std::io::{self, ErrorKind};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+use std::thread;
+use std::time::Duration;
 
 /// The name of both loopback addresses, in any case of its letters.
 pub const LOCALHOST: &str = "localhost";
@@ -16,6 +19,36 @@ pub const LOCALHOST: &str = "localhost";
 /// How often port 0 takes another free port, as ::1 does not have the one
 /// that is free on 127.0.0.1.
 const TRIES: usize = 16;
+
+/// How long a server waits when its listener gives no connection but an
+/// error.
+pub const PAUSE: Duration = Duration::from_millis(250);
+
+/// The next connection to `listener`, waited for. An error is not told, and
+/// `listener` is asked again after a [`PAUSE`], as the error can last: without
+/// a free file descriptor each call gives it at once.
+pub fn accept(listener: &TcpListener) -> (TcpStream, SocketAddr) {
+    accepted(|| listener.accept(), || thread::sleep(PAUSE))
+}
+
+/// What `accept` gives at last, with a `pause` after each error that is not
+/// of one connection alone.
+fn accepted<T>(mut accept: impl FnMut() -> io::Result<T>, mut pause: impl FnMut()) -> T {
+    loop {
+        match accept() {
+            Ok(connection) => return connection,
+            // The client went before it was accepted; the next one may wait.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    ErrorKind::ConnectionAborted
+                        | ErrorKind::ConnectionReset
+                        | ErrorKind::Interrupted
+                ) => {}
+            Err(_) => pause(),
+        }
+    }
+}
 
 /// The listeners of one `bind` and port.
 #[derive(Debug)]
@@ -154,6 +187,27 @@ mod tests {
             let (_, peer) = listener.accept().unwrap();
             assert_eq!(peer, client.local_addr().unwrap());
         }
+    }
+
+    /// Each error that can last has its pause, one of a single connection
+    /// none.
+    #[test]
+    fn an_error_that_lasts_is_not_asked_again_at_once() {
+        let mut answers = [
+            Err(ErrorKind::Other),
+            Err(ErrorKind::ConnectionAborted),
+            Err(ErrorKind::OutOfMemory),
+            Ok(7),
+            Ok(8),
+        ]
+        .into_iter();
+        let mut pauses = 0;
+        let got = accepted(
+            || answers.next().unwrap().map_err(io::Error::from),
+            || pauses += 1,
+        );
+        assert_eq!((got, pauses), (7, 2));
+        assert_eq!(answers.next(), Some(Ok(8)));
     }
 
     #[test]
