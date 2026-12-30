@@ -1,4 +1,4 @@
-$ tar xzf ferrite-1.2.0-x86_64-unknown-linux-musl.tar.gz
-$ cd ferrite-1.2.0-x86_64-unknown-linux-musl
+$ tar xzf ferrite-1.2.1-x86_64-unknown-linux-musl.tar.gz
+$ cd ferrite-1.2.1-x86_64-unknown-linux-musl
 $ ls
 LICENSE  THIRD-PARTY-LICENSES.txt  ferrite  ferritectl
