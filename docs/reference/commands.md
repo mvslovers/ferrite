@@ -1958,7 +1958,7 @@ basic mode. Where the CPC cannot be read, the command is not sent.
 | `display psw\|gpr\|cr\|fpr\|prefix\|timer\|ckc [cpu N]` | `displayRegisters` of the set | The console's lines; the records as above |
 | `alter psw\|gpr\|cr\|fpr\|prefix\|timer\|ckc [R] HEX ... [cpu N]` | `displayRegisters`, then `alterRegisters` with the whole set, its registers from R replaced by the values (the API alters a set); the CPU stopped | FE0322I's text: the registers altered, as they hold after it. A register R the set does not have, or more values than registers from R, is exit code 1 with nothing altered |
 | `display storage absolute\|real\|virtual ADDR[.LEN] [cpu N]` | `displayStorage` | The console's lines of sixteen bytes, in hex and EBCDIC, but for the real and absolute addresses, which the SE does not give; a line `beyond storage` (`, or without a real address` for a virtual one) where the SE's bytes end before LEN. With `--plain` a record a line: `address hex` |
-| `alter storage absolute\|real\|virtual ADDR HEX [cpu N]` | `alterStorage`; every CPU stopped | `ADDR  n bytes altered`, n in decimal. With `--plain`: `address count`, both hexadecimal |
+| `alter storage absolute\|real\|virtual ADDR HEX [cpu N]` | `alterStorage`; every CPU stopped | `ADDR  n bytes altered`, n in decimal. With `--plain`: `address count`, the address hexadecimal, the count decimal |
 | `display key ADDR[.LEN]` | `displayKeys` | The console's lines, one a 2K block; `beyond storage` where the keys end before LEN. With `--plain`: `address key` |
 | `alter key ADDR KEY ...` | `alterKeys`; every CPU stopped | The keys altered, in `display key`'s lines and records |
 | `compare` | `listCompares` | FE0317I's lines: each compare with its matches, or `no compare is set` |
