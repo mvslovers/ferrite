@@ -175,7 +175,9 @@ fn listed(dir: &CpcDirectory, slot: &str) -> Vec<api::Device> {
     let Ok(stored) = ferrite_se::iocds::read(&text) else {
         return Vec::new();
     };
-    let backends = dir.emio.devices().unwrap_or_default();
+    // Not `devices()`, which refuses a file changed since the power-on reset
+    // to two entries for one device: the others are listed all the same.
+    let backends: BTreeMap<u16, &Backend> = dir.emio.entries().collect();
     let images = image_numbers(&dir.emio);
     let iocds = &stored.iocds;
     let mut all: Vec<api::Device> = iocds
@@ -195,7 +197,7 @@ fn listed(dir: &CpcDirectory, slot: &str) -> Vec<api::Device> {
             ),
             attached: None,
             not_attached: None,
-            backend: backends.get(&d.number).map(Backend::name),
+            backend: backends.get(&d.number).map(|b| b.name()),
             ready: None,
             lu: None,
             session: None,
@@ -793,6 +795,48 @@ mod tests {
             r("/home/f/cpcs/mvs"),
             ("host".into(), "/home/f/cpcs/mvs".into())
         );
+    }
+
+    /// Two entries for one device, which the power-on reset refuses, leave
+    /// the other devices their backends.
+    #[test]
+    fn the_backends_are_listed_beside_two_entries_for_one_device() {
+        let path = std::env::temp_dir().join(format!("ferrite-se-listed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(path.join("iocds")).unwrap();
+        std::fs::write(path.join("cpc.toml"), "name = \"TEST\"\nstorage = 1\n").unwrap();
+        let entry = |n: &str, backend: &str| {
+            format!("[device.\"{n}\"]\nbackend = \"{backend}\"\npath = \"{n}.txt\"\n")
+        };
+        let emio = [
+            entry("E", "print-file"),
+            entry("00E", "print-file"),
+            entry("00C", "card-reader"),
+        ];
+        std::fs::write(path.join("emio.toml"), emio.concat()).unwrap();
+        let source = concat!(
+            "         CHPID PATH=((00,0,0)),TYPE=BY\n",
+            "         CNTLUNIT CUNUMBR=000,PATH=00,SHARED=N,UNIT=2821,              X\n",
+            "               UNITADD=((00,64))\n",
+            "         IODEVICE ADDRESS=00C,UNIT=3505,CUNUMBR=000\n",
+            "         IODEVICE ADDRESS=00E,UNIT=1403,CUNUMBR=000\n",
+        );
+        std::fs::write(path.join("iocds/A0.iocp"), source).unwrap();
+        let dir = CpcDirectory::open(&path).unwrap();
+        let now = ferrite_se::iocds::now();
+        ferrite_se::iocds::build(&dir, "A0", "test", now).unwrap();
+        let all: Vec<_> = listed(&dir, "A0")
+            .into_iter()
+            .map(|d| (d.number.0, d.backend))
+            .collect();
+        assert_eq!(
+            all,
+            [
+                ("00C".into(), Some("card-reader".into())),
+                ("00E".into(), Some("print-file".into())),
+            ]
+        );
+        std::fs::remove_dir_all(&path).unwrap();
     }
 
     fn checked(json: serde_json::Value) -> Result<FaultState, Vec<String>> {
