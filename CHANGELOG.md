@@ -3,6 +3,25 @@
 What is new in each version of Ferrite, the latest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `ferritectl do <cpc> alter storage` with `--plain` gives the count of bytes
+  in decimal, as without it. It was hexadecimal, so that 16 bytes were `10`.
+  A script that reads the count has to be changed if it alters 10 bytes or
+  more at once.
+
+### Fixed
+
+- FE0808E, for a CPC process of another version than its Support Element,
+  no longer says that the process speaks version 0 of the control
+  connection. It gives the process's answer, which names both versions, and
+  the API's `cpc_protocol` is left out, as the SE does not know it.
+- The Support Element's answer 426, to a request for the events or a display
+  that asks for no WebSocket, has `Connection: Upgrade` beside `Upgrade`, as
+  RFC 9110 asks for.
+
 ## [1.2.0] - 2026-12-29
 
 ### Added
