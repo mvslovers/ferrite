@@ -960,6 +960,22 @@ pub enum Backend {
 /// The longest `pause` of a `socket-punch`, in seconds.
 pub const LONGEST_PAUSE: u32 = 3600;
 
+/// The host and the port of `host:port`, the `connect` of a `socket-punch`:
+/// an IPv6 address without its brackets, as a name service takes it. The
+/// port is what follows the last colon, so `fe80::1:2` is port 2 of `fe80::1`.
+pub fn host_and_port(address: &str) -> Option<(&str, u16)> {
+    let (host, port) = address.rsplit_once(':')?;
+    let port = port.parse().ok().filter(|p| *p > 0)?;
+    if !is_host(host) {
+        return None;
+    }
+    let bare = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .filter(|h| h.contains(':'));
+    Some((bare.unwrap_or(host), port))
+}
+
 /// Whether `host` can be the host of `host:port`: a name, or an address. One
 /// with a colon is an IPv6 address, in brackets or without, or else what is
 /// left of one that was given without its port.
@@ -999,9 +1015,7 @@ impl Backend {
             return Err("a socket-punch has exactly one of connect and port".into());
         }
         if let Some(address) = connect
-            && !address.rsplit_once(':').is_some_and(|(host, port)| {
-                is_host(host) && port.parse::<u16>().is_ok_and(|p| p > 0)
-            })
+            && host_and_port(address).is_none()
         {
             return Err(format!("connect {address:?} is not host:port"));
         }
@@ -1170,6 +1184,11 @@ impl Serialize for Emio {
     }
 }
 
+/// The device number a key of `emio.toml` gives, 000 to FFF.
+fn device_number(key: &str) -> Option<u16> {
+    u16::from_str_radix(key, 16).ok().filter(|n| *n <= 0xFFF)
+}
+
 impl Emio {
     /// The device numbers of the entries of the image `image`, folded to
     /// upper case first.
@@ -1182,18 +1201,31 @@ impl Emio {
             .collect()
     }
 
-    /// The backends by device number.
+    /// The backends by device number. Two entries for one device, as `00E`
+    /// and `E`, are an error: which of them is meant, nobody can tell.
     pub fn devices(&self) -> Result<BTreeMap<u16, Backend>, String> {
+        let mut devices = BTreeMap::new();
+        let mut keys: BTreeMap<u16, &str> = BTreeMap::new();
+        for (k, v) in &self.device {
+            let n = device_number(k)
+                .ok_or_else(|| format!("emio.toml: device number {k:?} is not 000 to FFF"))?;
+            if let Some(first) = keys.insert(n, k) {
+                return Err(format!(
+                    "emio.toml: two entries for device {n:03X}, [device.{first:?}] and \
+                     [device.{k:?}]: remove one of them"
+                ));
+            }
+            devices.insert(n, v.clone());
+        }
+        Ok(devices)
+    }
+
+    /// Every entry with a device number, also where [`Self::devices`]
+    /// refuses the file: for who asks which files are named.
+    pub fn entries(&self) -> impl Iterator<Item = (u16, &Backend)> {
         self.device
             .iter()
-            .map(|(k, v)| {
-                u16::from_str_radix(k, 16)
-                    .ok()
-                    .filter(|n| *n <= 0xFFF)
-                    .map(|n| (n, v.clone()))
-                    .ok_or_else(|| format!("emio.toml: device number {k:?} is not 000 to FFF"))
-            })
-            .collect()
+            .filter_map(|(k, v)| Some((device_number(k)?, v)))
     }
 }
 
@@ -1649,6 +1681,47 @@ mod tests {
             let e = read(keys).unwrap_err();
             assert!(e.contains(why), "{keys}: {e}");
         }
+    }
+
+    #[test]
+    fn the_host_and_the_port_of_an_address() {
+        for (address, host, port) in [
+            ("localhost:3505", "localhost", 3505),
+            ("10.0.0.1:1", "10.0.0.1", 1),
+            ("[::1]:3505", "::1", 3505),
+            ("[fe80::1%eth0]:3505", "fe80::1%eth0", 3505),
+            ("fe80::1%eth0:3505", "fe80::1%eth0", 3505),
+            ("fe80::1:2", "fe80::1", 2),
+        ] {
+            assert_eq!(host_and_port(address), Some((host, port)), "{address}");
+        }
+        assert_eq!(host_and_port("[::1]"), None);
+    }
+
+    /// One device has one entry, however its number is written.
+    #[test]
+    fn two_entries_for_one_device() {
+        let read = |keys: [&str; 2]| {
+            let entry = |k| format!("[device.\"{k}\"]\nbackend = \"print-file\"\npath = \"{k}\"\n");
+            toml::from_str::<Emio>(&keys.map(entry).concat()).unwrap()
+        };
+        for (keys, why) in [
+            (
+                ["E", "00E"],
+                "emio.toml: two entries for device 00E, [device.\"00E\"] and [device.\"E\"]: \
+                 remove one of them",
+            ),
+            (
+                ["0c7", "0C7"],
+                "emio.toml: two entries for device 0C7, [device.\"0C7\"] and [device.\"0c7\"]: \
+                 remove one of them",
+            ),
+        ] {
+            let emio = read(keys);
+            assert_eq!(emio.devices().unwrap_err(), why);
+            assert_eq!(emio.entries().count(), 2);
+        }
+        assert_eq!(read(["E", "00F"]).devices().unwrap().len(), 2);
     }
 
     #[test]

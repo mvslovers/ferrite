@@ -9,6 +9,7 @@ use scratch::Scratch;
 use std::path::Path;
 use std::sync::mpsc::channel;
 
+use ferrite::socket_punch::Endpoint;
 use ferrite::{SlotChoice, power_on_reset_with};
 use ferrite_se::config::CpcDirectory;
 
@@ -204,6 +205,66 @@ fn a_port_for_decks_at_another_device_is_told() {
             "FE0104W device 0C0: its backend in emio.toml is socket-reader, for a card reader, \
              not for a 3277: passed over, no deck comes or goes",
         ]
+    );
+}
+
+/// A device that is not attached for its type gets that one message.
+#[test]
+fn a_port_for_decks_at_a_device_not_modelled_is_told_once() {
+    let dir = Scratch::new("entries-not-modelled");
+    let emio = "[device.\"0C0\"]\nbackend = \"socket-reader\"\nport = 47014\n";
+    cpc(&dir, &[&print_file("00E"), emio].concat());
+    let mut iocp = source(&["00E"]);
+    iocp += "         CNTLUNIT CUNUMBR=001,PATH=00,SHARED=N,UNIT=3705,              X\n";
+    iocp += "               UNITADD=((C0,1))\n";
+    iocp += "         IODEVICE ADDRESS=0C0,UNIT=3705,CUNUMBR=001\n";
+    slot(&dir, "A0", &iocp);
+    let opened = CpcDirectory::open(&dir).unwrap();
+    let (reports, _received) = channel();
+    let on = ferrite::power_on_reset(&opened, "default", reports).unwrap();
+    let told: Vec<String> = on.notes.iter().map(ToString::to_string).collect();
+    let told: Vec<&String> = told.iter().filter(|n| n.contains("0C0")).collect();
+    assert_eq!(
+        told,
+        ["FE0103W device 0C0: UNIT=3705 is not modelled yet, not attached"]
+    );
+}
+
+#[test]
+fn two_entries_for_one_device_refuse_the_start() {
+    let dir = Scratch::new("entries-two");
+    cpc(&dir, &[print_file("E"), print_file("00E")].concat());
+    let (reports, _received) = channel();
+    let opened = CpcDirectory::open(&dir).unwrap();
+    let refused = ferrite::power_on_reset(&opened, "default", reports).err();
+    assert_eq!(
+        refused.as_deref(),
+        Some(
+            "emio.toml: two entries for device 00E, [device.\"00E\"] and [device.\"E\"]: remove \
+             one of them"
+        )
+    );
+    assert!(!dir.join("prtE.txt").exists() && !dir.join("prt00E.txt").exists());
+}
+
+/// An IPv6 address without brackets: the messages show which part is the
+/// port.
+#[test]
+fn the_address_a_punch_connects_to_is_shown_with_its_port() {
+    let dir = Scratch::new("entries-connect");
+    cpc(
+        &dir,
+        "[device.\"00D\"]\nbackend = \"socket-punch\"\nconnect = \"fe80::1:2\"\n",
+    );
+    let mut iocp = source(&[]);
+    iocp += "         IODEVICE ADDRESS=00D,UNIT=2540P,CUNUMBR=000\n";
+    slot(&dir, "A0", &iocp);
+    let (reports, _received) = channel();
+    let opened = CpcDirectory::open(&dir).unwrap();
+    let on = ferrite::power_on_reset(&opened, "default", reports).unwrap();
+    assert_eq!(
+        on.socket_punches[0].endpoint,
+        Endpoint::Connect("[fe80::1]:2".into())
     );
 }
 

@@ -3,6 +3,28 @@
 What is new in each version of Ferrite, the latest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Two entries of `emio.toml` for one device, as `[device."E"]` and
+  `[device."00E"]`, or `[device."0c7"]` and `[device."0C7"]`, are an error
+  that names both. Before, one of the two was taken and the other passed over
+  without a word. **A CPC with two such entries started until now and does
+  not any more:** remove the one that was passed over, the one with more
+  leading zeros (`00E`), or else the one with capital letters (`0C7`).
+
+### Fixed
+
+- `connect` of a `socket-punch` takes the name of an interface in an IPv6
+  address in brackets, `[fe80::1%eth0]:3505`. The CPC started with it, and
+  the punch never found the address.
+- The messages of a `socket-punch` with `connect` write an IPv6 address in
+  brackets, also where `emio.toml` has none. So FE0209I shows that
+  `fe80::1:2` is port 2 of `fe80::1`.
+- A `socket-reader` or `socket-punch` entry of a device whose type Ferrite
+  does not model is told of once, by FE0103W, and no longer by FE0104W too.
+
 ## [1.2.0] - 2026-12-29
 
 ### Added

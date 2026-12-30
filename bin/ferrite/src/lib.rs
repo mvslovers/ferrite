@@ -4707,6 +4707,7 @@ pub fn power_on_reset_with(
     // The disks that write shadow files, for FE0110I (D133).
     let mut shadows: Vec<Shadowed> = Vec::new();
     let mut unattached: BTreeMap<u16, String> = BTreeMap::new();
+    let mut not_modelled = BTreeSet::new();
     let mut mounted: BTreeMap<u16, ferrite_control::MediumState> = BTreeMap::new();
     let mut offloads = ByDevice::default();
     let mut faults = ByDevice::default();
@@ -5679,7 +5680,12 @@ pub fn power_on_reset_with(
                 }) = backend
                 {
                     let endpoint = match (connect, port) {
-                        (Some(address), _) => Endpoint::Connect(address.clone()),
+                        (Some(address), _) => Endpoint::Connect(
+                            // An IPv6 address in brackets, so that the
+                            // messages show which part is the port.
+                            ferrite_se::config::host_and_port(address)
+                                .map_or_else(|| address.clone(), |(h, p)| listen::address(h, p)),
+                        ),
                         (None, port) => Endpoint::Listen(bind.clone(), port.unwrap_or_default()),
                     };
                     let (device, sending) = socket_punch::punch(
@@ -5858,6 +5864,7 @@ pub fn power_on_reset_with(
                     format!("device {:03X}: {why}, not attached", d.number),
                 ));
                 unattached.insert(d.number, why);
+                not_modelled.insert(d.number);
                 continue;
             }
         };
@@ -6030,7 +6037,7 @@ pub fn power_on_reset_with(
     machine.start_writers();
     notes.extend(shadow_notes(&shadows));
     notes.extend(entries::without_file(&iocds, &backends));
-    notes.extend(entries::no_deck(&iocds, &backends));
+    notes.extend(entries::no_deck(&iocds, &backends, &not_modelled));
     notes.extend(entries::left_over(dir, slot, &iocds, &backends));
     // The device server of this CPC's drives (D135).
     if let Some(server) = &dir.cpc.device_server {

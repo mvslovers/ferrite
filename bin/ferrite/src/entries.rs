@@ -140,10 +140,20 @@ pub fn without_file(iocds: &Iocds, backends: &BTreeMap<u16, Backend>) -> Vec<Mes
 /// FE0104W for each device of `iocds` that is no card reader and whose
 /// entry in `backends` is a `socket-reader`, or no card punch with a
 /// `socket-punch`: nothing listens on the port or connects, which only the
-/// other end would notice. A punch or a printer is [`without_file`]'s.
-pub fn no_deck(iocds: &Iocds, backends: &BTreeMap<u16, Backend>) -> Vec<Message> {
+/// other end would notice. A punch or a printer is [`without_file`]'s, and
+/// of a device of `not_modelled` FE0103W has said that it is not attached.
+pub fn no_deck(
+    iocds: &Iocds,
+    backends: &BTreeMap<u16, Backend>,
+    not_modelled: &BTreeSet<u16>,
+) -> Vec<Message> {
     let mut messages = Vec::new();
-    for d in iocds.devices.iter().filter(|d| d.address.is_some()) {
+    let attached = |n| !not_modelled.contains(n);
+    for d in iocds
+        .devices
+        .iter()
+        .filter(|d| d.address.is_some() && attached(&d.number))
+    {
         let Some(backend) = backends.get(&d.number) else {
             continue;
         };

@@ -101,6 +101,23 @@ fn a_library_s_files_by_their_kind() {
     let _ = std::fs::remove_dir_all(home(&d));
 }
 
+/// Two entries for one device, which the power-on reset refuses: a CPC that
+/// runs may hold the file of either, and of the other devices.
+#[test]
+fn a_file_of_two_entries_for_one_device_is_held() {
+    let entry = |n: &str, path: &str| {
+        format!("[device.\"{n}\"]\nbackend = \"print-file\"\npath = \"{path}\"\n")
+    };
+    let emio = [entry("E", "a"), entry("00E", "b"), entry("00F", "c")].concat();
+    let d = cpc("two-entries", &emio);
+    let on = Devices::of(&d, "TEST", true, None);
+    for (path, device) in [("a", "00E"), ("b", "00E"), ("c", "00F")] {
+        let by = on.holding(&d.path.join(path)).unwrap();
+        assert_eq!(by[0].device, DeviceNumber(device.into()), "{path}");
+    }
+    let _ = std::fs::remove_dir_all(home(&d));
+}
+
 #[test]
 fn what_the_devices_say() {
     let d = cpc(

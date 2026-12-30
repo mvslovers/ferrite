@@ -44,8 +44,9 @@ struct Named {
 
 impl Devices {
     /// The files `directory`'s devices name; `attached` if they hold them
-    /// now. A device whose number is no device number names nothing here:
-    /// the CPC refuses such a configuration at its power-on.
+    /// now. A device whose number is no device number names nothing here,
+    /// and of two entries for one device each names its files: the CPC
+    /// refuses such a configuration at its power-on.
     ///
     /// `states` are the devices as a CPC process of version 3 says them
     /// (D242 Q5), which then hold what it says: a device it did not
@@ -89,7 +90,7 @@ impl Devices {
                 name(PathBuf::from(&m.file), kind, None, n, writes);
             }
         }
-        for (n, backend) in directory.emio.devices().unwrap_or_default() {
+        for (n, backend) in directory.emio.entries() {
             if let Some(states) = &states {
                 let attached = states.get(&n).is_some_and(|s| s.attached);
                 // What these hold is told above.
@@ -111,13 +112,13 @@ impl Devices {
                     readonly,
                     ..
                 } => {
-                    let image = directory.resolve(&path);
+                    let image = directory.resolve(path);
                     // With shadow files the image is only read, and one
                     // of them written (D133); without, it is written
                     // unless it is read-only (D141).
                     let written = shadow.is_none() && !readonly;
                     if let Some(template) = shadow {
-                        let template = directory.resolve(&template);
+                        let template = directory.resolve(template);
                         for s in 1..=8 {
                             let shadow = name::shadow_name(&template, s);
                             let base = Some(lexical(&image));
@@ -126,18 +127,14 @@ impl Devices {
                     }
                     name(image, MediaKind::Dasd, None, n, written);
                 }
-                Backend::Tape { path, readonly, .. } => name(
-                    directory.resolve(&path),
-                    MediaKind::Tape,
-                    None,
-                    n,
-                    !readonly,
-                ),
+                Backend::Tape { path, readonly, .. } => {
+                    name(directory.resolve(path), MediaKind::Tape, None, n, !readonly)
+                }
                 Backend::CardReader { path, .. } | Backend::PunchFile { path, .. } => {
-                    name(directory.resolve(&path), MediaKind::Cards, None, n, true);
+                    name(directory.resolve(path), MediaKind::Cards, None, n, true);
                 }
                 Backend::PrintFile { path } => {
-                    name(directory.resolve(&path), MediaKind::Print, None, n, true)
+                    name(directory.resolve(path), MediaKind::Print, None, n, true)
                 }
                 _ => {}
             }

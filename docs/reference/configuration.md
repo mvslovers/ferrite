@@ -417,6 +417,11 @@ reported otherwise (FE0104W); of a punch or a printer without its file the
 same message says that its output is lost. Which backend a device type
 takes is in [devices](devices.md).
 
+A device has one entry. The number may be written without its leading
+zeros and with small letters, so `[device."E"]` and `[device."00E"]` are two
+entries for the device 00E: an error that names both, and the power-on reset
+is refused (FE0001E).
+
 An entry for a device that is not in the IOCDS is passed over. The
 power-on reset says so (FE0121W) if no other IOCDS slot of the CPC has the
 device either, as one `emio.toml` serves them all. The
@@ -500,7 +505,7 @@ The keys of the backends:
 | `lnode` | `tcpnje` | string | required | This side's node, 1 to 8 letters, digits, `@`, `#`, `$` (EBCDIC on the wire): the OPEN this side sends names it first, an OPEN the partner sends must name it second (Hercules' `LNODE`) |
 | `rnode` | `tcpnje` | string | required | The partner's node, the same way (Hercules' `RNODE`) |
 | `bufsize` | `ctct` | integer | `1024` | The bytes of its stream a Read on the address takes, 1 to 65527; its block is `bufsize` + 10 bytes (MVSDDT needs 1024) |
-| `connect` | `ctca`, `bsc-line`, `socket-punch` | string | none | The address (`host:port`) of another Ferrite's side to connect to, tried again every second; for `socket-punch` the address that takes the decks; for `bsc-line` only on a leased line (`switched = false`), the line's other end |
+| `connect` | `ctca`, `bsc-line`, `socket-punch` | string | none | The address (`host:port`) of another Ferrite's side to connect to, tried again every second; for `socket-punch` the address that takes the decks, an IPv6 one in brackets (`[::1]:3505`, `[fe80::1%eth0]:3505`): without them the port is what follows the last colon; for `bsc-line` only on a leased line (`switched = false`), the line's other end |
 | `eol` | `telnet-line` | string | `xoff` | What the client's Enter sends to the line: `xoff` (X-OFF, which ends the 2703's read), `cr` (carriage return), `cr-xoff` (both) |
 | `parity` | `telnet-line` | string | `mark` | The eighth bit of the characters typed: `mark` (always one, TCAM's TTYC), `space` (always zero), `even`, `odd` |
 | `answerback` | `telnet-line` | string | none | The answer-back the terminal sends when the line sends WRU, as the Teletype's answer-back drum; TOML escapes such as `\r` and `\u0011` give control characters |

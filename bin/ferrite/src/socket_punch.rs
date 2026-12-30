@@ -27,7 +27,7 @@
 use std::collections::VecDeque;
 use std::fs::OpenOptions;
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -39,7 +39,7 @@ use ferrite_devices::punch::CardPunch;
 use ferrite_devices::reader::Card;
 use ferrite_host::listen;
 use ferrite_host::tcpnje::keepalive;
-use ferrite_se::config::DeckFormat;
+use ferrite_se::config::{DeckFormat, host_and_port};
 use jiff::{Timestamp, tz::TimeZone};
 
 /// The cards that a punch keeps at most, in all its decks: as many as a
@@ -935,11 +935,42 @@ fn heard(mut stream: &TcpStream) -> io::Result<bool> {
 /// A connection to `address`: to the first of its addresses that takes one.
 fn connect(address: &str) -> Result<TcpStream, String> {
     let mut why = "the name has no address".to_string();
-    for at in address.to_socket_addrs().map_err(|e| e.to_string())? {
+    for at in resolve(address)? {
         match TcpStream::connect_timeout(&at, CONNECTING) {
             Ok(stream) => return Ok(stream),
             Err(e) => why = e.to_string(),
         }
     }
     Err(why)
+}
+
+/// The addresses of `address`, `host:port`. An IPv6 address is looked up
+/// without its brackets: std leaves one with the name of an interface
+/// (`[fe80::1%eth0]:3505`) to the host's name service, which takes none.
+fn resolve(address: &str) -> Result<impl Iterator<Item = SocketAddr>, String> {
+    let (host, port) =
+        host_and_port(address).ok_or_else(|| format!("{address} is not host:port"))?;
+    (host, port).to_socket_addrs().map_err(|e| e.to_string())
+}
+
+// The names of the interfaces are each system's own.
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    /// The interface of a link-local address by its name.
+    #[test]
+    fn an_address_with_the_name_of_its_interface() {
+        for address in ["[fe80::1%lo]:3505", "fe80::1%lo:3505"] {
+            let at: Vec<_> = resolve(address).unwrap().collect();
+            assert!(!at.is_empty(), "{address}");
+            for a in at {
+                let SocketAddr::V6(a) = a else {
+                    panic!("{address}: {a}");
+                };
+                assert_eq!((a.ip().to_string().as_str(), a.port()), ("fe80::1", 3505));
+                assert_ne!(a.scope_id(), 0, "{address}");
+            }
+        }
+    }
 }
