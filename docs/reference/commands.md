@@ -1231,13 +1231,24 @@ what is for information, its numbers ending in I, then the warnings, W.
 The files written are checked as `ferrite run` reads them, without opening
 a volume.
 
+The word `hercules` may be in any case. `ferrite import --help` says what
+each operand and option is for, with an example; a line that is wrong is
+answered with what is wrong and the usage (FE0001E).
+
 The last message says whether the import succeeded. FE0601I: it did, and
-with how many warnings, counted by their numbers; its last line is the next
-step, the `ferrite run` command for this CPC, and before it what may keep the
-CPC or its system from coming up: a port that is taken, a file that is missing,
-a device to load from that is missing or was not named. FE0001E: it failed, no
-CPC directory was written, and why. The exit code is 0 without warnings, 4 with
-them, 1 for a failure.
+with how many warnings, counted by their numbers, and the full path of the CPC
+directory; its last line is the next step, the `ferrite run` command for this
+CPC, and before it what may keep the CPC or its system from coming up: a port
+that is taken, a file that is missing, a device to load from that is missing or
+was not named. The command holds in any directory: it names a CPC of
+`$FERRITE_HOME/cpcs/` by its name, another one by its full path, in quotation
+marks where the shell would take the path apart. On Windows it is for
+PowerShell and cmd.exe; a path with `$`, a backtick, a typographic quotation
+mark or more than one `%` cannot be written for both, and the command is then
+PowerShell's, and says so. FE0001E: the import failed, no CPC directory was
+written, and why; so ends the import of a file that has no device statement
+which Ferrite can take over, as one that is no Hercules configuration. The exit
+code is 0 without warnings, 4 with them, 1 for a failure.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -1345,13 +1356,14 @@ it, where it was installed with another. What each facility is:
 
 ## `ferrite --help`
 
-Prints the commands on standard output, with exit code 0; `-h` is the
+Prints the build's line, as [`ferrite --version`](#ferrite---version), and
+below it the commands, on standard output, with exit code 0; `-h` is the
 same as `--help`. After a command, `ferrite <command> --help` prints
 that command's own lines, for `cpc`, `image`, `templates`, `systems`,
 `dasd` and `import`, and the whole for the others. It counts at any
-place of the line, and nothing else is then done. A line that is wrong
-is still answered with the commands as FE0001E, on standard error, with
-exit code 1.
+place of the line, and nothing else is then done. A line that is wrong,
+as `ferrite` alone, is answered with the same as FE0001E, on standard
+error, with exit code 1.
 
 ## `ferrite --version`
 
@@ -1626,7 +1638,9 @@ a step. FE0810E says each failure.
 
 The SE API's command-line client: it reads and changes one SE through its
 API ([openapi.yaml](../se-api/openapi.yaml)), over TCP to the SE's host
-and port. `ferritectl --help` lists the commands. The options stand before
+and port. `ferritectl --help` lists the commands, below the line of
+`--version`; `ferritectl` alone, a usage error, says that line too, on standard
+error. The options stand before
 or after the command, as `--name value` or `--name=value`, each at most
 once; after `--`, every word is the command's
 (`ferritectl do MVS1 -- /D --X`).
