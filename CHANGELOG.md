@@ -13,6 +13,8 @@ What is new in each version of Ferrite, the latest first. Versions follow
   without a word. **A CPC with two such entries started until now and does
   not any more:** remove the one that was passed over, the one with more
   leading zeros (`00E`), or else the one with capital letters (`0C7`).
+  `ferrite cpc check` and the `ferrite image` commands refuse such a file
+  too, and the Support Element does not take it from a client.
 - `ferritectl do <cpc> alter storage` with `--plain` gives the count of bytes
   in decimal, as without it. It was hexadecimal, so that 16 bytes were `10`.
   A script that reads the count has to be changed if it alters 10 bytes or
