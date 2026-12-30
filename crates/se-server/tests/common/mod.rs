@@ -788,7 +788,10 @@ impl control::Cpc for Fake {
                 if version != speaks {
                     return Err(Refused {
                         id: order.id,
-                        text: format!("the CPC speaks version {speaks}"),
+                        text: format!(
+                            "the service element speaks version {version} of the control \
+                             interface, the CPC version {speaks}"
+                        ),
                     });
                 }
                 ReplyKind::Hello {

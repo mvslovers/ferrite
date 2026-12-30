@@ -506,7 +506,8 @@ impl Se {
             all_stopped(&s.cpus)?;
             if s.held
                 .as_ref()
-                .is_some_and(|h| h.protocol < ALTER_KEYS_FROM)
+                .and_then(|h| h.protocol)
+                .is_some_and(|p| p < ALTER_KEYS_FROM)
             {
                 return Err(problem(
                     ProblemType::WrongState,

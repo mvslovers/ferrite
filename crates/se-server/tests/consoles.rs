@@ -126,6 +126,20 @@ fn a_cpc_process_of_the_version_before() {
         se.fakes.protocol.store(version, Ordering::SeqCst);
         se.reset();
         assert_eq!(se.state(), "incompatible", "{version}");
+        // Its version is known by the words of its refusal alone, which
+        // the message gives (FE0808E).
+        assert!(se.cpc().get("cpc_protocol").is_none(), "{version}");
+        let told = se.get("/api/v1/cpcs/TEST/hardware-messages").body;
+        assert_eq!(told[0]["id"], "FE0808E", "{told}");
+        let (own, before) = (control::VERSION, control::VERSION - 1);
+        assert_eq!(
+            told[0]["text"],
+            json!(format!(
+                "the CPC process does not take version {before} or {own} of the control \
+                 connection, those of this SE (the service element speaks version {own} of the \
+                 control interface, the CPC version {version}); only power off is offered"
+            ))
+        );
         assert_eq!(se.get(CONSOLES).body, json!([]));
     }
 }

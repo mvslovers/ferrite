@@ -550,8 +550,8 @@ fn not_ended(why: &str, progress: Option<&str>) -> api::Message {
 struct Held {
     cpc: Arc<dyn Link>,
     process: Option<Box<dyn Process>>,
-    /// The protocol's version it speaks.
-    protocol: u32,
+    /// The protocol's version it speaks; none where it refused the SE's.
+    protocol: Option<u32>,
     /// The address its TN3270 server bound, as its hello said (D241 Q4).
     tn3270: Option<String>,
     /// What the SE last heard of it.
@@ -846,7 +846,7 @@ impl Se {
             model: (!self.model.is_empty()).then(|| self.model.clone()),
             serial: self.serial.clone(),
             state: s.name.clone(),
-            cpc_protocol: s.held.as_ref().map(|h| h.protocol),
+            cpc_protocol: s.held.as_ref().and_then(|h| h.protocol),
             busy_job: s.busy_job.clone(),
             lockout_disruptive_tasks: Some(s.settings.lockout_disruptive_tasks),
             activation_profile: Some(s.settings.activation_profile().to_owned()),
@@ -1118,9 +1118,10 @@ impl Se {
         } = started;
         let hello = |version| self.order(&*cpc, OrderKind::Hello { version });
         // A CPC process speaks its own version alone (D241 Q3).
-        let hello = match hello(control::VERSION) {
-            Err(_) => hello(control::VERSION - 1),
-            said => said,
+        // The refusal of the SE's own version is the one told.
+        let (hello, refusal) = match hello(control::VERSION) {
+            Err(refused) => (hello(control::VERSION - 1), Some(refused.text)),
+            said => (said, None),
         };
         let status = match hello {
             Ok(ReplyKind::Hello { version, cpus, .. }) if SPOKEN.contains(&version) => {
@@ -1160,8 +1161,8 @@ impl Se {
                 console,
                 tn3270,
                 ..
-            }) => (version, console, tn3270),
-            _ => (0, None, None),
+            }) => (Some(version), console, tn3270),
+            _ => (None, None, None),
         };
         s.console = console;
         let news = News::new();
@@ -1194,14 +1195,23 @@ impl Se {
             None => {
                 s.cpus.clear();
                 s.name = CpcStateName::Incompatible;
+                let [own, before] = SPOKEN;
+                // A refusal gives the CPC's version in its words alone.
+                let why = match protocol {
+                    Some(version) => format!(
+                        "the CPC process speaks version {version} of the control connection, \
+                         this SE {before} and {own}"
+                    ),
+                    None => format!(
+                        "the CPC process does not take version {before} or {own} of the control \
+                         connection, those of this SE ({})",
+                        refusal.as_deref().unwrap_or("another reply than a hello's")
+                    ),
+                };
                 self.say_hardware(api::Message {
                     id: format!("FE{:04}E", number::INCOMPATIBLE),
                     severity: api::Severity::Error,
-                    text: format!(
-                        "the CPC process speaks version {protocol} of the control connection, \
-                         this SE {} and {}; only power off is offered",
-                        SPOKEN[1], SPOKEN[0]
-                    ),
+                    text: format!("{why}; only power off is offered"),
                     time: Some(crate::now()),
                     cpu: None,
                     device: None,
