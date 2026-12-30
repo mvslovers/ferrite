@@ -13,6 +13,10 @@ What is new in each version of Ferrite, the latest first. Versions follow
   without a word. **A CPC with two such entries started until now and does
   not any more:** remove the one that was passed over, the one with more
   leading zeros (`00E`), or else the one with capital letters (`0C7`).
+- `ferritectl do <cpc> alter storage` with `--plain` gives the count of bytes
+  in decimal, as without it. It was hexadecimal, so that 16 bytes were `10`.
+  A script that reads the count has to be changed if it alters 10 bytes or
+  more at once.
 
 ### Fixed
 
@@ -24,6 +28,14 @@ What is new in each version of Ferrite, the latest first. Versions follow
   `fe80::1:2` is port 2 of `fe80::1`.
 - A `socket-reader` or `socket-punch` entry of a device whose type Ferrite
   does not model is told of once, by FE0103W, and no longer by FE0104W too.
+- FE0808E, for a CPC process of another version than its Support Element,
+  no longer says that the process speaks version 0 of the control
+  connection. It gives the process's answer, which names both versions, and
+  the API's `cpc_protocol` is left out, as the SE does not know it. Where
+  the connection ended before an answer, it says that.
+- The Support Element's answer 426, to a request for the events or a display
+  that asks for no WebSocket, has `Connection: Upgrade` beside `Upgrade`, as
+  RFC 9110 asks for.
 
 ## [1.2.0] - 2026-12-29
 
