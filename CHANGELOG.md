@@ -3,7 +3,10 @@
 What is new in each version of Ferrite, the latest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.1] - 2026-12-31
+
+Faults and documents. Two changes may need a hand: two entries of `emio.toml` for
+one device, and a CPC of MVS/CE that you have already.
 
 ### Changed
 
@@ -28,7 +31,8 @@ What is new in each version of Ferrite, the latest first. Versions follow
   version first, in the line of `--version`.
 - `ferrite import --help` says what each operand and option is for, with an
   example. A line that is wrong is answered with what is wrong, not with the
-  usage alone.
+  usage alone; `ferrite cpc new` does so too for a `--port-offset` without its
+  value.
 - The last message of `ferrite import hercules`, FE0601I, gives the full path
   of the CPC directory, and a `ferrite run` command that holds in any
   directory that has none of the same name in it. Both were as typed, such as
