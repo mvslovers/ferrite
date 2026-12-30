@@ -3174,6 +3174,9 @@ components:
         Upgrade:
           description: "`websocket`"
           schema: { type: string }
+        Connection:
+          description: "`Upgrade`, and `close`, as the connection ends"
+          schema: { type: string }
         Sec-WebSocket-Version:
           description: "`13`"
           schema: { type: string }
@@ -3383,7 +3386,7 @@ components:
         model: { type: string, example: "3033" }
         serial: { type: string, example: "000001", description: "Digits 3 to 8 of cpc.toml's `cpu_id`, as STIDP stores them, `000001` by default; in every state, power off included" }
         state: { $ref: "#/components/schemas/CpcStateName" }
-        cpc_protocol: { type: integer, description: The version of the private protocol the CPC process speaks }
+        cpc_protocol: { type: integer, description: "The version of the private protocol the CPC process speaks; absent where it refused those of the SE (`incompatible`)" }
         busy_job: { type: string, description: "The disruptive job in progress, if any" }
         lockout_disruptive_tasks: { type: boolean, description: "Lock out disruptive tasks: the CPC's setting, which every console of the CPC applies to its own user's tasks (`x-ferrite-disruptive`); the SE refuses nothing for it" }
         activation_profile: { type: string, description: "The reset profile `activate` uses without `reset_profile`: `default` unless changeCpcSettings set another" }

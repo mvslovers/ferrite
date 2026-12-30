@@ -178,6 +178,9 @@ fn a_websocket_operation_without_the_upgrade_is_426() {
             let got = se.request("GET", target, headers, b"");
             assert_eq!(got.head.status, 426, "{target}");
             assert_eq!(got.head.headers.get("upgrade"), Some("websocket"));
+            // Both options: the upgrade's, and that the connection ends.
+            assert!(got.head.headers.has_token("connection", "upgrade"));
+            assert!(got.head.headers.has_token("connection", "close"));
             let version = got.head.headers.get("sec-websocket-version");
             assert_eq!(version, Some("13"));
             assert!(got.raw.is_empty());

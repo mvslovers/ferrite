@@ -78,13 +78,15 @@ pub struct Refused {
 }
 
 impl Refused {
-    /// The answer's head: a 426 names the upgrade and the version.
+    /// The answer's head: a 426 names the upgrade, with the connection
+    /// option that has to go with it (RFC 9110 section 7.8), and the version.
     pub fn response_head(&self) -> ResponseHead {
         let mut head = ResponseHead::new(self.status);
         match self.status {
             426 => {
                 head.headers
                     .add("Upgrade", "websocket")
+                    .add("Connection", "Upgrade")
                     .add("Sec-WebSocket-Version", "13");
             }
             405 => {
@@ -886,6 +888,8 @@ mod tests {
         }
         .response_head();
         assert_eq!(head.headers.get("sec-websocket-version"), Some("13"));
+        assert_eq!(head.headers.get("upgrade"), Some("websocket"));
+        assert!(head.headers.has_token("connection", "upgrade"));
     }
 
     #[test]
