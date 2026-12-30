@@ -31,7 +31,8 @@ What is new in each version of Ferrite, the latest first. Versions follow
   usage alone.
 - The last message of `ferrite import hercules`, FE0601I, gives the full path
   of the CPC directory, and a `ferrite run` command that holds in any
-  directory. Both were as typed, such as `mvs`.
+  directory that has none of the same name in it. Both were as typed, such as
+  `mvs`.
 - `ferrite import hercules` refuses a file that has no device statement which
   Ferrite can take over, with exit code 1, and writes no CPC. A text file made
   a CPC with a card reader alone before, and the import "succeeded".

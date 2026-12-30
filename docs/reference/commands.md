@@ -1240,7 +1240,8 @@ with how many warnings, counted by their numbers, and the full path of the CPC
 directory; its last line is the next step, the `ferrite run` command for this
 CPC, and before it what may keep the CPC or its system from coming up: a port
 that is taken, a file that is missing, a device to load from that is missing or
-was not named. The command holds in any directory: it names a CPC of
+was not named. The command holds in any directory that has none of the same name in
+it, as `ferrite run` takes a directory that is there first: it names a CPC of
 `$FERRITE_HOME/cpcs/` by its name, another one by its full path, in quotation
 marks where the shell would take the path apart. On Windows it is for
 PowerShell and cmd.exe; a path with `$`, a backtick, a typographic quotation

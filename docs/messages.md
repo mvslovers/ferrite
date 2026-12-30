@@ -172,7 +172,7 @@ over: most often it is no Hercules configuration.
 
 | Message | Text |
 |---|---|
-| FE0601I | The last message: the import succeeded, with how many warnings to look at or without any, and the full path of the CPC directory; the devices in the IOCP and with their host side, the directory the configuration's relative paths are from; how many warnings there are of each number and what they tell of, and how many messages for information; the next step, with the `ferrite run` command for the CPC, which holds in any directory |
+| FE0601I | The last message: the import succeeded, with how many warnings to look at or without any, and the full path of the CPC directory; the devices in the IOCP and with their host side, the directory the configuration's relative paths are from; how many warnings there are of each number and what they tell of, and how many messages for information; the next step, with the `ferrite run` command for the CPC, which holds in any directory that has none of the same name in it |
 | FE0602W | A statement or argument that is not mapped: Ferrite has nothing for it, or it is not valid |
 | FE0603I | A statement or argument without effect on the machine (Hercules' panel, logging, tuning), not mapped: there is nothing to take over |
 | FE0604W | A device of a type Ferrite does not model (yet, or not planned): in the IOCP and not attached (FE0103W at power-on), or a device of Hercules' own, left out |

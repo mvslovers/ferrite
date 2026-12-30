@@ -92,20 +92,22 @@ The second name after #cmd("hercules") is a path, as in any command of your shel
 how you name it later:
 
 - *Below #cmd("cpcs/") of Ferrite's data directory*, as in the example above. #cmd("ferrite") then finds the CPC by its
-  name from every directory, as it finds those of #cmd("ferrite cpc new"): #cmd("ferrite run MYTK5"). This is the
+  name, as it finds those of #cmd("ferrite cpc new"): #cmd("ferrite run MYTK5"). That works in any directory that has
+  none of the same name in it, since #cmd("ferrite") looks there first. This is the
   best place if you have no reason for another one. @ug-install-files tells where the data directory is.
 - *In a place of your own*, such as #cmd("/data/cpcs/MYTK5"). Give #cmd("ferrite") the path then, not the name.
 - *A name alone*, such as #cmd("MYTK5"), makes a directory below the one that you stand in. #cmd("ferrite run MYTK5")
   finds it only while you stand there. From anywhere else you need the path. If you leave the second name out, the CPC
   goes there too, with the name of the configuration file, here #cmd("tk5").
 
-The last message of the import shows the full path, and a #cmd("ferrite run") command that works in every directory.
+The last message of the import shows the full path, and a #cmd("ferrite run") command that works in any directory that has
+none of the same name in it.
 
 #note[Do not leave a CPC in the directory where you unpacked the programs. Whoever deletes that directory at the next
 version deletes the CPC too.]
 
 You can move a CPC while it is off. Nothing in it has to be changed, as it names your images by their full paths. This
-makes a CPC that was imported as #cmd("MYTK5") known by its name everywhere:
+makes a CPC that was imported as #cmd("MYTK5") known by its name:
 
 #screen("$ mkdir -p ~/.local/share/ferrite/cpcs
 $ mv MYTK5 ~/.local/share/ferrite/cpcs/")
