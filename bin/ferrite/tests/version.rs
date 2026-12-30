@@ -19,6 +19,16 @@ fn ferrite(args: &[&str]) -> Output {
         .unwrap()
 }
 
+/// Whether standard error has the whole usage as an error, the build's line
+/// first: `ferrite` alone says which version it is.
+fn is_the_usage(out: &Output) -> bool {
+    let mut lines = std::str::from_utf8(&out.stderr).unwrap().lines();
+    lines.next() == Some(&format!("FE0001E {}", ferrite::version::line()))
+        && lines
+            .next()
+            .is_some_and(|l| l.trim_start().starts_with("usage: ferrite run "))
+}
+
 /// What `git <args>` writes in the workspace, if it ran and succeeded.
 fn git(args: &[&str]) -> Option<String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -66,10 +76,7 @@ fn version_takes_nothing_more() {
     let out = ferrite(&["--version", "run"]);
     assert!(!out.status.success(), "{out:?}");
     assert!(out.stdout.is_empty(), "{out:?}");
-    assert!(
-        String::from_utf8_lossy(&out.stderr).starts_with("FE0001E usage:"),
-        "{out:?}"
-    );
+    assert!(is_the_usage(&out), "{out:?}");
 }
 
 /// `--help`, or `-h`, anywhere: the commands, or the command's own usage,
@@ -96,7 +103,12 @@ fn help_prints_the_commands() {
         let said = String::from_utf8_lossy(&out.stdout);
         assert!(out.status.success(), "{args:?}: {out:?}");
         assert!(out.stderr.is_empty(), "{args:?}: {out:?}");
-        assert!(said.starts_with("usage: ferrite "), "{args:?}: {said}");
+        // The whole begins with the build's line, a command's own does not.
+        let usage = said
+            .strip_prefix(&format!("{}\n", ferrite::version::line()))
+            .unwrap_or(&said);
+        assert_eq!(usage != said, usage.contains(whole), "{args:?}: {said}");
+        assert!(usage.starts_with("usage: ferrite "), "{args:?}: {said}");
         assert!(said.contains(says), "{args:?}: {said}");
     }
     // A line that is wrong is still an error.
@@ -104,10 +116,7 @@ fn help_prints_the_commands() {
         let out = ferrite(args);
         assert_eq!(out.status.code(), Some(1), "{args:?}: {out:?}");
         assert!(out.stdout.is_empty(), "{args:?}: {out:?}");
-        assert!(
-            String::from_utf8_lossy(&out.stderr).starts_with("FE0001E usage:"),
-            "{args:?}: {out:?}"
-        );
+        assert!(is_the_usage(&out), "{args:?}: {out:?}");
     }
 }
 

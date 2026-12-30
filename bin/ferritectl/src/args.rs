@@ -938,7 +938,7 @@ pub fn parse(args: &[String], env_se: Option<&str>) -> Result<Args, String> {
             }
         }
         Some(other) => return Err(format!("unknown command {other:?}")),
-        None => return Err("no command; ferritectl --help lists them".into()),
+        None => return Err("no command".into()),
     };
     Ok(Args {
         se,

@@ -556,9 +556,19 @@ fn usage_errors_exit_2_and_help_0() {
     assert_eq!(r.json()["outcome"], "usage");
     let r = run_with(&["--help"], None);
     assert_eq!(r.code, 0);
-    assert!(r.out.starts_with("Usage: ferritectl"));
+    let version = run_with(&["--version"], None).out;
+    assert!(
+        r.out.starts_with(&format!("{version}Usage: ferritectl")),
+        "{}",
+        r.out
+    );
+    // Alone it says its version, and what to ask for.
     let r = run_with(&[], None);
-    assert_eq!(r.code, 2);
+    assert_eq!((r.code, r.out.as_str()), (2, ""));
+    assert_eq!(
+        r.err,
+        format!("{version}ferritectl: no command; ferritectl --help lists the commands\n")
+    );
     // Its own build, no SE's (D251 Q7).
     for option in ["--version", "-V"] {
         let r = run_with(&[option], None);

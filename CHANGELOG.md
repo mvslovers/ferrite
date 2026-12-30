@@ -22,9 +22,23 @@ What is new in each version of Ferrite, the latest first. Versions follow
   nothing. The time that a deck waits for its turn or for room in the hopper
   does not count. FE0513W tells of a deck that is not taken for this.
   ([Card readers in the reference](docs/reference/devices.md#card-readers))
+- `ferrite` and `ferritectl` without a command, and with `--help`, say their
+  version first, in the line of `--version`.
+- `ferrite import --help` says what each operand and option is for, with an
+  example. A line that is wrong is answered with what is wrong, not with the
+  usage alone.
+- The last message of `ferrite import hercules`, FE0601I, gives the full path
+  of the CPC directory, and a `ferrite run` command that holds in any
+  directory. Both were as typed, such as `mvs`.
+- `ferrite import hercules` refuses a file that has no device statement which
+  Ferrite can take over, with exit code 1, and writes no CPC. A text file made
+  a CPC with a card reader alone before, and the import "succeeded".
 
 ### Fixed
 
+- `ferrite import Hercules` is taken, as `hercules` in any case.
+- On Windows, the `ferrite run` command that ends an import is written so that
+  PowerShell takes a path with a comma, `$`, a backtick or `%NAME%` in it.
 - `connect` of a `socket-punch` takes the name of an interface in an IPv6
   address in brackets, `[fe80::1%eth0]:3505`. The CPC started with it, and
   the punch never found the address.

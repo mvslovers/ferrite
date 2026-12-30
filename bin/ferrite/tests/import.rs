@@ -308,6 +308,7 @@ fn the_last_message() {
         (out.status.code(), said, error)
     };
     let next = |said: &str| said.lines().last().unwrap().trim().to_string();
+    let by_path = |name: &str| format!("`ferrite run {}`", d.join(name).display());
     volume(&d.join("res.3350"), "3350", "2");
     let disk = "0580 3420 *\n0150 3350 res.3350 cu=3880\n";
 
@@ -365,23 +366,29 @@ fn the_last_message() {
     // By its path, which a shell would take apart.
     let quote = if cfg!(windows) { '"' } else { '\'' };
     assert_eq!(
-        next(&said),
-        format!(
+        slashes(&next(&said)),
+        slashes(&format!(
             "next: see to what FE0608W tells; then `ferrite run {quote}{}{quote}`, which loads \
              the system",
             d.join("a place/WARNED").display()
-        )
+        ))
     );
 
-    // One warning; a load that would fail; a directory by its name here.
+    // One warning; a load that would fail; a directory by its name here,
+    // told by its full path, which `ferrite run` takes from anywhere.
     let (code, said, _) = import(disk, Path::new("here"), &["--load", "151"]);
     assert_eq!(code, Some(4), "{said}");
     assert!(said.contains("with 1 warning to look at: "), "{said}");
     assert_eq!(
         next(&said),
-        "next: put right the device to load from, 151 (FE0606W); then `ferrite run here`, and \
-         `load` at its prompt"
+        format!(
+            "next: put right the device to load from, 151 (FE0606W); then {}, and `load` at its \
+             prompt",
+            by_path("here")
+        )
     );
+    let is_in = format!("CPC HERE is in {}\n", d.join("here").display());
+    assert!(said.contains(&is_in), "{said}");
 
     // No device to load from: the profile is to be made.
     let (code, said, _) = import(disk, Path::new("none"), &[]);
@@ -389,9 +396,12 @@ fn the_last_message() {
     assert_eq!(code, Some(0), "{said}");
     assert_eq!(
         next(&said),
-        "next: make the file profiles/load/default.toml in the CPC directory, with a line \
-         such as `address = \"150\"` that names the device to load from; then `ferrite run none`, and `load` \
-         at its prompt"
+        format!(
+            "next: make the file profiles/load/default.toml in the CPC directory, with a line \
+             such as `address = \"150\"` that names the device to load from; then {}, and `load` \
+             at its prompt",
+            by_path("none")
+        )
     );
 
     // The example is a disk that can be loaded from: in channel set 0.
@@ -427,6 +437,153 @@ fn the_last_message() {
             && error.contains("no.cnf: no such file"),
         "{error}"
     );
+}
+
+/// The last message names the CPC so that `ferrite run` finds it from any
+/// directory: by its name alone only where that is a CPC of
+/// `$FERRITE_HOME/cpcs/`, else by its full path.
+#[test]
+fn the_command_runs_the_cpc_from_anywhere() {
+    let d = scratch("anywhere");
+    let home = d.join("home");
+    let cpcs = home.join("cpcs");
+    std::fs::create_dir_all(&cpcs).unwrap();
+    std::fs::create_dir_all(d.join("below")).unwrap();
+    std::fs::write(d.join("h.cnf"), "000C 3505 *\n0580 3420 *\n").unwrap();
+    // The last message of an import from the directory `from`: where the
+    // CPC is, and the command.
+    let import = |from: &Path, to: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_ferrite"))
+            .current_dir(from)
+            // The word in any case.
+            .args(["import", "Hercules"])
+            .arg(d.join("h.cnf"))
+            .args([to, "--load", "580", "--free-ports"])
+            .env("FERRITE_HOME", &home)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).to_string();
+        assert!(out.stderr.is_empty(), "{out:?}");
+        let place = said
+            .lines()
+            .find_map(|l| l.split_once(" is in "))
+            .unwrap_or_else(|| panic!("{said}"))
+            .1
+            .to_string();
+        let command = said.rsplit('`').nth(3).unwrap().to_string();
+        (place, command)
+    };
+    let path = |p: PathBuf| p.display().to_string();
+    // In the home, given relative to it: by the name.
+    let known = import(&cpcs, "KNOWN");
+    assert_eq!(
+        known,
+        (path(cpcs.join("KNOWN")), "ferrite run KNOWN".into())
+    );
+    // Beside it: by the path.
+    let mvs = path(d.join("mvs"));
+    assert_eq!(
+        import(&d, "mvs"),
+        (mvs.clone(), format!("ferrite run {mvs}"))
+    );
+    // With `..`: without it.
+    let (place, command) = import(&d.join("below"), "../up");
+    assert_eq!(command, format!("ferrite run {place}"));
+    assert!(!place.contains("..") && Path::new(&place).is_absolute());
+    assert!(
+        Path::new(&place).join("cpc.toml").exists() && place.ends_with("up"),
+        "{place}"
+    );
+    // A name that another CPC has in the current directory.
+    import(&d, "TWICE");
+    let twice = path(cpcs.join("TWICE"));
+    assert_eq!(
+        import(&d, &twice),
+        (twice.clone(), format!("ferrite run {twice}"))
+    );
+}
+
+/// A file that is no Hercules configuration makes no CPC (issue 113), nor
+/// does one whose devices are in a file that is not there, which is told.
+#[test]
+fn a_file_without_a_device_is_refused() {
+    let d = scratch("no-device");
+    let import = |text: &str| {
+        std::fs::write(d.join("a.cnf"), text).unwrap();
+        let out = ferrite(&[
+            "import",
+            "hercules",
+            d.join("a.cnf").to_str().unwrap(),
+            d.join("cpc").to_str().unwrap(),
+        ]);
+        let error = String::from_utf8_lossy(&out.stderr).to_string();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        assert!(!d.join("cpc").exists());
+        assert!(
+            error.starts_with("FE0001E the import failed, and no CPC was written: ")
+                && error.contains("a.cnf: no device statement in it"),
+            "{error}"
+        );
+        error
+    };
+    import("# A title\n\nWhat it is, in a few words.\n\n```sh\ncargo build --release\n```\n");
+    import("");
+    // Words that are hexadecimal digits begin no device statement.
+    import("A file of text.\nAdd nothing to it.\n");
+    let error = import("ARCHMODE S/370\nINCLUDE none/devices.cnf\n");
+    assert!(
+        error.contains("a.cnf:2: INCLUDE none/devices.cnf: no such file"),
+        "{error}"
+    );
+}
+
+/// A line that is wrong is told what is wrong with it, above the usage.
+/// `--help` has a line for every option of the usage.
+#[test]
+fn a_wrong_line_and_the_help() {
+    // Put together, so that the reference test does not take it for one.
+    let unknown = ["-", "-lod"].concat();
+    for (args, what) in [
+        (&[][..], "what to import from is missing: hercules"),
+        (&["mvs.cnf"], "mvs.cnf: Ferrite imports from hercules only"),
+        (
+            &["hercules"],
+            "the Hercules configuration to import is missing",
+        ),
+        (&["hercules", "a", &unknown], "--lod: no such option"),
+        (&["hercules", "a", "--load"], "--load: its value is missing"),
+        (
+            &["hercules", "a", "b", "150"],
+            "150: one word too many after the configuration and the directory",
+        ),
+    ] {
+        let out = ferrite(&[&["import"], args].concat());
+        let error = String::from_utf8_lossy(&out.stderr).to_string();
+        assert_eq!(out.status.code(), Some(1), "{error}");
+        let mut lines = error.lines();
+        assert_eq!(lines.next(), Some(format!("FE0001E {what}").as_str()));
+        assert!(error.contains("usage: ferrite import hercules"), "{error}");
+        assert!(error.contains("ferrite import --help"), "{error}");
+    }
+    let out = ferrite(&["import", "--help"]);
+    let help = String::from_utf8_lossy(&out.stdout).to_string();
+    let mut options = 0;
+    for word in ferrite::import::USAGE.split(['[', ']', '|', ' ', '\n']) {
+        if word.starts_with("--") {
+            options += 1;
+            assert!(help.contains(&format!("\n  {word} ")), "{word}:\n{help}");
+        }
+    }
+    assert_eq!(options, 7);
+    for operand in ["<configuration>", "<directory>"] {
+        assert!(help.contains(&format!("\n  {operand} ")), "{help}");
+    }
+    assert!(
+        help.contains("\nexample:\n  ferrite import hercules "),
+        "{help}"
+    );
+    assert!(help.lines().all(|l| l.len() <= 80), "{help}");
 }
 
 /// The ports moved at the import (D251 Q8): each by the offset, the SE's

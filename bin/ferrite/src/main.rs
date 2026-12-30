@@ -85,18 +85,25 @@ usage: ferrite run <name|cpc-directory> [--reset <profile>] [--load <profile> | 
        ferrite [<command>] --help | -h
 the whole of cpc, image, dasd, import and systems: ferrite <command> --help";
 
+/// The whole usage, below the build's line, so that `ferrite` alone says
+/// which version it is.
+fn whole() -> String {
+    format!("{}\n{USAGE}", ferrite::version::line())
+}
+
 /// What `ferrite --help` and `ferrite <command> --help` print: the
 /// command's own usage where it has one, else the whole.
-fn usage(command: Option<&str>) -> &'static str {
-    match command {
+fn usage(command: Option<&str>) -> String {
+    let own = match command {
         Some("cpc") => ferrite::systems::USAGE,
         Some("image") => ferrite::images::USAGE,
         Some("templates") => ferrite::systems::LIST_USAGE,
         Some("systems") => ferrite::systems::LIST_USAGE,
         Some("dasd") => ferrite::dasd::USAGE,
-        Some("import") => ferrite::import::USAGE,
-        _ => USAGE,
-    }
+        Some("import") => ferrite::import::HELP,
+        _ => return whole(),
+    };
+    own.to_string()
 }
 
 /// Whether the command line asks for help, at any place of it: nothing
@@ -268,21 +275,21 @@ fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, St
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--reset" => reset = it.next().ok_or(USAGE)?.clone(),
-            "--load" => named_load = Some(it.next().ok_or(USAGE)?.clone()),
+            "--reset" => reset = it.next().ok_or_else(whole)?.clone(),
+            "--load" => named_load = Some(it.next().ok_or_else(whole)?.clone()),
             "--no-load" => no_load = true,
             "--no-script" => no_script = true,
             "--plain" => plain = true,
             "--api" => api = true,
             "--new-token" => new_token = true,
             _ if dir.is_none() => dir = Some(a.clone()),
-            _ => return Err(USAGE.into()),
+            _ => return Err(whole()),
         }
     }
     if (no_load && named_load.is_some()) || (new_token && !api) {
-        return Err(USAGE.into());
+        return Err(whole());
     }
-    let named = dir.ok_or(USAGE)?;
+    let named = dir.ok_or_else(whole)?;
     let path = ferrite::systems::cpc_dir(&named)?;
     let taken = ferrite::systems::taken(&named, &path);
     let dir = CpcDirectory::open(&path)?;
@@ -661,14 +668,14 @@ fn cpc(args: &[String]) -> Result<ExitCode, String> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--reset" => reset = it.next().ok_or(USAGE)?.clone(),
-            "--iocds" => iocds.slot = Some(it.next().ok_or(USAGE)?.clone()),
+            "--reset" => reset = it.next().ok_or_else(whole)?.clone(),
+            "--iocds" => iocds.slot = Some(it.next().ok_or_else(whole)?.clone()),
             "--as-built" => iocds.as_built = true,
             _ if dir.is_none() => dir = Some(a.clone()),
-            _ => return Err(USAGE.into()),
+            _ => return Err(whole()),
         }
     }
-    let dir = dir.ok_or(USAGE)?;
+    let dir = dir.ok_or_else(whole)?;
     {
         use std::io::Write;
         let mut err = std::io::stderr().lock();
@@ -698,7 +705,7 @@ fn se(args: &[String]) -> Result<ExitCode, String> {
     let (dir, new_token) = match args {
         [dir] => (dir, false),
         [dir, flag] | [flag, dir] if flag == "--new-token" => (dir, true),
-        _ => return Err(USAGE.into()),
+        _ => return Err(whole()),
     };
     let say = |m: &dyn std::fmt::Display| {
         use std::io::Write;
@@ -782,7 +789,7 @@ fn facilities(args: &[String]) -> Result<ExitCode, String> {
     let dir = match args {
         [] => None,
         [d] => Some(CpcDirectory::open(Path::new(d))?),
-        _ => return Err(USAGE.into()),
+        _ => return Err(whole()),
     };
     print!("{}", facilities_report(dir.as_ref())?);
     Ok(ExitCode::SUCCESS)
@@ -814,7 +821,7 @@ fn cpc_slot(args: &[String]) -> Result<(CpcDirectory, String), String> {
     let (dir, slot) = match args {
         [dir] => (dir, None),
         [dir, slot] => (dir, Some(slot.clone())),
-        _ => return Err(USAGE.into()),
+        _ => return Err(whole()),
     };
     let dir = CpcDirectory::open(Path::new(dir))?;
     let slot = match slot {
@@ -892,7 +899,7 @@ fn compile(args: &[String]) -> Result<ExitCode, String> {
             let (file, report) = match args {
                 [file] => (file, false),
                 [file, flag] | [flag, file] if flag == "--report" => (file, true),
-                _ => return Err(USAGE.into()),
+                _ => return Err(whole()),
             };
             let source = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
             let (iocds, messages) = iocp::compile(&source);
@@ -942,7 +949,7 @@ fn failure(e: &str) -> String {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
-        command if asks_for_help(&args) => tell(usage(command)),
+        command if asks_for_help(&args) => tell(&usage(command)),
         Some("run") => run(&args[1..]),
         Some("cpc") => ferrite::systems::command(&args[1..]).unwrap_or_else(|| cpc(&args[1..])),
         Some("image") => ferrite::images::command(&args[1..]),
@@ -954,7 +961,7 @@ fn main() -> ExitCode {
         Some("import") => ferrite::import::command(&args[1..]),
         Some("facilities") => facilities(&args[1..]),
         Some("--version" | "-V") if args.len() == 1 => version(),
-        _ => Err(USAGE.into()),
+        _ => Err(whole()),
     };
     result.unwrap_or_else(|e| {
         // Not a panic when standard error is gone, as after SIGHUP.

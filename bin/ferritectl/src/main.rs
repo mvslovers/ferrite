@@ -222,7 +222,7 @@ fn main() -> ExitCode {
     let env_se = std::env::var("FERRITE_SE").ok();
     let (end, format) = match args::parse(&words, env_se.as_deref()) {
         Ok(a) if a.command == Command::Help => {
-            write(std::io::stdout(), USAGE);
+            write(std::io::stdout(), &format!("{}\n{USAGE}", version::line()));
             return ExitCode::SUCCESS;
         }
         Ok(a) if a.command == Command::Build => {
@@ -263,6 +263,10 @@ fn main() -> ExitCode {
             (end.unwrap_or_else(|end| *end), format)
         }
         Err(e) => {
+            // `ferritectl` alone says which version it is.
+            if words.is_empty() {
+                write(std::io::stderr(), &format!("{}\n", version::line()));
+            }
             let format = if json { Format::Json } else { Format::Table };
             (
                 End::fail(

@@ -28,7 +28,7 @@ standard output. The numbers are defined in
 
 | Message | Text |
 |---|---|
-| FE0001E | An error that ends the command, or its usage. At a power-on reset, a base in the shared media library that is not there, as in a CPC directory copied without it: bring the library to that place too, or make the CPC with `ferrite cpc new --standalone`. At a download, `invalid peer certificate`: this host cannot check the certificate of the publisher's server. Get the archive with a browser from the page the message names, compare its SHA-256 with the one `ferrite systems` shows, unpack it, and give the directory: `ferrite cpc new <name> --from <system> <release-directory>` |
+| FE0001E | An error that ends the command, or its usage; the usage of `ferrite` itself has the build's line first, as FE0004I. At a power-on reset, a base in the shared media library that is not there, as in a CPC directory copied without it: bring the library to that place too, or make the CPC with `ferrite cpc new --standalone`. At a download, `invalid peer certificate`: this host cannot check the certificate of the publisher's server. Get the archive with a browser from the page the message names, compare its SHA-256 with the one `ferrite systems` shows, unpack it, and give the directory: `ferrite cpc new <name> --from <system> <release-directory>` |
 | FE0004I | The build, at the start of `ferrite run` and of `ferrite cpc`: `ferrite <version> (<commit>, <target>, rustc <version>)`, as `ferrite --version` prints it; the commit's short hash has `-dirty` after it when a source of the build differed from the commit, and is `commit unknown` without a git checkout |
 
 ## 01: the power-on reset
@@ -167,11 +167,12 @@ standard output. The numbers are defined in
 message of a statement names its file and line and shows the statement.
 What is for information (I) comes first, then the warnings (W), then
 FE0601I. An import that failed ends with FE0001E, which says so, and has
-written no CPC.
+written no CPC, as for a file without a device statement that Ferrite can take
+over: most often it is no Hercules configuration.
 
 | Message | Text |
 |---|---|
-| FE0601I | The last message: the import succeeded, with how many warnings to look at or without any, and where the CPC directory is; the devices in the IOCP and with their host side, the directory the configuration's relative paths are from; how many warnings there are of each number and what they tell of, and how many messages for information; the next step, with the `ferrite run` command for the CPC |
+| FE0601I | The last message: the import succeeded, with how many warnings to look at or without any, and the full path of the CPC directory; the devices in the IOCP and with their host side, the directory the configuration's relative paths are from; how many warnings there are of each number and what they tell of, and how many messages for information; the next step, with the `ferrite run` command for the CPC, which holds in any directory |
 | FE0602W | A statement or argument that is not mapped: Ferrite has nothing for it, or it is not valid |
 | FE0603I | A statement or argument without effect on the machine (Hercules' panel, logging, tuning), not mapped: there is nothing to take over |
 | FE0604W | A device of a type Ferrite does not model (yet, or not planned): in the IOCP and not attached (FE0103W at power-on), or a device of Hercules' own, left out |

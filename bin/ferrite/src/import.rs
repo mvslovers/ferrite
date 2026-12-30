@@ -14,7 +14,8 @@
 //! the statement (FE0602W to FE0609I, `docs/messages.md`): first what is
 //! for information, then the warnings. The last message, FE0601I, says
 //! that the import succeeded, how many warnings there are of each number,
-//! and what to do next; a failure is FE0001E.
+//! and what to do next, the CPC named so that the command holds in any
+//! directory; a failure is FE0001E, as for a file without a device.
 //!
 //! The volumes, tapes and decks stay where they are: `emio.toml` names
 //! them by their absolute paths, and `ferrite run` uses the volumes as
@@ -31,14 +32,14 @@ pub mod map;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
 use ferrite_system::ports::{self, Choice};
 
 use crate::message::{Message, Severity, number};
-use crate::systems::{cpc_dir, needed_home, ports_option};
-use map::{Cpc, Kind, Table, Value};
+use crate::systems::{cpc_dir, home, needed_home, ports_option};
+use map::{Cpc, Kind, Note, Table, Value};
 
 /// The usage of `ferrite import`.
 pub const USAGE: &str = "\
@@ -46,6 +47,41 @@ usage: ferrite import hercules <configuration> [<directory>] [--load <device>]
                                [--load-at-power-on] [--rc <file>]
                                [--name <name>] [--base <directory>]
                                [--port-offset <n> | --free-ports]";
+
+/// What `ferrite import --help` prints: the usage, and each operand and
+/// option with what it is for.
+pub const HELP: &str = "\
+usage: ferrite import hercules <configuration> [<directory>] [<options>]
+
+Makes a CPC from a Hercules configuration. The volumes, tapes and decks stay
+where they are, and the CPC writes to them: import a copy to keep the originals.
+
+  <configuration>        the Hercules configuration file, such as tk5.cnf
+  <directory>            the new CPC directory, not there yet or empty
+                         (default: here, with the configuration's name: tk5);
+                         one in cpcs/ of $FERRITE_HOME, by default
+                         ~/.local/share/ferrite or, on Windows,
+                         %LOCALAPPDATA%\\Ferrite, is known by its name alone
+  --load <device>        the device to load from, as Hercules' ipl names it
+  --load-at-power-on     load from it as soon as the CPC runs, without the
+                         operator's load
+  --rc <file>            Hercules' run-command file: its facility commands, and
+                         its ipl as the device to load from and at power-on
+  --name <name>          the CPC's name (default: the directory's)
+  --base <directory>     the directory Hercules runs in, from which relative
+                         paths in the configuration are (default: the
+                         configuration's own or the one above it)
+  --port-offset <n>      add n to each port of the CPC
+  --free-ports           move the ports away from those that are taken
+
+example:
+  ferrite import hercules tk5/conf/tk5.cnf MYTK5 --load 390
+  ferrite run MYTK5";
+
+/// The usage as the error of a line that is wrong: what is wrong first.
+fn wrong(what: &str) -> String {
+    format!("{what}\n{USAGE}\nwhat each is for: ferrite import --help")
+}
 
 /// The message of a note's kind.
 fn message(kind: Kind) -> (u16, Severity) {
@@ -75,33 +111,79 @@ fn warned_of(n: u16) -> &'static str {
     }
 }
 
-/// How the CPC directory `dir`, which is there, is named to `ferrite run`:
-/// the CPC's name alone where that finds it, else the path as given; in
-/// quotation marks where a shell would take it apart.
-fn run_as(dir: &Path) -> String {
-    let same = |other: &Path| {
-        std::fs::canonicalize(other).is_ok_and(|o| std::fs::canonicalize(dir).is_ok_and(|d| d == o))
+/// The full path of `dir`, which is there, as a person writes it.
+fn full(dir: &Path) -> PathBuf {
+    let path = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    // Elsewhere than on Windows a `..` is still in it.
+    if path.components().any(|c| c == Component::ParentDir) {
+        std::fs::canonicalize(&path).map_or(path, |p| ferrite_se::config::plain(&p))
+    } else {
+        path
+    }
+}
+
+/// The command that runs the CPC of the directory `dir`, a full path, from
+/// any directory: by the CPC's name where it is one of `$FERRITE_HOME/cpcs/`,
+/// else by the path.
+fn run_command(dir: &Path) -> String {
+    let same = |a: &Path, b: &Path| {
+        std::fs::canonicalize(a).is_ok_and(|a| std::fs::canonicalize(b).is_ok_and(|b| a == b))
     };
+    let known = home().is_some_and(|h| dir.parent().is_some_and(|up| same(up, &h.join("cpcs"))));
     let arg = dir
         .file_name()
         .and_then(|n| n.to_str())
-        .filter(|n| cpc_dir(n).is_ok_and(|found| same(&found)))
+        .filter(|n| known && ferrite_system::name::cpc(n).is_ok())
+        // Not where another CPC, in the current directory, has the name.
+        .filter(|n| cpc_dir(n).is_ok_and(|found| same(&found, dir)))
         .map_or_else(|| dir.display().to_string(), String::from);
-    shell_word(&arg, cfg!(windows))
+    if cfg!(windows) {
+        let (word, shell) = windows_word(&arg);
+        format!("`ferrite run {word}`{shell}")
+    } else {
+        format!("`ferrite run {}`", unix_word(&arg))
+    }
 }
 
-/// `arg` as one word of a command for the shell of a Windows host, or of a
-/// Unix one: in quotation marks where the shell would take it apart.
-fn shell_word(arg: &str, windows: bool) -> String {
-    let plain = |c: char| c.is_alphanumeric() || "/:._-+,@".contains(c) || windows && c == '\\';
+/// `arg`, a path or a CPC's name, as one word of a command on Windows, and
+/// what is to be said of the shell it is for. PowerShell and cmd.exe both
+/// take a word between quotation marks, but PowerShell expands `$` and the
+/// backtick there and ends the word at a typographic quotation mark, and
+/// cmd.exe expands `%NAME%`. Such a word is written for PowerShell, which
+/// takes everything between apostrophes as it is; cmd.exe knows no
+/// apostrophes.
+fn windows_word(arg: &str) -> (String, &'static str) {
+    let plain = |c: char| c.is_alphanumeric() || r"/\:._-+~".contains(c);
+    if arg.chars().all(plain) {
+        return (arg.to_string(), "");
+    }
+    // A backslash before the closing mark would make it a part of the word;
+    // a directory's name needs none at its end.
+    let arg = arg.trim_end_matches('\\');
+    let expanded = |c: char| "$`\u{201C}\u{201D}\u{201E}".contains(c);
+    if arg.contains(expanded) || arg.matches('%').count() > 1 {
+        // Each of these is an apostrophe to PowerShell; two stand for one.
+        let mut word = String::new();
+        for c in arg.chars() {
+            word.push(c);
+            if "'\u{2018}\u{2019}\u{201A}\u{201B}".contains(c) {
+                word.push(c);
+            }
+        }
+        (format!("'{word}'"), " in PowerShell")
+    } else {
+        // U+0022, written so as the test `reference` pairs the quotation
+        // marks of this file.
+        (format!("\u{22}{arg}\u{22}"), "")
+    }
+}
+
+/// `arg` as one word of a command for a Unix shell: between apostrophes
+/// where the shell would take it apart.
+fn unix_word(arg: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "/:._-+,@".contains(c);
     if arg.chars().all(plain) {
         arg.to_string()
-    } else if windows {
-        // Windows knows only U+0022, written so as the test `reference`
-        // pairs the quotation marks of this file. A backslash before the
-        // closing one would make it a part of the word; a directory's name
-        // needs none at its end.
-        format!("\u{22}{}\u{22}", arg.trim_end_matches('\\'))
     } else {
         // Between these a Unix shell takes every other character as it is.
         format!("'{}'", arg.replace('\'', r"'\''"))
@@ -110,7 +192,8 @@ fn shell_word(arg: &str, windows: bool) -> String {
 
 /// The last message of an import that wrote its CPC directory: that it
 /// succeeded, what the messages before it were, and the next step, with
-/// `run` the CPC as `ferrite run` takes it.
+/// `directory` the CPC directory's full path and `run` the command that runs
+/// the CPC.
 fn ending(cpc: &Cpc, directory: &Path, run: &str, messages: &[Message]) -> Message {
     let mut warnings: BTreeMap<u16, usize> = BTreeMap::new();
     for m in messages.iter().filter(|m| m.severity >= Severity::Warning) {
@@ -198,7 +281,7 @@ fn ending(cpc: &Cpc, directory: &Path, run: &str, messages: &[Message]) -> Messa
     if !first.is_empty() {
         text.push_str("then ");
     }
-    let _ = write!(text, "`ferrite run {run}`");
+    text.push_str(run);
     text.push_str(if load {
         ", which loads the system"
     } else {
@@ -214,26 +297,30 @@ fn shown(path: &Path, base: &Path) -> String {
         .unwrap_or_else(|_| path.display().to_string())
 }
 
+/// The text of a note, with the place and the text of its statement.
+fn told(n: &Note, base: &Path) -> String {
+    match &n.origin {
+        Some(o) if n.statement.is_empty() => {
+            format!("{}:{}: {}", shown(&o.file, base), o.line, n.text)
+        }
+        Some(o) => format!(
+            "{}:{}: {}\n{}",
+            shown(&o.file, base),
+            o.line,
+            n.statement,
+            n.text
+        ),
+        None => n.text.clone(),
+    }
+}
+
 /// The messages of the notes.
 pub fn messages(cpc: &Cpc) -> Vec<Message> {
     cpc.notes
         .iter()
         .map(|n| {
             let (number, severity) = message(n.kind);
-            let text = match &n.origin {
-                Some(o) if n.statement.is_empty() => {
-                    format!("{}:{}: {}", shown(&o.file, &cpc.base), o.line, n.text)
-                }
-                Some(o) => format!(
-                    "{}:{}: {}\n{}",
-                    shown(&o.file, &cpc.base),
-                    o.line,
-                    n.statement,
-                    n.text
-                ),
-                None => n.text.clone(),
-            };
-            Message::new(number, severity, text)
+            Message::new(number, severity, told(n, &cpc.base))
         })
         .collect()
 }
@@ -471,6 +558,11 @@ struct Arguments {
 }
 
 fn arguments(args: &[String]) -> Result<Arguments, String> {
+    let value = |option: &str, args: &mut std::slice::Iter<'_, String>| {
+        args.next()
+            .cloned()
+            .ok_or_else(|| wrong(&format!("{option}: its value is missing")))
+    };
     let mut positional = Vec::new();
     let (mut load, mut name, mut base, mut rc) = (None, None, None, None);
     let mut load_at_power_on = false;
@@ -478,13 +570,13 @@ fn arguments(args: &[String]) -> Result<Arguments, String> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--load" => load = Some(it.next().ok_or(USAGE)?.clone()),
+            "--load" => load = Some(value(a, &mut it)?),
             "--load-at-power-on" => load_at_power_on = true,
-            "--rc" => rc = Some(PathBuf::from(it.next().ok_or(USAGE)?)),
-            "--name" => name = Some(it.next().ok_or(USAGE)?.clone()),
-            "--base" => base = Some(PathBuf::from(it.next().ok_or(USAGE)?)),
+            "--rc" => rc = Some(PathBuf::from(value(a, &mut it)?)),
+            "--name" => name = Some(value(a, &mut it)?),
+            "--base" => base = Some(PathBuf::from(value(a, &mut it)?)),
             o if ports_option(o, &mut it, &mut ports, USAGE)? => {}
-            o if o.starts_with("--") => return Err(USAGE.into()),
+            o if o.starts_with("--") => return Err(wrong(&format!("{o}: no such option"))),
             _ => positional.push(a.clone()),
         }
     }
@@ -497,7 +589,12 @@ fn arguments(args: &[String]) -> Result<Arguments, String> {
             (PathBuf::from(c), PathBuf::from(stem))
         }
         [c, d] => (PathBuf::from(c), PathBuf::from(d)),
-        _ => return Err(USAGE.into()),
+        [] => return Err(wrong("the Hercules configuration to import is missing")),
+        [_, _, more, ..] => {
+            return Err(wrong(&format!(
+                "{more}: one word too many after the configuration and the directory"
+            )));
+        }
     };
     let name = name.unwrap_or_else(|| {
         let n: String = directory
@@ -532,6 +629,22 @@ fn hercules(args: &[String]) -> Result<ExitCode, String> {
     import(&a).map_err(|e| format!("the import failed, and no CPC was written: {e}"))
 }
 
+/// The error of a file that gives the CPC no device: most often it is no
+/// Hercules configuration. An INCLUDE that was not found is told, as the
+/// devices may be in its file.
+fn no_device(cpc: &Cpc, configuration: &Path) -> String {
+    let mut text = format!(
+        "{}: no device statement in it that Ferrite can take over: is it a Hercules \
+         configuration? A device statement is a line with a device's number and type, \
+         such as `0150 3350 dasd/mvsres.3350`",
+        configuration.display()
+    );
+    for n in cpc.notes.iter().filter(|n| n.kind == Kind::NoFile) {
+        let _ = write!(text, "\n{}", told(n, &cpc.base));
+    }
+    text
+}
+
 /// The import itself; an error has written no CPC directory.
 fn import(a: &Arguments) -> Result<ExitCode, String> {
     if !a.configuration.is_file() {
@@ -556,6 +669,9 @@ fn import(a: &Arguments) -> Result<ExitCode, String> {
         .map_err(|e| format!("{}: {e}", a.configuration.display()))?;
     let env = |name: &str| std::env::var(name).ok();
     let mut cpc = map::import(&configuration, &a.options, &env);
+    if cpc.devices.is_empty() {
+        return Err(no_device(&cpc, &a.configuration));
+    }
     iocp::add_reader(&mut cpc, &configuration)?;
     let units = iocp::control_units(&cpc)?;
     let mut files = files(&cpc, &units, &configuration);
@@ -591,9 +707,10 @@ fn import(a: &Arguments) -> Result<ExitCode, String> {
             a.directory.display()
         ),
     })?;
+    let directory = full(&a.directory);
     println!(
         "{}",
-        ending(&cpc, &a.directory, &run_as(&a.directory), &messages)
+        ending(&cpc, &directory, &run_command(&directory), &messages)
     );
     Ok(
         if messages.iter().any(|m| m.severity >= Severity::Warning) {
@@ -606,9 +723,13 @@ fn import(a: &Arguments) -> Result<ExitCode, String> {
 
 /// `ferrite import ...`.
 pub fn command(args: &[String]) -> Result<ExitCode, String> {
-    match args.first().map(String::as_str) {
+    match args.first().map(|a| a.to_ascii_lowercase()).as_deref() {
         Some("hercules") => hercules(&args[1..]),
-        _ => Err(USAGE.into()),
+        Some(_) => Err(wrong(&format!(
+            "{}: Ferrite imports from hercules only",
+            args[0]
+        ))),
+        None => Err(wrong("what to import from is missing: hercules")),
     }
 }
 
@@ -618,16 +739,41 @@ mod tests {
 
     #[test]
     fn a_path_is_one_word_of_the_shell() {
-        for (arg, windows, word) in [
-            (r"C:\cpcs\TK5\", true, r"C:\cpcs\TK5\"),
-            (r"C:\my cpcs\TK5", true, r#""C:\my cpcs\TK5""#),
-            (r"C:\my cpcs\TK5\", true, r#""C:\my cpcs\TK5""#),
-            ("C:/my cpcs/TK5/", true, r#""C:/my cpcs/TK5/""#),
-            ("/my cpcs/TK5/", false, "'/my cpcs/TK5/'"),
-            (r"/cpcs/a\", false, r"'/cpcs/a\'"),
-            ("/it's", false, r"'/it'\''s'"),
+        for (arg, word) in [
+            ("/cpcs/a,b@c", "/cpcs/a,b@c"),
+            ("/my cpcs/TK5/", "'/my cpcs/TK5/'"),
+            (r"/cpcs/a\", r"'/cpcs/a\'"),
+            ("/a$b`c", "'/a$b`c'"),
+            ("/it's", r"'/it'\''s'"),
         ] {
-            assert_eq!(shell_word(arg, windows), word, "{arg}");
+            assert_eq!(unix_word(arg), word, "{arg}");
+        }
+        for (arg, word) in [
+            (r"C:\cpcs\TK5\", r"C:\cpcs\TK5\"),
+            (r"C:\USERNA~1\TK5", r"C:\USERNA~1\TK5"),
+            (r"C:\my cpcs\TK5", r#""C:\my cpcs\TK5""#),
+            (r"C:\my cpcs\TK5\", r#""C:\my cpcs\TK5""#),
+            ("C:/my cpcs/TK5/", r#""C:/my cpcs/TK5/""#),
+            // Signs with a meaning of their own to PowerShell.
+            (r"C:\cpcs\a,b", r#""C:\cpcs\a,b""#),
+            (r"C:\cpcs\a@b", r#""C:\cpcs\a@b""#),
+            (r"C:\it's (1) & 100%", r#""C:\it's (1) & 100%""#),
+        ] {
+            assert_eq!(windows_word(arg), (word.to_string(), ""), "{arg}");
+        }
+        // What PowerShell or cmd.exe expands between quotation marks.
+        for (arg, word) in [
+            (r"C:\cpcs\$home", r"'C:\cpcs\$home'"),
+            (r"C:\my cpcs\a`b\", r"'C:\my cpcs\a`b'"),
+            (r"C:\cpcs\%TEMP%", r"'C:\cpcs\%TEMP%'"),
+            (r"C:\it's $5", r"'C:\it''s $5'"),
+            (
+                "C:\\\u{201C}a\u{201D}\u{2019}",
+                "'C:\\\u{201C}a\u{201D}\u{2019}\u{2019}'",
+            ),
+        ] {
+            let expected = (word.to_string(), " in PowerShell");
+            assert_eq!(windows_word(arg), expected, "{arg}");
         }
     }
 
