@@ -1,9 +1,70 @@
-FE0004I ferrite 1.1.0 (ceebd1a, x86_64-unknown-linux-gnu, rustc 1.100.1)
+FE0004I ferrite 1.2.0 (909d025, x86_64-unknown-linux-gnu, rustc 1.100.1)
 FE0845I CPC MVSCE: /home/ferrite/.local/share/ferrite/cpcs/MVSCE, by its name in $FERRITE_HOME/cpcs/
 FE0238I the messages, the console and what is typed are logged in /home/ferrite/.local/share/ferrite
 /cpcs/MVSCE/logs/run.log, passwords too where they are shown or typed
+FE0108I facility hercules-370-extension includes immediate-and-relative: installed with it
+FE0108I facility hercules-370-extension includes n3-instructions: installed with it
+FE0108I facility hercules-370-extension includes long-displacement: installed with it
+FE0108I facility hercules-370-extension includes hercules-bsm-bassm: installed with it
+FE0108I facility hercules-370-extension includes hercules-cfc-upt: installed with it
+FE0108I facility hercules-370-extension includes hercules-cuse: installed with it
+FE0108I facility hercules-370-extension includes hercules-halfword-immediates: installed with it
+FE0108I facility hercules-370-extension includes extended-immediate: installed with it
+FE0108I facility hercules-370-extension includes general-instructions-extension: installed with it
+FE0108I facility hercules-370-extension includes execute-extensions: installed with it
+FE0108I facility hercules-370-extension includes distinct-operands: installed with it
+FE0108I facility hercules-370-extension includes load-store-on-condition-1: installed with it
+FE0108I facility hercules-370-extension includes interlocked-access-1: installed with it
+FE0108I facility hercules-370-extension includes compare-and-swap-and-store: installed with it
+FE0108I facility hercules-370-extension includes compare-and-move-extended: installed with it
+FE0108I facility hercules-370-extension includes string-instruction: installed with it
+FE0108I facility hercules-370-extension includes checksum: installed with it
+FE0108I facility hercules-370-extension includes extended-translation-1: installed with it
+FE0108I facility hercules-370-extension includes extended-translation-2: installed with it
+FE0108I facility hercules-370-extension includes etf2-enhancement: installed with it
+FE0108I facility hercules-370-extension includes extended-translation-3: installed with it
+FE0108I facility hercules-370-extension includes parsing-enhancement: installed with it
+FE0108I facility hercules-370-extension includes square-root: installed with it
+FE0108I facility hercules-370-extension includes basic-floating-point-extensions: installed with it
+FE0108I facility hercules-370-extension includes fps-sign-handling: installed with it
+FE0108I facility hercules-370-extension includes hfp-multiply-add-subtract: installed with it
+FE0108I facility hercules-370-extension includes hfp-unnormalized-extensions: installed with it
+FE0108I facility hercules-370-extension includes hfp-extensions: installed with it
+FE0108I facility hercules-370-extension includes binary-floating-point: installed with it
+FE0108I facility hercules-370-extension includes ieee-exception-simulation: installed with it
+FE0108I facility hercules-370-extension includes floating-point-extension: installed with it
+FE0108I facility hercules-370-extension includes message-security-assist: installed with it
+FE0108I facility hercules-370-extension includes msa-dea: installed with it
+FE0108I facility hercules-370-extension includes msa-extension-1: installed with it
+FE0108I facility hercules-370-extension includes msa-extension-2: installed with it
+FE0108I facility hercules-370-extension includes msa-extension-3: installed with it
+FE0108I facility hercules-370-extension includes msa-extension-4: installed with it
+FE0108I facility hercules-370-extension includes msa-extension-5: installed with it
+FE0108I facility hercules-370-extension includes msa-extension-7: installed with it
+FE0108I facility hercules-370-extension includes compression: installed with it
 FE0107I facility tcpip: IPv4 only; a host's name is found by its address only in the host's own file
  of hosts
+FE0107I facility basic-floating-point-extensions: store status and the machine-check logout save the
+ four registers of an S/370 only; SIGNAL PROCESSOR's order to store the extended status saves all si
+xteen
+FE0107I facility long-displacement: nineteen of its instructions, as on Hercules; its others are ope
+ration exceptions
+FE0107I facility extended-immediate: seventeen of its instructions, as on Hercules; those for regist
+ers of 64 bits and FIND LEFTMOST ONE are operation exceptions
+FE0107I facility general-instructions-extension: thirty-nine of its instructions, as on Hercules; it
+s others, among them those for registers of 64 bits, are operation exceptions
+FE0107I facility distinct-operands: its thirteen instructions for registers of 32 bits, as on Hercul
+es; the nine for registers of 64 bits are operation exceptions
+FE0107I facility load-store-on-condition-1: its three instructions for registers of 32 bits, as on H
+ercules; the three for registers of 64 bits are operation exceptions
+FE0107I facility interlocked-access-1: its six instructions for registers of 32 bits, as on Hercules
+; the six for registers of 64 bits are operation exceptions
+FE0107I facility compare-and-swap-and-store: the function code 0, with operands of 32 bits, only; th
+e function code 1 is a specification exception
+FE0107I facility floating-point-extension: the conversions from and to integers of 64 bits are opera
+tion exceptions, as on Hercules, and there is no decimal floating point
+FE0107I facility hercules-370-extension: IUCV and MVCRL are not there, and only a part of some of th
+e facilities it includes
 FE0110I 16 disks write their shadow files, their images are only read: 150 151 152 153 180 190 220 2
 21 222 223 224 225 250 251 252 253
 FE0201I CPC MVSCE up; TN3270 on 127.0.0.1:3270 and [::1]:3270, session menu MENU, devices CONSOLE 40

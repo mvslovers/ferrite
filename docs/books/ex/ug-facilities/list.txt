@@ -50,64 +50,104 @@ vm-timer-assist                    optional  not installed  Virtual-interval-tim
     requires: vm-assist
 tcpip                              optional  installed      TCP/IP instruction X'75' (Hercules)
 diag8                              optional  installed      DIAGNOSE X'008', operator's commands from a program
-immediate-and-relative             optional  not installed  Immediate-and-relative-instruction facility
+immediate-and-relative             optional  installed      Immediate-and-relative-instruction facility
+    installed with: hercules-370-extension
     not with: direct-control
-hercules-ipm-dxr                   optional  not installed  IPM and DXR of 370-XA in S/370 mode (Hercules)
-n3-instructions                    optional  not installed  Further general instructions (N3)
-hercules-bsm-bassm                 optional  not installed  BSM and BASSM of 370-XA in S/370 mode (Hercules)
-hercules-cfc-upt                   optional  not installed  CFC and UPT of 370-XA in S/370 mode (Hercules)
-hercules-cuse                      optional  not installed  CUSE in S/370 mode (Hercules)
-hercules-halfword-immediates       optional  not installed  The halfword immediates in S/370 mode (Hercules)
-compare-and-move-extended          optional  not installed  Compare-and-move-extended facility
-string-instruction                 optional  not installed  String-instruction facility
-checksum                           optional  not installed  Checksum facility
-extended-translation-1             optional  not installed  Extended-translation facility 1
-extended-translation-2             optional  not installed  Extended-translation facility 2
-etf2-enhancement                   optional  not installed  ETF2-enhancement facility
+hercules-ipm-dxr                   optional  installed      IPM and DXR of 370-XA in S/370 mode (Hercules)
+n3-instructions                    optional  installed      Further general instructions (N3)
+    installed with: hercules-370-extension
+hercules-bsm-bassm                 optional  installed      BSM and BASSM of 370-XA in S/370 mode (Hercules)
+    installed with: hercules-370-extension
+hercules-cfc-upt                   optional  installed      CFC and UPT of 370-XA in S/370 mode (Hercules)
+    installed with: hercules-370-extension
+hercules-cuse                      optional  installed      CUSE in S/370 mode (Hercules)
+    installed with: hercules-370-extension
+hercules-halfword-immediates       optional  installed      The halfword immediates in S/370 mode (Hercules)
+    installed with: hercules-370-extension
+compare-and-move-extended          optional  installed      Compare-and-move-extended facility
+    installed with: hercules-370-extension
+string-instruction                 optional  installed      String-instruction facility
+    installed with: hercules-370-extension
+checksum                           optional  installed      Checksum facility
+    installed with: hercules-370-extension
+extended-translation-1             optional  installed      Extended-translation facility 1
+    installed with: hercules-370-extension
+extended-translation-2             optional  installed      Extended-translation facility 2
+    installed with: hercules-370-extension
+etf2-enhancement                   optional  installed      ETF2-enhancement facility
+    installed with: hercules-370-extension
     requires: extended-translation-2
-extended-translation-3             optional  not installed  Extended-translation facility 3
-parsing-enhancement                optional  not installed  Parsing-enhancement facility
-square-root                        optional  not installed  Square-root facility
-basic-floating-point-extensions    optional  not installed  Basic floating-point extensions
-fps-sign-handling                  optional  not installed  Floating-point-support sign-handling facility
+extended-translation-3             optional  installed      Extended-translation facility 3
+    installed with: hercules-370-extension
+parsing-enhancement                optional  installed      Parsing-enhancement facility
+    installed with: hercules-370-extension
+square-root                        optional  installed      Square-root facility
+    installed with: hercules-370-extension
+basic-floating-point-extensions    optional  installed      Basic floating-point extensions
+    installed with: hercules-370-extension
+fps-sign-handling                  optional  installed      Floating-point-support sign-handling facility
+    installed with: hercules-370-extension
     requires: basic-floating-point-extensions
-hfp-multiply-add-subtract          optional  not installed  HFP multiply-add/subtract facility
+hfp-multiply-add-subtract          optional  installed      HFP multiply-add/subtract facility
+    installed with: hercules-370-extension
     requires: basic-floating-point-extensions
-hfp-unnormalized-extensions        optional  not installed  HFP-unnormalized-extensions facility
+hfp-unnormalized-extensions        optional  installed      HFP-unnormalized-extensions facility
+    installed with: hercules-370-extension
     requires: basic-floating-point-extensions
-hfp-extensions                     optional  not installed  HFP-extensions facility
+hfp-extensions                     optional  installed      HFP-extensions facility
+    installed with: hercules-370-extension
     requires: basic-floating-point-extensions
-long-displacement                  optional  not installed  Long-displacement facility
-extended-immediate                 optional  not installed  Extended-immediate facility
-general-instructions-extension     optional  not installed  General-instructions-extension facility
-execute-extensions                 optional  not installed  Execute-extensions facility
-distinct-operands                  optional  not installed  Distinct-operands facility
-load-store-on-condition-1          optional  not installed  Load/store-on-condition facility 1
-interlocked-access-1               optional  not installed  Interlocked-access facility 1
-compare-and-swap-and-store         optional  not installed  Compare-and-swap-and-store facility
-binary-floating-point              optional  not installed  Binary-floating-point facility
+long-displacement                  optional  installed      Long-displacement facility
+    installed with: hercules-370-extension
+extended-immediate                 optional  installed      Extended-immediate facility
+    installed with: hercules-370-extension
+general-instructions-extension     optional  installed      General-instructions-extension facility
+    installed with: hercules-370-extension
+execute-extensions                 optional  installed      Execute-extensions facility
+    installed with: hercules-370-extension
+distinct-operands                  optional  installed      Distinct-operands facility
+    installed with: hercules-370-extension
+load-store-on-condition-1          optional  installed      Load/store-on-condition facility 1
+    installed with: hercules-370-extension
+interlocked-access-1               optional  installed      Interlocked-access facility 1
+    installed with: hercules-370-extension
+compare-and-swap-and-store         optional  installed      Compare-and-swap-and-store facility
+    installed with: hercules-370-extension
+binary-floating-point              optional  installed      Binary-floating-point facility
+    installed with: hercules-370-extension
     requires: basic-floating-point-extensions
-ieee-exception-simulation          optional  not installed  IEEE-exception-simulation facility
+ieee-exception-simulation          optional  installed      IEEE-exception-simulation facility
+    installed with: hercules-370-extension
     requires: binary-floating-point
-floating-point-extension           optional  not installed  Floating-point extension facility
+floating-point-extension           optional  installed      Floating-point extension facility
+    installed with: hercules-370-extension
     requires: binary-floating-point
-message-security-assist            optional  not installed  Message-security assist
-msa-dea                            optional  not installed  MSA data-encryption-algorithm (DEA) facility
+message-security-assist            optional  installed      Message-security assist
+    installed with: hercules-370-extension
+msa-dea                            optional  installed      MSA data-encryption-algorithm (DEA) facility
+    installed with: hercules-370-extension
     requires: message-security-assist
-msa-extension-1                    optional  not installed  Message-security-assist extension 1
+msa-extension-1                    optional  installed      Message-security-assist extension 1
+    installed with: hercules-370-extension
     requires: message-security-assist
-msa-extension-2                    optional  not installed  Message-security-assist extension 2
+msa-extension-2                    optional  installed      Message-security-assist extension 2
+    installed with: hercules-370-extension
     requires: message-security-assist
-msa-extension-3                    optional  not installed  Message-security-assist extension 3
+msa-extension-3                    optional  installed      Message-security-assist extension 3
+    installed with: hercules-370-extension
     requires: message-security-assist
-msa-extension-4                    optional  not installed  Message-security-assist extension 4
+msa-extension-4                    optional  installed      Message-security-assist extension 4
+    installed with: hercules-370-extension
     requires: msa-extension-3
-msa-extension-5                    optional  not installed  Message-security-assist extension 5
+msa-extension-5                    optional  installed      Message-security-assist extension 5
+    installed with: hercules-370-extension
     requires: msa-extension-2
-msa-extension-7                    optional  not installed  Message-security-assist extension 7
+msa-extension-7                    optional  installed      Message-security-assist extension 7
+    installed with: hercules-370-extension
     requires: msa-extension-5
-compression                        optional  not installed  Compression facility
-hercules-370-extension             optional  not installed  S/370 instruction extension (Hercules' HERC_370_EXTENSION)
+compression                        optional  installed      Compression facility
+    installed with: hercules-370-extension
+hercules-370-extension             optional  installed      S/370 instruction extension (Hercules' HERC_370_EXTENSION)
     includes: immediate-and-relative, n3-instructions, long-displacement,
               hercules-bsm-bassm, hercules-cfc-upt, hercules-cuse,
               hercules-halfword-immediates, extended-immediate,

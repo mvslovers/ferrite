@@ -6,8 +6,10 @@ cpc new <name> --template 3033-mvsce` makes a CPC of it alone; `ferrite
 cpc new <name> --from mvsce <directory>` puts MVS/CE's volumes on it.
 
 - CPU identification `FD13400101480000` (CPUSERIAL 134001, CPUMODEL
-  0148, Hercules' version code FD); the facilities `tcpip` (X'75') and
-  `diag8` (DIAGNOSE X'008', without the host's shell).
+  0148, Hercules' version code FD); the facilities `tcpip` (X'75'),
+  `diag8` (DIAGNOSE X'008', without the host's shell),
+  `hercules-370-extension` and `hercules-ipm-dxr` (the instructions
+  beyond S/370 that the release has on Hercules).
 - Channel sets: the channels 0 to 6 are channel set 0, connected to CPU
   0; CPU 1 has no channel set, as the release runs on Hercules. Channel
   5 has no device, as a channel set's channel numbers are consecutive
