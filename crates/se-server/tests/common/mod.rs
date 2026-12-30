@@ -95,6 +95,13 @@ pub fn remove(dir: &std::path::Path) {
     let _ = std::fs::remove_dir_all(home.unwrap_or(dir));
 }
 
+/// The first version of the control connection with which a [`Fake`] does
+/// not refuse the hello of another one, but answers it with its own.
+pub const ANSWERS_EACH: u32 = 1000;
+
+/// As the version of a [`Fake`]: its connection ends at the hello.
+pub const ENDS_AT_HELLO: u32 = u32::MAX;
+
 /// The fake's storage: 4K, two blocks of keys E6 and 10.
 pub const STORAGE: usize = 0x1000;
 
@@ -132,7 +139,8 @@ pub struct Fake {
     /// alters of storage and keys are refused.
     pub started_since: AtomicBool,
     pub dir: Mutex<Option<PathBuf>>,
-    /// The version of the control connection it speaks, its only one.
+    /// The version of the control connection it speaks, its only one; from
+    /// [`ANSWERS_EACH`] on it answers the hello of another version with it.
     pub protocol: AtomicU32,
     /// The address its TN3270 server bound, which its hello says.
     pub tn3270: Mutex<Option<String>>,
@@ -785,14 +793,24 @@ impl control::Cpc for Fake {
             }
             OrderKind::Hello { version } => {
                 let speaks = self.protocol.load(Ordering::SeqCst);
-                if version != speaks {
+                if speaks == ENDS_AT_HELLO {
+                    self.lose();
                     return Err(Refused {
                         id: order.id,
-                        text: format!("the CPC speaks version {speaks}"),
+                        text: "the connection ended".into(),
+                    });
+                }
+                if version != speaks && speaks < ANSWERS_EACH {
+                    return Err(Refused {
+                        id: order.id,
+                        text: format!(
+                            "the service element speaks version {version} of the control \
+                             interface, the CPC version {speaks}"
+                        ),
                     });
                 }
                 ReplyKind::Hello {
-                    version,
+                    version: speaks,
                     cpus: 1,
                     console: Some(0x009),
                     // The version before has no address in its hello.

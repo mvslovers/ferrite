@@ -126,7 +126,47 @@ fn a_cpc_process_of_the_version_before() {
         se.fakes.protocol.store(version, Ordering::SeqCst);
         se.reset();
         assert_eq!(se.state(), "incompatible", "{version}");
+        // Its version is known by the words of its refusal alone, which
+        // the message gives (FE0808E).
+        assert!(se.cpc().get("cpc_protocol").is_none(), "{version}");
+        let told = se.get("/api/v1/cpcs/TEST/hardware-messages").body;
+        assert_eq!(told[0]["id"], "FE0808E", "{told}");
+        let (own, before) = (control::VERSION, control::VERSION - 1);
+        assert_eq!(
+            told[0]["text"],
+            json!(format!(
+                "the CPC process does not take version {before} or {own} of the control \
+                 connection, those of this SE (the service element speaks version {own} of the \
+                 control interface, the CPC version {version}); only power off is offered"
+            ))
+        );
         assert_eq!(se.get(CONSOLES).body, json!([]));
+    }
+    // One that answers with a version the SE does not speak, and one whose
+    // connection ends at the hello.
+    let (own, before) = (control::VERSION, control::VERSION - 1);
+    let answers = format!(
+        "the CPC process speaks version {ANSWERS_EACH} of the control connection, this SE \
+         {before} and {own}; only power off is offered"
+    );
+    let ends = "the connection to the CPC process ended before the process told its version of \
+                the control connection; only power off is offered";
+    for (name, version, protocol, text) in [
+        (
+            "consoles-answers",
+            ANSWERS_EACH,
+            json!(ANSWERS_EACH),
+            &*answers,
+        ),
+        ("consoles-ends", ENDS_AT_HELLO, Value::Null, ends),
+    ] {
+        let se = se_with(name, &[], None);
+        se.fakes.protocol.store(version, Ordering::SeqCst);
+        se.reset();
+        assert_eq!(se.cpc()["cpc_protocol"], protocol, "{name}");
+        let told = se.get("/api/v1/cpcs/TEST/hardware-messages").body;
+        assert_eq!(told[0]["id"], "FE0808E", "{told}");
+        assert_eq!(told[0]["text"], text);
     }
 }
 

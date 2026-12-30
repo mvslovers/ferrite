@@ -291,7 +291,7 @@ impl Se {
             let Some(h) = &s.held else {
                 return Vec::new();
             };
-            let ordered = h.protocol >= 2 && self.serving(&s).is_ok();
+            let ordered = h.protocol.is_some_and(|p| p >= 2) && self.serving(&s).is_ok();
             (Arc::clone(&h.cpc), ordered)
         };
         if ordered && let Ok(ReplyKind::Consoles(all)) = self.order(&*cpc, OrderKind::Consoles) {
