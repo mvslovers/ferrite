@@ -258,17 +258,18 @@ fn a_deck_that_takes_too_long_is_not_taken() {
 /// room in the hopper.
 #[test]
 fn a_deck_that_waited_long_is_taken() {
-    let ([address], hopper, inputs) = waiting(SILENCE, SILENCE);
+    let time = 2 * SILENCE;
+    let ([address], hopper, inputs) = waiting(time, time);
     drop(sender(address, 1));
     let Ok(Input::Deck { cards, place, .. }) = inputs.recv_timeout(SOON) else {
         panic!("no deck");
     };
     // Still open, so that the reader has to read it when it has its turn.
     let mut s = sender(address, 2);
-    std::thread::sleep(SILENCE + SILENCE / 2);
+    std::thread::sleep(time + SILENCE / 2);
     hopper.lock().unwrap().hopper.extend([cards[0]; 10]);
     drop(place);
-    std::thread::sleep(SILENCE + SILENCE / 2);
+    std::thread::sleep(time + SILENCE / 2);
     hopper.lock().unwrap().hopper.clear();
     // Longer than the reader takes to look at the hopper again.
     std::thread::sleep(SILENCE / 2);

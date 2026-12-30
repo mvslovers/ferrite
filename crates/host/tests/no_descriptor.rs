@@ -1,7 +1,7 @@
 //! The servers of a process that has no file descriptor left: they wait
-//! until there is one, without a loop that takes the CPU, and then serve the
-//! clients that waited. Alone in its file, as the limit and the CPU time are
-//! those of the process.
+//! until there is one, without a loop that takes the CPU, and then serve
+//! again. Alone in its file, as the limit and the CPU time are those of the
+//! process.
 #![cfg(unix)]
 
 #[path = "../src/free_port.rs"]
@@ -41,14 +41,20 @@ fn fill(files: &mut Vec<File>) {
     }
 }
 
-fn listener() -> (TcpListener, TcpStream) {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    // Its client waits before the server is there.
-    let client = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+fn client(server: SocketAddr) -> TcpStream {
+    let client = TcpStream::connect(server).unwrap();
     client
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
-    (l, client)
+    client
+}
+
+/// A listener, its address, and a client that waits before the server is
+/// there.
+fn listener() -> (TcpListener, SocketAddr, TcpStream) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = l.local_addr().unwrap();
+    (l, at, client(at))
 }
 
 fn line() -> Arc<Line> {
@@ -117,10 +123,16 @@ fn a_server_without_a_descriptor_waits() {
 
     drop(files);
     // The telnet negotiation, the lines' answer to a call that nobody takes.
-    let (mut display, mut teletype, mut bsc) = (displays.1, teletypes.1, bsc_line.1);
-    assert_eq!(display.read(&mut [0]).unwrap(), 1);
-    let mut busy = Vec::new();
-    teletype.read_to_end(&mut busy).unwrap();
-    assert_eq!(busy, teletype::BUSY);
-    assert_eq!(bsc.read(&mut [0]).unwrap(), 0);
+    let served = |mut display: TcpStream, mut teletype: TcpStream, mut bsc: TcpStream| {
+        assert_eq!(display.read(&mut [0]).unwrap(), 1);
+        let mut busy = Vec::new();
+        teletype.read_to_end(&mut busy).unwrap();
+        assert_eq!(busy, teletype::BUSY);
+        assert_eq!(bsc.read(&mut [0]).unwrap(), 0);
+    };
+    served(client(displays.1), client(teletypes.1), client(bsc_line.1));
+    // macOS closes a waiting connection that it cannot give to the server.
+    if cfg!(not(target_os = "macos")) {
+        served(displays.2, teletypes.2, bsc_line.2);
+    }
 }
