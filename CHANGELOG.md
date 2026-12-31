@@ -3,7 +3,10 @@
 What is new in each version of Ferrite, the latest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.2] - 2027-01-02
+
+A repair for VM. It concerns you if your CPC has the facility `cp-assist` under
+a CP that is not VM/370's, or if you import a VM/370 from Hercules.
 
 ### Changed
 

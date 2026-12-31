@@ -120,9 +120,9 @@ operate CPCs of other hosts needs #cmd("ferritectl") alone.
 
 + Check the archive in a terminal, and unpack it:
 
-  #screen("$ shasum -a 256 -c ferrite-1.2.1-aarch64-apple-darwin.tar.gz.sha256
-$ tar xzf ferrite-1.2.1-aarch64-apple-darwin.tar.gz
-$ cd ferrite-1.2.1-aarch64-apple-darwin")
+  #screen("$ shasum -a 256 -c ferrite-1.2.2-aarch64-apple-darwin.tar.gz.sha256
+$ tar xzf ferrite-1.2.2-aarch64-apple-darwin.tar.gz
+$ cd ferrite-1.2.2-aarch64-apple-darwin")
 
 + #idx("quarantine")If the archive came through a browser, take the mark of the
   download off both programs. They are not signed with a certificate of
@@ -153,7 +153,7 @@ $ install -m 755 ferrite ferritectl ~/.local/bin/")
 + Compare the checksum, in PowerShell, with the one in the #cmd(".sha256")
   file:
 
-  #screen("PS> Get-FileHash ferrite-1.2.1-x86_64-pc-windows-msvc.zip")
+  #screen("PS> Get-FileHash ferrite-1.2.2-x86_64-pc-windows-msvc.zip")
 
 + Unpack the zip into a directory of your own, for example
   #cmd("%LOCALAPPDATA%\Programs"). Explorer can do it.
@@ -279,7 +279,7 @@ the parts that grow large, name their places in #cmd("ferrite.toml")
 replaced. It starts the CPC with the new one. If the two do not understand each other, the CPC is
 #cmd("incompatible"), with the message #cmd("FE0808E"), and no system comes up. An
 activation without a load can still say that it succeeded, so look at #cmd("ferritectl status"). A Support Element of 1.0.0 or 1.1.0
-and a CPC of 1.2.0 or 1.2.1 are such a pair. End the #cmd("ferrite se") and start it again: the new one takes the CPC over, and nothing is lost.
+and a CPC of 1.2.0 or later are such a pair. End the #cmd("ferrite se") and start it again: the new one takes the CPC over, and nothing is lost.
 
 *If you did not power off a CPC.* The new Support Element takes it over as well, if it was started by the version before, and
 the system in it goes on. But the CPC itself runs in the old version until its next activation, and cannot do what is new. For

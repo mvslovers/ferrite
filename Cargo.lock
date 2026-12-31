@@ -275,7 +275,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "crossterm",
  "ctrlc",
@@ -304,11 +304,11 @@ dependencies = [
 
 [[package]]
 name = "ferrite-arch"
-version = "1.2.1"
+version = "1.2.2"
 
 [[package]]
 name = "ferrite-arch-s370"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "ferrite-arch",
  "ferrite-ccw",
@@ -321,14 +321,14 @@ dependencies = [
 
 [[package]]
 name = "ferrite-ccw"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "ferrite-mem",
 ]
 
 [[package]]
 name = "ferrite-command"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "ferrite-control",
  "ferrite-isa",
@@ -339,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-control"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "getrandom 0.4.4",
  "serde",
@@ -348,7 +348,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-cpc"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "ferrite-arch-s370",
  "ferrite-ccw",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-dasd"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "ferrite-devices",
  "ferrite-media",
@@ -369,7 +369,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-devices"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "ferrite-ccw",
  "ferrite-media",
@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-hmc"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "ferrite-se-api",
  "serde",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-host"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "ferrite-arch-s370",
  "ferrite-ccw",
@@ -405,14 +405,14 @@ dependencies = [
 
 [[package]]
 name = "ferrite-http"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "getrandom 0.4.4",
 ]
 
 [[package]]
 name = "ferrite-isa"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "ferrite-arch",
  "serde",
@@ -421,7 +421,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-media"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "bzip2",
  "ferrite-arch",
@@ -430,18 +430,18 @@ dependencies = [
 
 [[package]]
 name = "ferrite-mem"
-version = "1.2.1"
+version = "1.2.2"
 
 [[package]]
 name = "ferrite-oracle"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "flate2",
 ]
 
 [[package]]
 name = "ferrite-se"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "serde",
  "toml",
@@ -449,7 +449,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-se-api"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "rustix",
  "serde",
@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-se-client"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "ferrite-http",
  "ferrite-se-api",
@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-se-fake"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "ferrite-control",
  "ferrite-http",
@@ -483,7 +483,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-se-server"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "ferrite-command",
  "ferrite-control",
@@ -502,7 +502,7 @@ dependencies = [
 
 [[package]]
 name = "ferrite-system"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "ferrite-command",
  "ferrite-control",
@@ -523,14 +523,14 @@ dependencies = [
 
 [[package]]
 name = "ferrite-tn3270"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "ferrite-media",
 ]
 
 [[package]]
 name = "ferritectl"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "crossterm",
  "ctrlc",

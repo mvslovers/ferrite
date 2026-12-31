@@ -6,12 +6,12 @@
   short-title: "Ferrite User's Guide",
   product: "Ferrite",
   number: "ML12-0001-0",
-  date: "December 2026",
+  date: "January 2027",
   authors: ("Mike Großmann",),
   edition: [
-    #text(font: head-font, weight: "bold", size: 11pt)[Draft (December 2026)]
+    #text(font: head-font, weight: "bold", size: 11pt)[Draft (January 2027)]
 
-    This edition applies to Version 1 Release 2 Modification 1 of Ferrite (ferrite 1.2.1),
+    This edition applies to Version 1 Release 2 Modification 2 of Ferrite (ferrite 1.2.2),
     and to all subsequent releases and modifications until otherwise
     indicated in new editions.
 
@@ -55,11 +55,11 @@ other systems, and find out what is wrong when it does not run. The complete
 lists of commands, configuration keys, devices and messages are in the
 references in Ferrite's repository.
 
-The book describes Ferrite 1.2.1. Its screens were taken with versions from
+The book describes Ferrite 1.2.2. Its screens were taken with versions from
 1.0.0 on, and look a little different where a message has changed since. From
-version 1.2.0 or 1.2.1, or a build shortly before them, are those of Chapters 2 and 7,
+version 1.2.0 or later, or a build shortly before one of them, are those of Chapters 2 and 7,
 the start of a system in Chapter 3, the debugging session in Chapter 4, and
-some more in Chapters 4, 5, 6, 8 and 9.
+some more in Chapters 4, 5, 6, 8, 9 and 12.
 
 == Who Should Read This Book
 
