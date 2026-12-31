@@ -1193,16 +1193,16 @@ impl<'a> Plan<'a> {
         Some(core.wrapping_add((real & 0x00FF_F000) >> 8) & ADDR_MASK)
     }
 
-    /// Whether the TRANBRNG or TRANLOCK at the PSW is one of DMKCCW's
-    /// sites: the instruction after it a BAL R14 to CP's subroutine, whose
+    /// Whether the TRANBRNG or TRANLOCK before the address `after` is one
+    /// of DMKCCW's sites: the instruction at `after` a BAL R14 to CP's subroutine, whose
     /// first instruction is ST R14,SAVREG14(R13). All thirteen sites in
     /// VM/370 CE's nucleus are, and those of R5's and VM/ESA 370's DMKCCW.
     /// The VM/SP line's CPs issue both in DMKDGD and DMKDGF too, with a
     /// BAL R5 there, or a subroutine that keeps R14 in a word of its own
     /// module; R13 is no save area at those sites, so a link word stored
     /// at SAVREG14 from it would lie in any storage, a V=R machine's too.
-    fn dmkccw_site(&self) -> Option<bool> {
-        let bal = self.word(self.cpu.psw.address & ADDR_MASK)?;
+    fn dmkccw_site(&self, after: u32) -> Option<bool> {
+        let bal = self.word(after & ADDR_MASK)?;
         if bal >> 16 != 0x45E0 {
             return Some(false);
         }
@@ -1575,7 +1575,7 @@ impl Cpu {
     /// above 16M, which only VM/ESA 370 has.
     fn tranbrng(&self, mem: &MainStorage, a1: u32, a2: u32, lock: bool) -> Option<Effect> {
         let mut p = Plan::new(self, mem);
-        if !p.dmkccw_site()? {
+        if !p.dmkccw_site(self.psw.address)? {
             return None;
         }
         let (cc, real) = p.lra(p.gpr[1])?;
@@ -1675,7 +1675,12 @@ impl Cpu {
         };
         // What CP's TRANBRNG leaves: the link of its BAL (NGCCW + 6) in
         // R14 and SAVREG14, R15 at TEMPR15 with a shared system, cc 0.
+        // It is CP's where that is not DMKCCW's site: R13 is DMKCCW's save
+        // area only there.
         let ngccw = p.word(a2 + 20)? & ADDR_MASK;
+        if !p.dmkccw_site(ngccw + 6)? {
+            return None;
+        }
         p.gpr[14] = link(p.cc, self.psw.program_mask, ngccw + 10);
         p.set_word(r13 + SAVREG14, p.gpr[14])?;
         if shared {

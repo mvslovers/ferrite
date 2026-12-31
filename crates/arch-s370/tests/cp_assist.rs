@@ -819,7 +819,9 @@ fn words(mem: &MainStorage, addr: u32, w: &[u32]) {
 /// offset (SAVER8), the IOBLOK (SAVER10), the other registers of the
 /// caller X'C0DE000r'; the return address and the caller's R12 and R13.
 /// The device table's offsets X'200' + X'10' times the low four bits of
-/// the command.
+/// the command. At DECCW's sixth exit, NGCCW, after its TRANBRNG a BAL R14
+/// to the subroutine at X'200'(12), whose first instruction is
+/// ST R14,SAVREG14(R13).
 fn channel(cpu: &mut Cpu, mem: &MainStorage) {
     cpu.cr[0] = 0x0080_0000;
     cpu.cr[1] = SEGMENTS;
@@ -838,6 +840,8 @@ fn channel(cpu: &mut Cpu, mem: &MainStorage) {
     for n in 0..6 {
         words(mem, CCWEXITS + 4 * n, &[ccw_exit(n)]);
     }
+    put(mem, ccw_exit(5) + 6, &[0x45, 0xE0, 0xC2, 0x00]);
+    put(mem, PROGRAM + 0x200, &[0x50, 0xE0, 0xD0, 0x5C]);
     for n in 0..13 {
         words(mem, GENEXITS + 4 * n, &[gen_exit(n)]);
     }
@@ -1012,12 +1016,10 @@ fn tranbrng_with_a_shared_system_and_a_private_frame() {
 }
 
 /// The site of TRANBRNG and TRANLOCK in DMKCCW, VM/370 CE's and the VM/SP
-/// line's, after [`channel`]: a BAL R14 to the subroutine at X'200'(12),
-/// whose first instruction is ST R14,SAVREG14(R13).
+/// line's, after [`channel`]: a BAL R14 to its subroutine at X'200'(12).
 fn dmkccw_site(cpu: &mut Cpu, mem: &MainStorage) {
     channel(cpu, mem);
     put(mem, PROGRAM + 6, &[0x45, 0xE0, 0xC2, 0x00]);
-    put(mem, PROGRAM + 0x200, &[0x50, 0xE0, 0xD0, 0x5C]);
 }
 
 /// BALR15, the PSA's byte that DMKPTRLK's first lines set on the VM/SP
@@ -1214,6 +1216,27 @@ fn deccw1_decodes_the_first_ccw() {
     assert_eq!(cpu.psw.cc, 1);
     assert_eq!(word(&mem, CCWSAVE + 0x5C), 0xA000_0000 | (ccw_exit(5) + 10));
     assert_eq!(word(&mem, 0x23C), 0);
+}
+
+#[test]
+fn deccw_whose_tranbrng_is_not_at_dmkccw_s_site_is_left_to_cp() {
+    // The link word DECCW stores for the TRANBRNG at its sixth exit, and
+    // DECCW's own fields from R13: nothing is stored where no BAL R14
+    // follows it, or its subroutine does not keep R14 in the save area.
+    for program in [DECCW1, DECCW0] {
+        for (bal, first) in [
+            ([0x45, 0x50, 0xC2, 0x00], [0x50, 0xE0, 0xD0, 0x5C]),
+            ([0x45, 0xE0, 0xC2, 0x00], [0x50, 0xE0, 0xC3, 0x00]),
+        ] {
+            let setup = |cpu: &mut Cpu, mem: &MainStorage| {
+                channel(cpu, mem);
+                put(mem, ccw_exit(5) + 6, &bal);
+                put(mem, PROGRAM + 0x200, &first);
+            };
+            declines(&program, setup);
+            vmsp_declines(&program, setup);
+        }
+    }
 }
 
 #[test]
