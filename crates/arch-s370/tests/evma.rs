@@ -143,7 +143,7 @@ fn machine_of(
     put(&mem, ECBLOK, &[0; 0x70]);
     words(&mem, ECBLOK, &[0x0080_0000]);
     words(&mem, ECBLOK + 0x44, &[SHADOW]);
-    put(&mem, ECBLOK + 0x48, &12u16.to_be_bytes());
+    words(&mem, ECBLOK + 0x48, &[0x0040_0040]);
     put(&mem, ECBLOK + 0x56, &0x80u16.to_be_bytes());
     put(&mem, ECBLOK + 0x60, &0x0000_0100_0000_0000u64.to_be_bytes());
     words(&mem, ECBLOK + 0x68, &[TRQBLOK]);
@@ -308,6 +308,9 @@ fn ptlb_leaves_all_else_to_cp() {
     passes_on(&PTLB, |_, mem| put(mem, VMPSTAT, &[0x00]));
     passes_on(&PTLB, |cpu, _| cpu.cr[6] |= CR6_S360);
     passes_on(&PTLB, |_, mem| put(mem, VMCXSTAT, &[0x04]));
+    // At ECBLOK + X'48' not the shadow segment table's lengths but an
+    // address, as the VM/SP line's CPs have there.
+    passes_on(&PTLB, |_, mem| words(mem, ECBLOK + 0x48, &[0x007F_5000]));
 }
 
 // ---------------------------------------------------------------------
