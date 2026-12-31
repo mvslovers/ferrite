@@ -3,8 +3,8 @@
 # 16 MiB, the CPU identification of CPUMODEL 4381 and CPUSERIAL 098052
 # with Hercules' version code FD. `ferrite cpc new` puts the name it is
 # given here. The release's ECPSVM YES is the four facilities of
-# ECPS:VM, as `ferrite import hercules` gives them: CP finds them at its
-# IPL (`CP QUERY SASSIST`, `CP QUERY CPASSIST`).
+# ECPS:VM. The last two are for the CP of VM/370 only. CP finds them at
+# its IPL (`CP QUERY SASSIST`, `CP QUERY CPASSIST`).
 name = "{name}"
 model = "4381"
 storage = 16

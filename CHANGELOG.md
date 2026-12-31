@@ -27,9 +27,10 @@ What is new in each version of Ferrite, the latest first. Versions follow
   CPs also use in places that VM/370 does not have, stored a return address
   there from a register that points to no save area. They leave such places
   to CP now. Its work on the shadow tables of a guest with virtual storage
-  is left to CP too where the CP's control block is not VM/370's: it could
-  fill storage after such a table or keep old entries in it. The facility
-  still does not fit these CPs. **If your CPC has
+  is left to CP too where the lengths in CP's control block are not those of
+  VM/370: it could fill storage after such a table or keep old entries in
+  it. This makes the damage unlikely, not impossible, as the facility still
+  does not fit these CPs. **If your CPC has
   `cp-assist` under a CP of the VM/SP line**, as an import with `ECPSVM YES`
   made it until now, put `"cp-assist-vmsp"` in place of `"cp-assist"` and
   `"expanded-vm-assist"` in its `cpc.toml`, then start the CPC and load the

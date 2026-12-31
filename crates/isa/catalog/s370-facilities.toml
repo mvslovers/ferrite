@@ -34,8 +34,9 @@
 #   requires   the facilities it needs installed; an optional one is
 #              installed with it, and the power-on reset says so (FE0108I)
 #   limits     what of the facility Ferrite does not do as its manual says,
-#              by decision, in one sentence; the power-on reset shows it
-#              (FE0107I) when the configuration installs the facility
+#              by decision, or which systems alone it is for, in one
+#              sentence; the power-on reset shows it (FE0107I) when the
+#              configuration installs the facility
 
 [[facility]]
 id = "base"

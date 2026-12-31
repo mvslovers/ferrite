@@ -111,8 +111,9 @@ CP finds the assists at its load. To see whether it uses them, ask at the consol
 
 A system uses them only if its CP was generated for them. The assists for CP must fit it too:
 #cmd("cp-assist") is for VM/370, and the CPs of the VM/SP line have #cmd("cp-assist-vmsp"). Do not take the wrong one: it
-can damage storage, also that of a guest. A CPC that you imported from Hercules has neither until you add it
-(@ug-facilities-systems).
+can damage storage, also that of a guest. The import from Hercules leaves both out, so that you add the
+right one (@ug-facilities-systems). Before Ferrite 1.2.2 it installed #cmd("cp-assist") for every #cmd("ECPSVM YES"): look at the
+#cmd("facilities") of a CPC that you imported then.
 @ug-facilities-assists says what each one does.
 
 == Building the CP Nucleus <ug-vm-nucleus>

@@ -92,6 +92,21 @@ fn an_installed_facility_with_limits_says_so() {
         "FE0107I facility mvs-assists-3033x: the page-fault assist, which belongs to it, is not \
          done: MVS resolves every page fault itself"
     );
+    // The CP assist names the CP it is for, as the wrong one can damage
+    // storage (D272).
+    let lines = notes(
+        "cp",
+        "facilities = [\"vm-assist\", \"vm-timer-assist\", \"cp-assist\", \"expanded-vm-assist\"]",
+    )
+    .unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with(
+            "FE0107I facility cp-assist: it is for the CP of VM/370 only, a CP of the VM/SP line \
+             (VM/SP, VM/ESA 370) takes cp-assist-vmsp in its place"
+        ),
+        "{lines:?}"
+    );
 }
 
 /// `multiprocessing` has no limits since the check-stop state and the

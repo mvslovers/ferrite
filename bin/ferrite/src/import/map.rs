@@ -1019,7 +1019,7 @@ impl Mapper<'_> {
             .collect();
         match words.first().map(String::as_str) {
             Some("NO") => {}
-            // The two assists of ECPS:VM that fit every CP (D150 C,
+            // The two assists of ECPS:VM not made for one CP (D150 C,
             // amended); ECPSVM NO installs none (VM/SP HPO wants NO).
             // `cp-assist` and `expanded-vm-assist` are built on VM/370
             // R6's CP; a CP of the VM/SP line asks the same level and
