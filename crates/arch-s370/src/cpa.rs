@@ -398,6 +398,7 @@ const PAGTLEN: u32 = 0x12;
 /// status byte with the request of a PTLB, and the prefix of the other
 /// CPU (0 with one).
 const EXTSHLEN: u32 = 0x48;
+const EXTSHLEN_IN_USE: u32 = 0x4A;
 const APSTAT2: u32 = 0x69B;
 /// The PSA's first AP status byte, APSTAT1, and its MPGEND: CP generated
 /// for AP or MP, whether or not a second CPU runs (R5's and HPO 5's
@@ -955,7 +956,15 @@ impl<'a> Plan<'a> {
     /// CP's ZAPSEGS (DMKVATZS) on the shadow segment table in the word at
     /// `shcr1` (EXTSHCR1) and of the length EXTSHLEN of the ECBLOK
     /// `ecblok`, with DMKVAT's architecture table `archtect` and its row
-    /// `row`; `back` the link of CP's BAL to ZAPPAGE.
+    /// `row`; `back` the link of CP's BAL to ZAPPAGE. CP's own path where
+    /// these are not VM/370's fields: EXTSHLEN is the whole table's length,
+    /// by the machine's storage, and the halfword after it that of the part
+    /// in use, by the machine's control register 1, which EXTSHCR1 has as
+    /// its length code (seen on VM/370 CE with MVS, OS/VS1, DOS/VS and CP
+    /// as guests). The VM/SP line's ECBLOK has an address in the two
+    /// (EXTSTOF): with half of it for a length, words beyond the table
+    /// would be taken for entries and the storage they point to filled, or
+    /// entries of the table left valid.
     fn zapsegs(
         &mut self,
         archtect: u32,
@@ -964,8 +973,15 @@ impl<'a> Plan<'a> {
         ecblok: u32,
         back: u32,
     ) -> Option<()> {
-        let first = self.word(shcr1)? & ADDR_MASK;
-        let len = self.half(ecblok + EXTSHLEN)? as i16 as u32;
+        let cr1 = self.word(shcr1)?;
+        let first = cr1 & ADDR_MASK;
+        let len = u32::from(self.half(ecblok + EXTSHLEN)?);
+        // The segment-table length is in units of 64 bytes, less one
+        // (GA22-7000-10, p. 3-24).
+        let in_use = u32::from(self.half(ecblok + EXTSHLEN_IN_USE)?);
+        if in_use != ((cr1 >> 24) + 1) * 64 || len < in_use || !len.is_multiple_of(64) {
+            return None;
+        }
         let last = len.wrapping_sub(1).wrapping_add(first);
         let mut ste = first;
         loop {

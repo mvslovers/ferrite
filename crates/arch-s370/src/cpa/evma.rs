@@ -743,7 +743,7 @@ mod tests {
         put(0x3400 + u64::from(VMESTAT), &[VMSHADT]);
         put(0x3801, &[0x80]);
         put(0x3844, &0x5000u32.to_be_bytes());
-        put(0x3848, &4u16.to_be_bytes());
+        put(0x3848, &0x0040_0040u32.to_be_bytes());
         put(0x3856, &0x80u16.to_be_bytes());
         put(0x5000, &1u32.to_be_bytes());
         put(u64::from(AVMALIST), &0x5A00u32.to_be_bytes());

@@ -3174,7 +3174,8 @@ fn the_vmsp_ptrlk_and_ptrul_are_ce_s() {
 const ZAPPAGE: [u8; 6] = [0xE6, 0x0B, 0x0A, 0x00, 0x90, 0x00];
 const ZAPSEGS: [u8; 6] = [0xE6, 0x0A, 0x0A, 0x00, 0xA0, 0x44];
 const ARCHTECT: u32 = 0xA00;
-/// The shadow segment table and two page tables.
+/// The shadow segment table, of 16 entries (EXTSHLEN 64, the length code
+/// in EXTSHCR1 zero), and the page tables of its first and its last entry.
 const SHADOW: u32 = 0xD000;
 
 fn shadows(cpu: &mut Cpu, mem: &MainStorage) {
@@ -3182,10 +3183,11 @@ fn shadows(cpu: &mut Cpu, mem: &MainStorage) {
     put(mem, ARCHTECT + 0x52, &64u16.to_be_bytes());
     put(mem, ARCHTECT + 0x88, &[0x08]);
     put(mem, ARCHTECT + 0x92, &32u16.to_be_bytes());
-    words(mem, SHADOW, &[0x0000_D101, 0x0000_0000, 0x0000_D141]);
+    words(mem, SHADOW, &[0x0000_D101, 0x0000_0000]);
+    words(mem, SHADOW + 60, &[0x0000_D141]);
     put(mem, 0xD100, &[0xEE; 0x80]);
     words(mem, ECBLOK + 0x44, &[SHADOW]);
-    put(mem, ECBLOK + 0x48, &12u16.to_be_bytes());
+    words(mem, ECBLOK + 0x48, &[0x0040_0040]);
     cpu.gpr[6] = SHADOW;
     cpu.gpr[9] = 0x80;
     cpu.gpr[10] = ECBLOK;
@@ -3247,8 +3249,8 @@ fn zapsegs_invalidates_the_shadow_segment_table() {
     let (cpu, mem, _) = once(&ZAPSEGS, shadows);
     assert_eq!(cpu.psw.address, CALLER);
     assert_eq!(
-        [SHADOW, SHADOW + 4, SHADOW + 8].map(|a| word(&mem, a)),
-        [0xD100, 0x0000_0001, 0xD140]
+        [SHADOW, SHADOW + 4, SHADOW + 60, SHADOW + 64].map(|a| word(&mem, a)),
+        [0xD100, 0x0000_0001, 0xD140, 0]
     );
     assert_eq!(
         read(&mem, 0xD100, 0x61),
@@ -3262,7 +3264,7 @@ fn zapsegs_invalidates_the_shadow_segment_table() {
     assert_eq!(
         ([0, 1, 4, 5, 6, 14, 15].map(|r| cpu.gpr[r]), cpu.psw.cc),
         (
-            [0xD160, 0, 4, SHADOW + 11, SHADOW + 12, PROGRAM + 0x22, 0],
+            [0xD160, 0, 4, SHADOW + 63, SHADOW + 64, PROGRAM + 0x22, 0],
             1
         )
     );
@@ -3270,34 +3272,69 @@ fn zapsegs_invalidates_the_shadow_segment_table() {
     // R0 zero; the other CPU's request through PREFIXB.
     let (cpu, mem, _) = once(&ZAPSEGS, |cpu, mem| {
         shadows(cpu, mem);
-        put(mem, ECBLOK + 0x48, &8u16.to_be_bytes());
+        words(mem, SHADOW + 60, &[0]);
         words(mem, 0x664, &[0xE000]);
     });
     assert_eq!(
         [0, 6, 14, 15].map(|r| cpu.gpr[r]),
-        [0, SHADOW + 8, 0x9000_0000 | (PROGRAM + 0x22), 0xE000]
+        [0, SHADOW + 64, 0x9000_0000 | (PROGRAM + 0x22), 0xE000]
     );
     assert_eq!((byte(&mem, 0x69B), byte(&mem, 0xE69B)), (0x02, 0x02));
-    // EXTSHCR1 with its length code in byte 0; a length not a multiple
-    // of 4: the entry at the last byte's address too (CP's BXLE).
+    // A table of 32 entries of which 16 are in use (a machine that has
+    // set a smaller length in its control register 1): all of them.
     let (cpu, mem, _) = once(&ZAPSEGS, |cpu, mem| {
         shadows(cpu, mem);
-        words(mem, ECBLOK + 0x44, &[0x0F00_0000 | SHADOW]);
-        put(mem, ECBLOK + 0x48, &9u16.to_be_bytes());
+        words(mem, ECBLOK + 0x48, &[0x0080_0040]);
     });
+    assert_eq!(cpu.psw.address, CALLER);
     assert_eq!(
-        (word(&mem, SHADOW + 8), cpu.gpr[5], cpu.gpr[6]),
-        (0xD140, SHADOW + 8, SHADOW + 12)
+        [SHADOW + 60, SHADOW + 124, SHADOW + 128].map(|a| word(&mem, a)),
+        [0xD140, 1, 0]
     );
-    // A length of zero: CP's loop runs once.
+    // EXTSHCR1 with a length code in byte 0: 32 entries in use.
     let (cpu, mem, _) = once(&ZAPSEGS, |cpu, mem| {
         shadows(cpu, mem);
-        put(mem, ECBLOK + 0x48, &0u16.to_be_bytes());
+        words(mem, ECBLOK + 0x44, &[0x0100_0000 | SHADOW]);
+        words(mem, ECBLOK + 0x48, &[0x0080_0080]);
     });
+    assert_eq!(cpu.psw.address, CALLER);
     assert_eq!(
-        (word(&mem, SHADOW), word(&mem, SHADOW + 8), cpu.gpr[5]),
-        (0xD100, 0xD141, SHADOW - 1)
+        [SHADOW + 60, SHADOW + 124, SHADOW + 128].map(|a| word(&mem, a)),
+        [0xD140, 1, 0]
     );
+}
+
+#[test]
+fn zapsegs_without_the_table_s_lengths_is_left_to_cp() {
+    // An address, as the VM/SP line's ECBLOK has there; the length in use
+    // not that of EXTSHCR1's code; the whole table shorter than the part
+    // in use, or no multiple of 64 bytes. After the table a word that
+    // would be an entry, whose page table would be filled.
+    let lengths = [
+        (0x00u32, 0x007F_5000u32),
+        (0x00, 0x0012_0008),
+        (0x0F, 0x0400_0040),
+        (0x01, 0x0040_0080),
+        (0x00, 0x0000_0040),
+        (0x00, 0x0050_0040),
+    ];
+    for (code, len) in lengths {
+        let setup = |cpu: &mut Cpu, mem: &MainStorage| {
+            shadows(cpu, mem);
+            words(mem, SHADOW + 64, &[0x0000_E000]);
+            words(mem, ECBLOK + 0x44, &[code << 24 | SHADOW]);
+            words(mem, ECBLOK + 0x48, &[len]);
+        };
+        let (mut with, mem_with) = cp(&ZAPSEGS, true, setup);
+        let (off, mem_off) = cp(&ZAPSEGS, true, setup);
+        assert_eq!(with.step(&mem_with), Step::Executed);
+        assert_eq!(with.psw.address, PROGRAM + 6);
+        assert_eq!((&with.gpr, with.psw.cc), (&off.gpr, off.psw.cc));
+        assert!(
+            read(&mem_with, 0, 64 * 1024) == read(&mem_off, 0, 64 * 1024),
+            "{code:02X} {len:04X}"
+        );
+    }
 }
 
 #[test]
@@ -4786,7 +4823,7 @@ fn dsp2_invalidates_the_shadow_tables_with_dmkvatab() {
         put(mem, ARCHTECT + 0x92, &32u16.to_be_bytes());
         words(mem, SHADOW, &[0x0000_D101, 0x0000_0000, 0x0000_D141]);
         put(mem, 0xD100, &[0xEE; 0x80]);
-        put(mem, ECBLOK2 + 0x48, &12u16.to_be_bytes());
+        words(mem, ECBLOK2 + 0x48, &[0x0040_0040]);
         put(mem, USER2 + 0x5D, &[0xA9]);
         put(
             mem,
@@ -4815,11 +4852,18 @@ fn dsp2_invalidates_the_shadow_tables_with_dmkvatab() {
     assert_eq!(registers(&mem, 0x240), regs);
     assert_eq!(cpu.cr[1], SHADOW);
     // DMKVATAB's other cases, CP's: CE's VMSTBYPS, a CR0 of a format
-    // DMKVAT does not know, VMNEWCR0 or VMINVSEG (BC mode), no EC option.
+    // DMKVAT does not know, VMNEWCR0 or VMINVSEG (BC mode), no EC option,
+    // an address in place of the shadow segment table's lengths.
     let plain = |cpu: &mut Cpu, mem: &MainStorage| {
         ecmode(cpu, mem);
         put(mem, USER2 + 0x5D, &[0x81]);
+        words(mem, ECBLOK2 + 0x44, &[SHADOW]);
+        words(mem, ECBLOK2 + 0x48, &[0x0040_0040]);
     };
+    dispatch_declines(&DSP2, |cpu, mem| {
+        plain(cpu, mem);
+        words(mem, ECBLOK2 + 0x48, &[0x007F_5000]);
+    });
     dispatch_declines(&DSP2, |cpu, mem| {
         plain(cpu, mem);
         put(mem, USER2 + 0x199, &[0x04]);
@@ -4849,7 +4893,7 @@ fn dsp2_invalidates_the_shadow_tables_with_dmkvatab() {
             plain(cpu, mem);
             put(mem, ECBLOK2 + 1, &[format]);
             words(mem, ECBLOK2 + 0x44, &[SHADOW]);
-            put(mem, ECBLOK2 + 0x48, &4u16.to_be_bytes());
+            words(mem, ECBLOK2 + 0x48, &[0x0040_0040]);
         });
         assert_eq!(cpu.psw.address, 0x012346);
     }
