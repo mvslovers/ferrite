@@ -414,14 +414,16 @@ requires = ["vm-assist"]
 # answers, CP uses all of them (SY20-0886-1, pp. 1-415 to 1-419). Each is
 # the functional equivalent of CP's own code of VM/370 Release 6 with VM/370
 # CE V1R1.2's updates: not for the CPs of the VM/SP line, whose control
-# blocks differ; they take `cp-assist-vmsp`. All are done, optional.
+# blocks differ; they take `cp-assist-vmsp`, and nothing in the machine
+# tells them apart, so `limits` says it at each start. All are done,
+# optional.
 [[facility]]
 id = "cp-assist"
 name = "CP assist"
 source = "GA22-7074-0, p. 1; SY20-0886-1, pp. 1-36 to 1-38, 1-415 to 1-419; VM/370 R6's CP"
 state = "optional"
 requires = ["vm-timer-assist"]
-limits = "it takes page frames below 16 MiB only; VM/370 uses no others"
+limits = "it is for the CP of VM/370 only, a CP of the VM/SP line (VM/SP, VM/ESA 370) takes cp-assist-vmsp in its place; it takes page frames below 16 MiB only, VM/370 uses no others"
 
 # The CP assist for the CPs of the VM/SP line (D121): the operation codes
 # of `cp-assist`, each to be the functional equivalent of VM/SP Release

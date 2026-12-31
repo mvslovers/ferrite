@@ -1289,7 +1289,7 @@ later needs its paths in `emio.toml` edited. Print and punch files go to
 | `MAINSIZE` | `storage`, at most 64 MiB, with extended real addressing (Hercules' default 2M) |
 | `NUMCPU` | `cpus` |
 | `SYSEPOCH`, `YROFFSET`, `TZOFFSET` | nothing: Ferrite's TOD clock is the host's time, its epoch 1900. `SYSEPOCH 1900` and a zero offset are told as of no effect (FE0603I); another epoch, or an offset, also SYSEPOCH's second operand, which Hercules takes as YROFFSET's, is told as not mapped (FE0602W): a system that wants its clock in another year is given the date at its IPL |
-| `ECPSVM YES` | the four facilities of ECPS:VM, `vm-assist`, `vm-timer-assist`, `cp-assist` and `expanded-vm-assist`, as Hercules' ECPSVM YES gives them all; `cp-assist` and `expanded-vm-assist` are VM/370's, and a CP of the VM/SP line (VM/SP, VM/ESA 370) takes `cp-assist-vmsp` in their place, which the import says; `ECPSVM NO`: none. The 3274s are D units with or without an ECPSVM statement |
+| `ECPSVM YES` | `vm-assist` and `vm-timer-assist`, which fit every CP. The assist for CP itself depends on the CP, which the configuration does not tell, and the wrong one can damage storage: the import installs none and says (FE0609I) what to add to `facilities` in `cpc.toml`, `"cp-assist", "expanded-vm-assist"` for VM/370, `"cp-assist-vmsp"` for a CP of the VM/SP line (VM/SP, VM/ESA 370); `ECPSVM NO`: none. The 3274s are D units with or without an ECPSVM statement |
 | `FACILITY ENABLE` | `HERC_370_EXTENSION`: `hercules-370-extension`; `017_MSA`: `message-security-assist` and `msa-dea`; `HERC_MSA_EXTENSION_1`, `_2`, `076_MSA_EXTENSION_3`, `077_MSA_EXTENSION_4`: `msa-extension-1` to `-4`; `HERC_TCPIP_EXTENSION`: `tcpip` |
 | `DIAG8CMD ENABLE`, `SHCMDOPT ENABLE DIAG8` | the facility `diag8`, `[diag8] shell`; a program's `script FILE` then runs a Ferrite script from the CPC directory, and Hercules' scripts (TK5's `scripts/shutdown`) are not converted: told (FE0609I), with a `scripts` directory beside the configuration or in the base |
 | `CNSLPORT` | `[tn3270] port`, and `bind` if it names an address |
@@ -1330,8 +1330,8 @@ read and never written, as Hercules keeps it, and a write is rejected as by
 the drive's Write Inhibit switch (FE0609I). A file that is not there or not
 of the device's type is told (FE0608W). The choices the configuration does
 not settle are told (FE0609I): the displays' model 2 and where MVS/SP and
-TK5 need 4, the 3274 D or B units, the facilities of Hercules' S/370 and the
-four of ECPS:VM for `ECPSVM YES`, the 2703's 2741 Break and Autocall
+TK5 need 4, the 3274 D or B units, the facilities of Hercules' S/370, the
+assist for CP that `ECPSVM YES` leaves open, the 2703's 2741 Break and Autocall
 features where it has 2741 or switched BSC lines (Hercules' 2703 takes Break
 and Dial), the binding to `localhost`. The ports Ferrite listens on are tried:
 one taken by another device of the import, or not free on this host, is told

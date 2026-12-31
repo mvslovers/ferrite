@@ -1019,30 +1019,25 @@ impl Mapper<'_> {
             .collect();
         match words.first().map(String::as_str) {
             Some("NO") => {}
-            // All four facilities of ECPS:VM, as Hercules' ECPSVM YES has
-            // them all (D150 C, amended): VM/370 CE takes them;
-            // ECPSVM NO installs none (VM/SP HPO wants NO). `cp-assist`
-            // and `expanded-vm-assist` are built on
-            // VM/370 R6's CP; a CP of the VM/SP line asks the same level
-            // and needs `cp-assist-vmsp` in their place (D121), which the
-            // configuration does not tell, so the note says it.
+            // The two assists of ECPS:VM that fit every CP (D150 C,
+            // amended); ECPSVM NO installs none (VM/SP HPO wants NO).
+            // `cp-assist` and `expanded-vm-assist` are built on VM/370
+            // R6's CP; a CP of the VM/SP line asks the same level and
+            // needs `cp-assist-vmsp` in their place (D121). The
+            // configuration does not tell which CP it is for, and the
+            // wrong one can damage storage: none is installed, and the
+            // note names the entries for each.
             Some("YES" | "LEVEL") => {
-                self.facilities.extend(
-                    [
-                        "vm-assist",
-                        "vm-timer-assist",
-                        "cp-assist",
-                        "expanded-vm-assist",
-                    ]
-                    .map(String::from),
-                );
+                self.facilities
+                    .extend(["vm-assist", "vm-timer-assist"].map(String::from));
                 self.note(
                     Kind::Choice,
                     s,
-                    "ECPS:VM as the four facilities vm-assist, vm-timer-assist, cp-assist and \
-                     expanded-vm-assist, as Hercules' ECPSVM YES gives them all; cp-assist and \
-                     expanded-vm-assist are VM/370's: for a CP of the VM/SP line (VM/SP, VM/ESA \
-                     370) put cp-assist-vmsp in place of both",
+                    "ECPS:VM as the facilities vm-assist and vm-timer-assist, without the assist \
+                     for CP, as the configuration does not tell which CP it is for; to have it, \
+                     add to `facilities` in cpc.toml for VM/370 \"cp-assist\", \
+                     \"expanded-vm-assist\", or for a CP of the VM/SP line (VM/SP, VM/ESA 370) \
+                     \"cp-assist-vmsp\"",
                 );
                 if words.iter().skip(1).any(|w| w != "TRAP" && w != "NOTRAP") || words[0] == "LEVEL"
                 {
@@ -3191,8 +3186,6 @@ mod tests {
                 "hercules-ipm-dxr",
                 "vm-assist",
                 "vm-timer-assist",
-                "cp-assist",
-                "expanded-vm-assist",
                 "hercules-370-extension",
                 "message-security-assist",
                 "msa-dea",
@@ -3207,7 +3200,8 @@ mod tests {
         assert!(!changed.contains("ECPS"), "{changed}");
         let choice = notes(&c, Kind::Choice).join("\n");
         assert!(
-            choice.contains("as Hercules' ECPSVM YES gives them all"),
+            choice.contains("for VM/370 \"cp-assist\", \"expanded-vm-assist\", or for a CP of")
+                && choice.contains("(VM/SP, VM/ESA 370) \"cp-assist-vmsp\""),
             "{choice}"
         );
         let not = notes(&c, Kind::NotMapped).join("\n");

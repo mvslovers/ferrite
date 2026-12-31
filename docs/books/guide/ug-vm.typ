@@ -110,7 +110,9 @@ CP finds the assists at its load. To see whether it uses them, ask at the consol
 #shot("ug-vm/assists", ("19:25:50", end))
 
 A system uses them only if its CP was generated for them. The assists for CP must fit it too:
-#cmd("cp-assist") is for VM/370, and the CPs of the VM/SP line have #cmd("cp-assist-vmsp").
+#cmd("cp-assist") is for VM/370, and the CPs of the VM/SP line have #cmd("cp-assist-vmsp"). Do not take the wrong one: it
+can damage storage, also that of a guest. A CPC that you imported from Hercules has neither until you add it
+(@ug-facilities-systems).
 @ug-facilities-assists says what each one does.
 
 == Building the CP Nucleus <ug-vm-nucleus>

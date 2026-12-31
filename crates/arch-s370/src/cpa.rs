@@ -590,12 +590,6 @@ struct Release {
     /// the EXIT with the TM's cc 0. CE compares the class with CLASDASD.
     /// VM/SP's.
     ccwnxt19_tm: bool,
-    /// TRANBRNG and TRANLOCK are issued in DMKDGD and DMKDGF too, built
-    /// otherwise than DMKCCW's (BAL R5, or a subroutine with its own save
-    /// word; R13 no save area there): the assist does DMKCCW's only, a BAL
-    /// R14 after the instruction to a subroutine that begins with ST
-    /// R14,SAVREG14(R13), and leaves the others to CP (D122). VM/SP's.
-    tran_dmkccw_only: bool,
 }
 
 /// VM/370 CE's CP.
@@ -623,7 +617,6 @@ static VM370_CE: Release = Release {
     chksh_by_shrdpage: false,
     r10_saver10: false,
     ccwnxt19_tm: false,
-    tran_dmkccw_only: false,
 };
 
 /// The CPs of the VM/SP line, R5's code.
@@ -651,7 +644,6 @@ static VMSP: Release = Release {
     chksh_by_shrdpage: true,
     r10_saver10: true,
     ccwnxt19_tm: true,
-    tran_dmkccw_only: true,
 };
 
 /// The 64-byte lines of `len` bytes at the real address `real`, each a
@@ -1185,11 +1177,14 @@ impl<'a> Plan<'a> {
         Some(core.wrapping_add((real & 0x00FF_F000) >> 8) & ADDR_MASK)
     }
 
-    /// Whether the TRANBRNG or TRANLOCK at the PSW is one of DMKCCW's sites
-    /// (R5's and VM/ESA 370's DMKCCW): the instruction after it a BAL R14
-    /// to CP's subroutine, whose first instruction is ST R14,SAVREG14(R13).
-    /// DMKDGD's and DMKDGF's sites have a BAL R5 there, or a subroutine
-    /// that keeps R14 in a word of its own module.
+    /// Whether the TRANBRNG or TRANLOCK at the PSW is one of DMKCCW's
+    /// sites: the instruction after it a BAL R14 to CP's subroutine, whose
+    /// first instruction is ST R14,SAVREG14(R13). All thirteen sites in
+    /// VM/370 CE's nucleus are, and those of R5's and VM/ESA 370's DMKCCW.
+    /// The VM/SP line's CPs issue both in DMKDGD and DMKDGF too, with a
+    /// BAL R5 there, or a subroutine that keeps R14 in a word of its own
+    /// module; R13 is no save area at those sites, so a link word stored
+    /// at SAVREG14 from it would lie in any storage, a V=R machine's too.
     fn dmkccw_site(&self) -> Option<bool> {
         let bal = self.word(self.cpu.psw.address & ADDR_MASK)?;
         if bal >> 16 != 0x45E0 {
@@ -1558,12 +1553,13 @@ impl Cpu {
     /// SAVREG14; with a shared system R15 kept at TEMPR15, for TRANLOCK
     /// after the lock, so zero. The VM/SP line's is the same at DMKCCW's
     /// sites (D122's G2), TRANLOCK with DMKPTRLK's first lines
-    /// ([`Release::ptrlk_prologue`]); DMKDGD's and DMKDGF's sites are left
-    /// to CP ([`Release::tran_dmkccw_only`]), and so is a frame above 16M,
-    /// which only VM/ESA 370 has.
+    /// ([`Release::ptrlk_prologue`]). Any other site is left to CP
+    /// ([`Plan::dmkccw_site`]), with `cp-assist` as well, which may be
+    /// installed under a CP that it is not made for; and so is a frame
+    /// above 16M, which only VM/ESA 370 has.
     fn tranbrng(&self, mem: &MainStorage, a1: u32, a2: u32, lock: bool) -> Option<Effect> {
         let mut p = Plan::new(self, mem);
-        if p.release().tran_dmkccw_only && !p.dmkccw_site()? {
+        if !p.dmkccw_site()? {
             return None;
         }
         let (cc, real) = p.lra(p.gpr[1])?;
