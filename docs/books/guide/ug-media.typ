@@ -717,6 +717,13 @@ The pages are in the file then:
 #cmd("cat -v") shows the form feeds as #cmd("^L"). To follow a printer while the system runs, use
 #cmd("tail -f") on its file, or #cmd("Get-Content -Wait") in PowerShell on Windows.
 
+#idx("Notepad")
+#idx("file", "that looks empty")
+On Windows, Notepad shows the file as it was when you opened it. It does not load what is
+printed later while Ferrite runs, so the window of a file that was empty when you opened it stays
+empty. Close Notepad and open the file again. #cmd("dir") can show a size of 0 for a file that
+has text in it, until a program opens the file or Ferrite ends.
+
 Jobs with #cmd("SYSOUT=A") need nothing of all this. JES2 prints them on its own printers, 00E and
 00F, to #cmd("printers/prt00e.txt") and #cmd("prt00f.txt").
 

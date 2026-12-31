@@ -3,6 +3,13 @@
 What is new in each version of Ferrite, the latest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- The User's Guide and the known limits say why a print file can look empty
+  in Notepad on Windows while Ferrite runs, and what to do.
+
 ## [1.2.1] - 2026-12-31
 
 Faults and documents. Two changes may need a hand: two entries of `emio.toml` for

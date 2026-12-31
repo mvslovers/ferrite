@@ -28,6 +28,10 @@ system.
 - **On Windows, several FBA devices cannot share one plain image**
   (`origin`, `blocks`) as soon as one of them writes it; give each device
   an image of its own.
+- **On Windows, a print file can look empty while Ferrite runs.** The text
+  is in the file, but Notepad does not load what is printed after it opened
+  the file: close it and open the file again. `dir` can show a size of 0
+  until a program opens the file or Ferrite ends.
 
 Some facilities of the CPU are absent or not complete:
 [Facilities](reference/facilities.md) says which.
