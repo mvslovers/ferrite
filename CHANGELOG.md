@@ -7,8 +7,30 @@ What is new in each version of Ferrite, the latest first. Versions follow
 
 ### Changed
 
+- `ferrite import hercules` with `ECPSVM YES` installs `vm-assist` and
+  `vm-timer-assist` only. The assist for CP depends on the CP, which the
+  configuration does not tell, and the wrong one can damage storage. **For a
+  VM/370 imported from now on, add `"cp-assist"` and `"expanded-vm-assist"`**
+  to `facilities` in its `cpc.toml`, or CP does this work itself and is a
+  little slower. For a CP of the VM/SP line it is `"cp-assist-vmsp"`. FE0609I
+  names both. A CPC that you have already stays as it is, and so do the ones
+  made with `--from vm370ce` or the template `4381-vm370ce`, which have the
+  assist of VM/370.
+- FE0107I says at each start that `cp-assist` is for the CP of VM/370 only.
 - The User's Guide and the known limits say why a print file can look empty
   in Notepad on Windows while Ferrite runs, and what to do.
+
+### Fixed
+
+- `cp-assist` could store into the storage of a V=R guest under a CP of the
+  VM/SP line, for which it is not made: two of its instructions, which those
+  CPs also use in places that VM/370 does not have, stored a return address
+  there from a register that points to no save area. They leave such places
+  to CP now. The facility still does not fit these CPs. **If your CPC has
+  `cp-assist` under a CP of the VM/SP line**, as an import with `ECPSVM YES`
+  made it until now, put `"cp-assist-vmsp"` in place of `"cp-assist"` and
+  `"expanded-vm-assist"` in its `cpc.toml`, then start the CPC and load the
+  system anew.
 
 ## [1.2.1] - 2026-12-31
 

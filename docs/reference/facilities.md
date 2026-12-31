@@ -488,9 +488,13 @@ programs. Together with `expanded-vm-assist` it is what IBM called
 ECPS:VM/370.
 
 - Requires: `vm-timer-assist`.
-- Limits: it takes page frames below 16 MiB only. VM/370 uses no others.
-- Used by: VM/370 Release 6, as in VM/370 Community Edition. It does not
-  fit the CPs of the VM/SP line.
+- Limits: it is for the CP of VM/370 only. It does not fit the CPs of the
+  VM/SP line (VM/SP, VM/ESA 370), whose control blocks differ: there it
+  can damage storage, that of a guest too. They take `cp-assist-vmsp` in
+  its place. Nothing in the machine tells the CPs apart, so Ferrite cannot
+  refuse the wrong one; FE0107I says at each start which one it is for. It
+  takes page frames below 16 MiB only. VM/370 uses no others.
+- Used by: VM/370 Release 6, as in VM/370 Community Edition.
 - Manual: GA22-7074-0, p. 1; SY20-0886-1, pp. 1-36 to 1-38, 1-415 to
   1-419.
 
@@ -502,6 +506,8 @@ Does more of the privileged instructions of a guest than `vm-assist`, in
 whole or in part.
 
 - Requires: `vm-assist`, `cp-assist`.
+- Limits: as `cp-assist`, for the CP of VM/370 only. There is none for the
+  CPs of the VM/SP line.
 - Used by: VM/370 Release 6, as in VM/370 Community Edition.
 - Manual: GA22-7074-0, p. 1; SY20-0886-1, pp. 1-419, 1-420.
 

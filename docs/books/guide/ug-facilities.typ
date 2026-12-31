@@ -143,7 +143,8 @@ FE0108I facility cp-assist requires vm-timer-assist: installed with it")
 them.
 
 #idx("FE0107I")
-*Some are not complete.* #cmd("FE0107I") says at each start what is missing. For most programs this does not matter.
+*Some are not complete.* #cmd("FE0107I") says at each start what is missing. For most programs this does not matter. For
+#cmd("cp-assist") it says which system the facility is for.
 
 #screen("FE0107I facility tcpip: IPv4 only; a host's name is found by its address only in the host's own file of hosts")
 
@@ -195,9 +196,14 @@ warning (#cmd("FE0832W")).
     [#cmd("FACILITY ENABLE HERC_370_EXTENSION")], [#cmd("hercules-370-extension")],
     [#cmd("FACILITY ENABLE HERC_TCPIP_EXTENSION")], [#cmd("tcpip")],
     [#cmd("DIAG8CMD ENABLE")], [#cmd("diag8")],
-    [#cmd("ECPSVM YES")], [#cmd("vm-assist"), #cmd("vm-timer-assist"), #cmd("cp-assist") and #cmd("expanded-vm-assist")],
+    [#cmd("ECPSVM YES")], [#cmd("vm-assist") and #cmd("vm-timer-assist")],
   )
 ]
+
+#idx("ECPSVM", "after the import")
+With #cmd("ECPSVM YES") the assist for CP is left to you, because the configuration does not say which CP it is for, and the wrong
+one can damage storage. The import tells you what to add to the list: #cmd("\"cp-assist\", \"expanded-vm-assist\"") for VM/370, or
+#cmd("\"cp-assist-vmsp\"") for a CP of the VM/SP line. Without it CP does this work itself.
 
 If the #cmd("FACILITY") commands are in the file of run commands of your Hercules, give this file to the import with #cmd("--rc").
 
@@ -239,8 +245,8 @@ assist and use it. VM/370 also runs without its assists, only slower: CP then do
       guest's virtual storage.],
     [#cmd("vm-timer-assist")], [Keeps the interval timer of a guest up to date.],
     [#cmd("cp-assist")], [Does functions that CP itself uses often: getting and freeing storage, dispatching a guest,
-      translating channel programs. It is for VM/370 only.],
-    [#cmd("cp-assist-vmsp")], [The same for the later CPs, whose control blocks differ. It takes the place of
+      translating channel programs. It is for VM/370 only: with a later CP it can damage storage.],
+    [#cmd("cp-assist-vmsp")], [The same for the later CPs of the VM/SP line, whose control blocks differ. It takes the place of
       #cmd("cp-assist").],
     [#cmd("expanded-vm-assist")], [Does more of the privileged instructions of a guest. Together with #cmd("cp-assist") it is what IBM called
       ECPS:VM/370.],

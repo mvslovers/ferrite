@@ -874,21 +874,21 @@ fn channel(cpu: &mut Cpu, mem: &MainStorage) {
     cpu.gpr[13] = CCWSAVE;
 }
 
-/// One step that completes, from `setup` after [`channel`].
+/// One step that completes, from `setup` after [`dmkccw_site`].
 fn assisted(program: &[u8], setup: impl Fn(&mut Cpu, &MainStorage)) -> (Cpu, MainStorage) {
     let (cpu, mem, step) = once(program, |cpu, mem| {
-        channel(cpu, mem);
+        dmkccw_site(cpu, mem);
         setup(cpu, mem);
     });
     assert_eq!(step, Step::Executed);
     (cpu, mem)
 }
 
-/// The instruction is a no-op, from `setup` after [`channel`]: CP's own
+/// The instruction is a no-op, from `setup` after [`dmkccw_site`]: CP's own
 /// code after it runs, nothing changed.
 fn declines(program: &[u8], setup: impl Fn(&mut Cpu, &MainStorage)) {
     let (mut cpu, mem) = cp(program, true, |cpu, mem| {
-        channel(cpu, mem);
+        dmkccw_site(cpu, mem);
         setup(cpu, mem);
     });
     let (gpr, cc, before) = (*cpu.gpr, cpu.psw.cc, read(&mem, 0, 64 * 1024));
@@ -1011,9 +1011,9 @@ fn tranbrng_with_a_shared_system_and_a_private_frame() {
     );
 }
 
-/// The site of TRANBRNG and TRANLOCK in the VM/SP line's DMKCCW, after
-/// [`channel`]: a BAL R14 to the subroutine at X'200'(12), whose first
-/// instruction is ST R14,SAVREG14(R13).
+/// The site of TRANBRNG and TRANLOCK in DMKCCW, VM/370 CE's and the VM/SP
+/// line's, after [`channel`]: a BAL R14 to the subroutine at X'200'(12),
+/// whose first instruction is ST R14,SAVREG14(R13).
 fn dmkccw_site(cpu: &mut Cpu, mem: &MainStorage) {
     channel(cpu, mem);
     put(mem, PROGRAM + 6, &[0x45, 0xE0, 0xC2, 0x00]);
@@ -1117,10 +1117,12 @@ fn the_vmsp_tranlock_does_not_lock_a_frame_cp_owns_below_apagcp() {
 }
 
 #[test]
-fn the_vmsp_tranbrng_and_tranlock_leave_dmkdgd_s_and_dmkdgf_s_sites_to_cp() {
-    // A BAL R5 after the instruction; a BAL R14 to a subroutine that
-    // keeps R14 in a word of its module; no BAL. CE's assist does not
-    // look.
+fn tranbrng_and_tranlock_leave_sites_that_are_not_dmkccw_s_to_cp() {
+    // As the VM/SP line's CPs have them in DMKDGD and DMKDGF: a BAL R5
+    // after the instruction; a BAL R14 to a subroutine that keeps R14 in a
+    // word of its module; no BAL. R13 is no save area there but any
+    // address, here one of the machine's: nothing is stored from it, with
+    // either assist (`declines` compares all of storage).
     let sites = [
         ([0x45, 0x50, 0xC2, 0x00], [0x50, 0xE0, 0xD0, 0x5C]),
         ([0x45, 0xE0, 0xC2, 0x00], [0x50, 0xE0, 0xC3, 0x00]),
@@ -1131,12 +1133,12 @@ fn the_vmsp_tranbrng_and_tranlock_leave_dmkdgd_s_and_dmkdgf_s_sites_to_cp() {
             let setup = |cpu: &mut Cpu, mem: &MainStorage| {
                 channel(cpu, mem);
                 cpu.gpr[1] = 0x1234;
+                cpu.gpr[13] = 0x3580;
                 put(mem, PROGRAM + 6, &bal);
                 put(mem, PROGRAM + 0x200, &first);
             };
+            declines(&program, setup);
             vmsp_declines(&program, setup);
-            let (cpu, _) = assisted(&program, setup);
-            assert_eq!(cpu.psw.address, PROGRAM + 0x100);
         }
     }
 }
