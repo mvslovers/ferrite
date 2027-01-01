@@ -1,7 +1,9 @@
 //! A CPC with a 3211 printer on a 3811: a small program loads a form of
 //! five lines into the FCB, with an index byte, and prints three lines,
 //! command chained, spacing and skipping by the form's channels; the lines
-//! arrive in the print file. A 3211 on another control unit is refused.
+//! arrive in the print file. The same on a 3203, which takes no notice of
+//! the index. A 3211 on another control unit is refused; a 3203 on one, or of
+//! another model, is not attached.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -48,7 +50,7 @@ fn program() -> Vec<u8> {
     m
 }
 
-fn cpc(dir: &Path, control_unit: &str) {
+fn cpc(dir: &Path, control_unit: &str, unit: &str, index: u8) {
     std::fs::create_dir_all(dir.join("iocds")).unwrap();
     std::fs::create_dir_all(dir.join("profiles/load")).unwrap();
     std::fs::write(dir.join("cpc.toml"), "name = \"PRINT\"\nstorage = 1\n").unwrap();
@@ -63,9 +65,9 @@ fn cpc(dir: &Path, control_unit: &str) {
                 "         CNTLUNIT CUNUMBR=001,PATH=00,SHARED=N,UNIT=2821,              X\n",
                 "               UNITADD=((0C,1))\n",
                 "         IODEVICE ADDRESS=00C,UNIT=2540R,CUNUMBR=001\n",
-                "         IODEVICE ADDRESS=00F,UNIT=3211,CUNUMBR=000\n",
+                "         IODEVICE ADDRESS=00F,UNIT={},CUNUMBR=000\n",
             ),
-            control_unit
+            control_unit, unit
         ),
     )
     .unwrap();
@@ -74,7 +76,9 @@ fn cpc(dir: &Path, control_unit: &str) {
         "[device.\"00F\"]\nbackend = \"print-file\"\npath = \"prt00f.txt\"\n",
     )
     .unwrap();
-    std::fs::write(dir.join("program.bin"), program()).unwrap();
+    let mut program = program();
+    program[0x400] = 0x80 | index;
+    std::fs::write(dir.join("program.bin"), program).unwrap();
     std::fs::write(dir.join("program.txt"), "program.bin 0x0\n").unwrap();
     std::fs::write(
         dir.join("profiles/load/default.toml"),
@@ -87,10 +91,11 @@ fn directory(name: &str) -> Scratch {
     Scratch::new(name)
 }
 
-#[test]
-fn prints_by_the_fcb() {
-    let path = directory("print-3211");
-    cpc(&path, "3811");
+/// Runs the program on a printer whose FCB has the print position index
+/// `index`: the print file.
+fn printed(name: &str, control_unit: &str, unit: &str, index: u8) -> String {
+    let path = directory(name);
+    cpc(&path, control_unit, unit, index);
     let dir = CpcDirectory::open(&path).unwrap();
     let (reports, received) = channel();
     let mut on = power_on_reset(&dir, "default", reports).unwrap();
@@ -99,19 +104,87 @@ fn prints_by_the_fcb() {
         Ended::DisabledWait(psw) => assert_eq!(psw.address, 0xAA_AAAA),
         other => panic!("{other:?}"),
     }
+    let text = std::fs::read_to_string(path.join("prt00f.txt")).unwrap();
+    let _ = std::fs::remove_dir_all(&path);
+    text
+}
+
+/// Why the power-on reset refuses the printer.
+fn refused(name: &str, control_unit: &str, unit: &str) -> String {
+    let path = directory(name);
+    cpc(&path, control_unit, unit, 1);
+    let dir = CpcDirectory::open(&path).unwrap();
+    let e = power_on_reset(&dir, "default", channel().0).err().unwrap();
+    let _ = std::fs::remove_dir_all(&path);
+    e
+}
+
+#[test]
+fn prints_by_the_fcb() {
     assert_eq!(
-        std::fs::read_to_string(path.join("prt00f.txt")).unwrap(),
+        printed("print-3211", "3811", "3211", 1),
         "LINE ONE\nLINE TWO\nLINE THREE\x0C"
     );
-    let _ = std::fs::remove_dir_all(&path);
+    assert_eq!(
+        printed("print-3211-index", "3811", "3211", 3),
+        "  LINE ONE\n  LINE TWO\n  LINE THREE\x0C"
+    );
+}
+
+#[test]
+fn a_3203_prints_by_the_fcb_without_its_index() {
+    for (name, unit) in [
+        ("print-3203", "3203"),
+        ("print-3203-4", "3203,MODEL=4"),
+        ("print-3203-5", "3203,MODEL=5"),
+    ] {
+        assert_eq!(
+            printed(name, "3203", unit, 3),
+            "LINE ONE\nLINE TWO\nLINE THREE\x0C",
+            "{unit}"
+        );
+    }
 }
 
 #[test]
 fn the_3211_attaches_to_a_3811() {
-    let path = directory("print-2821");
-    cpc(&path, "2821");
-    let dir = CpcDirectory::open(&path).unwrap();
-    let e = power_on_reset(&dir, "default", channel().0).err().unwrap();
+    let e = refused("print-2821", "2821", "3211");
     assert!(e.contains("the 3211 attaches to a 3811"), "{e}");
-    let _ = std::fs::remove_dir_all(&path);
+}
+
+/// A 3203 that Ferrite does not model is told and not attached, and the CPC
+/// starts, as it did before the 3203 was modelled.
+#[test]
+fn another_3203_is_not_attached() {
+    for (name, control_unit, unit, why) in [
+        (
+            "print-3203-2821",
+            "2821",
+            "3203",
+            "the 3203 attaches to a control unit 3203, not to a 2821",
+        ),
+        (
+            "print-3203-2",
+            "3203",
+            "3203,MODEL=2",
+            "MODEL=2 of the 3203 is not modelled, only 4 and 5",
+        ),
+    ] {
+        let path = directory(name);
+        cpc(&path, control_unit, unit, 1);
+        // Without a print file either, FE0103W alone names it.
+        std::fs::write(path.join("emio.toml"), "").unwrap();
+        let dir = CpcDirectory::open(&path).unwrap();
+        let on = power_on_reset(&dir, "default", channel().0).unwrap();
+        assert_eq!(on.unattached[&0x00F], why);
+        let notes: Vec<String> = on.notes.iter().map(ToString::to_string).collect();
+        let of: Vec<&String> = notes.iter().filter(|n| n.contains("00F")).collect();
+        assert_eq!(
+            of,
+            [&format!("FE0103W device 00F: {why}, not attached")],
+            "{notes:?}"
+        );
+        drop(on);
+        let _ = std::fs::remove_dir_all(&path);
+    }
 }

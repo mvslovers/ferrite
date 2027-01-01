@@ -23,6 +23,7 @@ file.
 | `2540P` | | 2540 card punch | 2821 | | `punch-file`, `socket-punch` |
 | `3525` | | 3525 card punch | | | `punch-file`, `socket-punch` |
 | `1403` | | 1403 printer, model N1, with the UCS feature by `ucs = true` | 2821 | | `print-file` |
+| `3203` | `4`, `5` (default) | 3203 printer, models 4 and 5 | 3203 (required) | | `print-file` |
 | `3211` | | 3211 printer | 3811 (required) | | `print-file` |
 | `3287` | | 3287 printer | 3274, local non-SNA | 3274 model (B or D unit); `[device."nnn"]` settings | `print-file` |
 | `2314`, `2319` | | 2314 disk | 2314 storage control | model `1`; `two-channel-switch` | `ckd` or `ckd-remote` (required) |
@@ -473,11 +474,44 @@ control unit's `UNIT=3811`; with print position indexing (GA24-3543-0;
 - Load UCSB takes up to 512 bytes without incorrect length, the length of
   IBM's UCS images for the 3211, which JES3's writer loads with that count
   and no SLI; the 432 of the train are the UCSB, the rest is not used.
-  GA24-3543-0 (1970) gives incorrect length beyond 432.
+  This is a choice of Ferrite's: GA24-3543-0 (1970, p. 14) gives incorrect
+  length beyond 432, so from 433 to 511 bytes too.
 - Until a UCSB is loaded every code prints; until a FCB is loaded the form
   is 66 lines at 6 lines an inch, channel 1 on line 1, channel 12 on line
   60.
 - Not modelled: the diagnostic commands (command reject).
+
+### 3203 printer, models 4 and 5 (`UNIT=3203`)
+
+On a control unit of its own, which the IOCP must give as the control
+unit's `UNIT=3203`; `MODEL=4` or `MODEL=5`, without it the model 5
+(`crates/devices/src/printer/ibm3211.rs`). The printer's own manuals
+(GA33-1515, GA33-1529) are not at hand; the sources are GX20-0406-0 p. 39,
+SC33-6329-00 (B.2), SC26-4567-02 (11.2.1), GC26-4056-1 pp. 172, 173 and
+SC24-5285-0 p. 195.
+
+- Programs drive it as a 3211: the same writes, carriage commands, buffers
+  and sense bytes. Skip to Channel 0 (X'83') and Diagnostic Write (X'05')
+  get command reject, and Raise Cover (X'6B') does nothing.
+- No print position indexing: Load FCB accepts an index byte and discards
+  it. The books say so of the model 5; that the model 4 does the same is
+  inferred. Any first byte with bit 0 on is taken as one, also X'80' and
+  those above X'A0', which the 3211 refuses with load check; that is a
+  choice of Ferrite's.
+- The universal character set buffer has 304 bytes, the 240 characters of
+  the train, as the 1403's, and an associative field of 64 bytes, which
+  Ferrite keeps and does not use. Load UCSB with fewer than 304 bytes gets
+  load check and incorrect length, with more incorrect length alone. A
+  model 4 takes 240 to 304 bytes; the positions after a shorter load are
+  X'00'.
+- 1,200 lines a minute with up to 48 different characters on the train.
+- Model choices, as for the 3211: until a UCSB is loaded every code prints;
+  until a FCB is loaded the form is 66 lines at 6 lines an inch, channel 1
+  on line 1, channel 12 on line 60.
+- Not modelled: the diagnostic commands Check Read and Diagnostic Gate
+  (command reject), and the models 1 to 3, which have other sense bytes.
+  A 3203 with another `MODEL`, or on a control unit of another type, is not
+  attached (FE0103W).
 
 ### 3287 printer on a local 3274 (`UNIT=3287`)
 
@@ -512,7 +546,7 @@ chapter 8; `crates/devices/src/printer/ibm3287.rs`. The 3287's own manuals
   session, SCS, local copy and the printer authorization matrix (a printer
   is in system mode, as without a matrix).
 
-The 1403, 3211 and 3287 give their lines to a `print-file` as text, a
+The 1403, 3203, 3211 and 3287 give their lines to a `print-file` as text, a
 form feed as `\f`.
 
 ### Output that cannot be written

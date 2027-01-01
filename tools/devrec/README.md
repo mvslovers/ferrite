@@ -21,6 +21,7 @@ enough.
 | `ctce` | `ctce.py` | One side of a channel-to-channel adapter, the other side a Hercules `CTCE` |
 | `tcpnje` | `tcpnje.py` | A 2703 BSC line whose other end is NJE over TCP, Hercules' `TCPNJE` |
 | `console` | `console.py` | The console printer-keyboards 3215 and 1052 for telnet clients |
+| `printer` | `printer.py` | The 3203 printer |
 
 ## Use
 
@@ -29,7 +30,7 @@ cargo build --release -p ferrite
 python3 tools/devrec/devrec.py check all target/release/ferrite
 ```
 
-This runs the five checks side by side, in under three minutes, and ends with
+This runs the six checks side by side, in under three minutes, and ends with
 a line `PASS` or `FAIL` for each. A check that is not done after ten minutes is
 ended and has failed. The other verbs take one device:
 
@@ -249,3 +250,24 @@ cases, on one machine:
 What a client receives is compared as text, without the telnet commands. The
 machines' own lines (Hercules' HHC lines, Ferrite's FE0219I and FE0501I) are
 kept for reading only.
+
+### Printer
+
+A 3203 at 000E, on Hercules `000E 3203 FILE`, on Ferrite a model 5 with a
+`print-file`. Most differences are Hercules' deviations from the books on
+the 3203 and the 3211. The cases, on one machine:
+
+- a No-op, Sense, a Write before any buffer is loaded;
+- Load FCB with and without an index byte, without a last line, with a
+  channel 13; Read FCB;
+- writes with spacing and skipping by the form, channels 9 and 12 on a
+  space, a skip to a channel that is not in the form, lines of 132 and 133
+  bytes, Read PLB;
+- Load UCSB of 239, 240, 303, 304 and 305 bytes, Read UCSB; a code that is
+  not on the train, block data check, folding;
+- the commands that the 3203 does not have, those Ferrite does not model,
+  and Raise Cover; a chain.
+
+Hercules 4.9.1 ends by a floating point exception at a skip after a Load FCB
+that it refused, so the form is loaded again before the writes. At the end
+the print file is compared.

@@ -10,6 +10,7 @@ the same port.
 - UDP alone: ctci, with its fixed ports: the host's peer at 9998 and
   Ferrite's forward at 19999. TCP and UDP ports are separate, so no band
   meets them, and no other check binds UDP.
+- None: printer, whose output is a file.
 
 The bands lie below Linux's ephemeral ports (32768 to 60999). The system
 gives those to outgoing connections, to Ferrite's NAT and to a listener

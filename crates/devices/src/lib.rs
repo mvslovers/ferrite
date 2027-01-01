@@ -4,7 +4,7 @@
 //!
 //! So far: the 3215 console printer-keyboard, the 3505 card reader, the 2540 punch and the 1403 printer on
 //! the 2821 control unit, the 3525 card punch, the 3211 printer on the
-//! 3811, the 2314 disk storage on its storage control, the 3330 disk
+//! 3811, the 3203 printer, the 2314 disk storage on its storage control, the 3330 disk
 //! storage on the 3830 storage control, the 3350 and
 //! 3380 on the 3880, the 3380 and 3390 on the 3990, the 3420 tape unit on
 //! the 3803, the 3480 tape subsystem, the 3278 display on a local 3274 with the 3270 data
