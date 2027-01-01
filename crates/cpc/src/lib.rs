@@ -1060,8 +1060,8 @@ impl Machine {
     /// interval of [`RATE_INTERVAL`] that is over: the instructions that
     /// [`steps`](Self::steps) counts, and the devices' starts
     /// ([`Io::io_starts`]). A load and a system reset keep them, as they
-    /// keep the counts.
-    pub fn highest(&self) -> ferrite_control::Highest {
+    /// keep the counts. None where the host gave no thread to measure them.
+    pub fn highest(&self) -> Option<ferrite_control::Highest> {
         self.rates.highest()
     }
 

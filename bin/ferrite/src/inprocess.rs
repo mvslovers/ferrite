@@ -837,7 +837,7 @@ pub fn carry_out(
                 steps,
                 host_ns: Some(on.machine.host_ns()),
                 io_starts: Some(on.machine.io().io_starts()),
-                highest: Some(on.machine.highest()),
+                highest: on.machine.highest(),
             })
         }
         OrderKind::Start { cpu } => orders::start(on, wait, cpu).map(done),

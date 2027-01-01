@@ -12,6 +12,7 @@
 //! the CPUs stand still too, so no rate gets higher. The interval under way
 //! counts once it is over.
 
+use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -87,11 +88,14 @@ fn raise(kept: &mut Option<Peak>, new: Peak) {
     }
 }
 
-/// The thread that measures, and what it measured.
+/// The thread that measures, and what it measured. Without the thread, as
+/// the host gave none, the CPC runs all the same and keeps no rates.
 pub(crate) struct Rates {
     meter: Arc<Mutex<Meter>>,
     quit: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
+    /// A thread measures, or did until the machine stopped.
+    kept: bool,
 }
 
 impl Rates {
@@ -100,40 +104,46 @@ impl Rates {
         let meter = Arc::new(Mutex::new(Meter::new(epoch)));
         let quit = Arc::new(AtomicBool::new(false));
         let (shared, end) = (Arc::clone(&meter), Arc::clone(&quit));
-        let thread = thread::Builder::new()
-            .name("rates".into())
-            .spawn(move || {
-                let mut began = epoch;
-                while !end.load(Ordering::Acquire) {
-                    // A wake-up may come early, and for no reason.
-                    if let Some(left) = INTERVAL.checked_sub(began.elapsed())
-                        && !left.is_zero()
-                    {
-                        thread::park_timeout(left);
-                        continue;
-                    }
-                    let mut m = shared.lock().unwrap_or_else(PoisonError::into_inner);
-                    m.end(
-                        || (steps.load(Ordering::Relaxed), io.io_starts()),
-                        seconds_since_1970,
-                    );
-                    began = m.began;
+        let thread = thread::Builder::new().name("rates".into()).spawn(move || {
+            let mut began = epoch;
+            while !end.load(Ordering::Acquire) {
+                // A wake-up may come early, and for no reason.
+                if let Some(left) = INTERVAL.checked_sub(began.elapsed())
+                    && !left.is_zero()
+                {
+                    thread::park_timeout(left);
+                    continue;
                 }
-            })
-            .expect("a thread for the rates");
+                let mut m = shared.lock().unwrap_or_else(PoisonError::into_inner);
+                m.end(
+                    || (steps.load(Ordering::Relaxed), io.io_starts()),
+                    seconds_since_1970,
+                );
+                began = m.began;
+            }
+        });
+        Self::measured_by(thread, meter, quit)
+    }
+
+    /// With the thread that the host gave, or its error.
+    fn measured_by(
+        thread: io::Result<thread::JoinHandle<()>>,
+        meter: Arc<Mutex<Meter>>,
+        quit: Arc<AtomicBool>,
+    ) -> Self {
         Self {
             meter,
             quit,
-            thread: Some(thread),
+            kept: thread.is_ok(),
+            thread: thread.ok(),
         }
     }
 
-    /// The highest rates of the intervals that are over.
-    pub(crate) fn highest(&self) -> Highest {
-        self.meter
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .highest
+    /// The highest rates of the intervals that are over; none where no
+    /// thread measures.
+    pub(crate) fn highest(&self) -> Option<Highest> {
+        let meter = self.meter.lock().unwrap_or_else(PoisonError::into_inner);
+        self.kept.then_some(meter.highest)
     }
 
     /// Ends the thread.
@@ -186,6 +196,19 @@ mod tests {
                 io_starts: peak(80, 102),
             }
         );
+    }
+
+    /// A host at its limit of threads: no rates, and nothing else is lost.
+    #[test]
+    fn without_a_thread_there_are_no_rates() {
+        let meter = Arc::new(Mutex::new(Meter::new(Instant::now())));
+        let none = Err(io::ErrorKind::WouldBlock.into());
+        let mut rates = Rates::measured_by(none, meter, Arc::default());
+        assert_eq!(rates.highest(), None);
+        rates.stop();
+        let mut rates = Rates::start(Instant::now(), Arc::default(), Io::default());
+        assert_eq!(rates.highest(), Some(Highest::default()));
+        rates.stop();
     }
 
     /// A process that the host held for a minute executed what it did in

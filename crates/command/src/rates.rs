@@ -35,7 +35,8 @@ pub fn max_rates(cpc: &mut dyn Orders) -> Result<String, String> {
     ))
 }
 
-/// Why there are none: the CPC process is of an earlier version.
+/// Why there are none: the CPC process is of an earlier version, or the host
+/// gave it no thread to measure them.
 pub const NOT_KEPT: &str =
     "maxrates: this CPC keeps no highest rates; it does after its next power-on reset";
 

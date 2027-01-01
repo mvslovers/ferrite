@@ -412,7 +412,7 @@ fn max_rates(c: &Client, cpc: &str, image: &str) -> Result<End, Fail> {
         return Err(Box::new(End::fail(
             Outcome::Refused,
             format!(
-                "the image {} has no highest rates: its CPC has no power-on reset, or its SE or its CPC process is of a version before 1.3.0",
+                "the image {} has no highest rates: its CPC has no power-on reset, or its SE or its CPC process is of a version before 1.3.0, or the host gave the CPC no thread to measure them",
                 state.name
             ),
         )));
