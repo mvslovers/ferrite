@@ -26,8 +26,15 @@ fn an_se_without_a_descriptor_waits() {
     let address = se.address.into();
     let waiting = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
     let mut files = Vec::new();
-    while let Ok(f) = File::open("/dev/null") {
-        files.push(f);
+    // The SE has served once, and what it opened for its start and for that
+    // request it gives back a little later: until then the connection below
+    // would be taken.
+    se.get("/api/v1/cpcs/TEST/hardware-messages");
+    for _ in 0..10 {
+        while let Ok(f) = File::open("/dev/null") {
+            files.push(f);
+        }
+        thread::sleep(Duration::from_millis(50));
     }
     waiting.connect(&address).unwrap();
     let cpu = || {
