@@ -36,13 +36,15 @@ socket2.workspace = true
 # Ctrl-Break, which ctrlc takes, as Ctrl-C.
 [target.'cfg(unix)'.dependencies]
 signal-hook = "0.3"
+# The limit of file descriptors.
+rustix = { workspace = true, features = ["process"] }
 
 [target.'cfg(windows)'.dependencies]
 ctrlc = "3.5"
 
 [target.'cfg(unix)'.dev-dependencies]
-# A terminal for a run's standard error; a process without descriptors.
-rustix = { workspace = true, features = ["process", "pty"] }
+# A terminal for a run's standard error.
+rustix = { workspace = true, features = ["pty"] }
 
 [dev-dependencies]
 # The control interface's suite (D224 Q9).
