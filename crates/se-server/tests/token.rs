@@ -243,8 +243,17 @@ fn the_token_is_kept_across_starts_and_new_on_request() {
         said[1].to_string(),
         format!("FE0840I the SE API's token {new} is in {}", file.display())
     );
-    let log = std::fs::read_to_string(dir.0.join("logs/se.log")).unwrap();
-    assert!(log.contains("FE0840I"), "{log}");
+    // The log is written on a thread of its own: once it has all three
+    // starts, it has what this one told.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let log = loop {
+        let log = std::fs::read_to_string(dir.0.join("logs/se.log")).unwrap_or_default();
+        if log.matches("FE0840I").count() == 3 {
+            break log;
+        }
+        assert!(std::time::Instant::now() < end, "not three FE0840I: {log}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
     assert!(!log.contains(&new) && !log.contains(&first), "{log}");
 }
 
