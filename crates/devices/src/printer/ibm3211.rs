@@ -492,6 +492,8 @@ impl Device for Ibm3211 {
         if !matches!(command, 0x03 | 0x04) {
             self.sense = [0; 6];
         }
+        // The gate is for this command, also one that is rejected.
+        let gate = std::mem::take(&mut self.gate);
         // Not ready: intervention required for all but Sense (pp. 17, 18).
         if !self.ready && command != 0x04 {
             self.sense = [INTERVENTION_REQUIRED, 0, 0, 0, 0, 0];
@@ -501,7 +503,6 @@ impl Device for Ibm3211 {
             sense[byte] |= bits;
             END | unit::UNIT_CHECK
         };
-        let gate = std::mem::take(&mut self.gate);
         match (command, command & 0x07, motion(command)) {
             (0x03, ..) => END,
             (0x07, ..) => {
@@ -924,6 +925,12 @@ mod tests {
             assert_eq!(check_read(&mut p), [PRINT_LINE_COMPLETE; LINE]);
             control(&mut p, 0x07);
             control(&mut p, 0x03);
+            assert_eq!(check_read(&mut p), [PRINT_LINE_COMPLETE; LINE]);
+            control(&mut p, 0x07);
+            p.set_ready(false);
+            let (rejected, _) = run(&mut p, 0x06, 0, &[0; LINE]);
+            assert!(matches!(rejected, Start::Rejected { .. }));
+            p.set_ready(true);
             assert_eq!(check_read(&mut p), [PRINT_LINE_COMPLETE; LINE]);
             control(&mut p, 0x07);
             p.reset();
