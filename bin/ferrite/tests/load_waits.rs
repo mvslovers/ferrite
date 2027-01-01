@@ -215,6 +215,8 @@ fn a_reset_through_the_api_ends_the_wait() {
         let at = waiting(&received, &mut seen);
         let status = post(
             &dir,
+            &received,
+            &mut seen,
             &format!("/api/v1/cpcs/SIGTERM/images/SIGTERM/{order}"),
             body,
         );
@@ -248,7 +250,13 @@ fn a_load_through_the_api_is_refused() {
         ("images/SIGTERM/scripts", r#"{"file":"load.script"}"#),
         ("activate", "{}"),
     ] {
-        let status = post(&dir, &format!("/api/v1/cpcs/SIGTERM/{path}"), body);
+        let status = post(
+            &dir,
+            &received,
+            &mut seen,
+            &format!("/api/v1/cpcs/SIGTERM/{path}"),
+            body,
+        );
         assert_eq!(status, 409, "{path}");
     }
     not_loaded(&dir, &received, &mut seen);
@@ -259,17 +267,29 @@ fn a_load_through_the_api_is_refused() {
     quit(child, &received, seen);
 }
 
-/// POST `path` with `body` to the SE API of the run; the status.
-fn post(dir: &Path, path: &str, body: &str) -> u16 {
+/// POST `path` with `body` to the SE API of the run, whose token is in the
+/// file that FE0840I names: on Windows not in the CPC directory. The status.
+fn post(
+    dir: &Path,
+    received: &Receiver<String>,
+    seen: &mut Vec<String>,
+    path: &str,
+    body: &str,
+) -> u16 {
+    let m = line(received, seen, "FE0840I");
+    let file = m.split_once("token is in ").unwrap().1;
+    let token = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{m}: {e}"));
+    let token = token.trim();
     let end = Instant::now() + Duration::from_secs(15);
-    let read = |name: &str| loop {
-        if let Ok(text) = std::fs::read_to_string(dir.join(name)) {
+    let port = loop {
+        if let Ok(text) = std::fs::read_to_string(dir.join("run/se.port"))
+            && !text.trim().is_empty()
+        {
             break text.trim().to_string();
         }
-        assert!(Instant::now() < end, "no {name}");
+        assert!(Instant::now() < end, "no run/se.port: {seen:?}");
         thread::sleep(Duration::from_millis(20));
     };
-    let (token, port) = (read("se.token"), read("run/se.port"));
     let mut s = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
     write!(
