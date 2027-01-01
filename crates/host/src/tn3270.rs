@@ -147,11 +147,6 @@ impl<S: Read + Write> Connection<S> {
         &mut self.stream
     }
 
-    /// Whether something received is not yet taken.
-    pub fn waits(&self) -> bool {
-        !self.events.is_empty()
-    }
-
     /// The stream, the Telnet receiver and the events received and not
     /// yet taken: a line-mode client goes on from where the negotiation
     /// stopped (D163).

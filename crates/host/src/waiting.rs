@@ -36,6 +36,12 @@ impl Queue {
         *taken += 1;
         Some(Place(Arc::clone(self)))
     }
+
+    /// A place, free or not: for what was read from a client that is gone.
+    pub fn beyond(self: &Arc<Self>) -> Place {
+        *self.taken.lock().unwrap() += 1;
+        Place(Arc::clone(self))
+    }
 }
 
 /// A place in a [`Queue`]. Dropped, it is free, also with a machine that

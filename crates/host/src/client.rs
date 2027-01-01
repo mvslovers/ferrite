@@ -177,6 +177,13 @@ impl Client {
         self.stream.write_all(bytes)
     }
 
+    /// Goes without closing the connection in order: the server gets a reset.
+    pub fn abort(self) {
+        socket2::SockRef::from(&self.stream)
+            .set_linger(Some(Duration::ZERO))
+            .unwrap();
+    }
+
     /// Sends an inbound 3270 record (AID, cursor address, data).
     pub fn send(&mut self, record: &[u8]) {
         let mut out = vec![0, 0, 0, 0, 0];

@@ -60,6 +60,8 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - The 3211 takes a load of its character set buffer with exactly the 432
   characters of the train, or any number up to 512, without incorrect
   length. Until now only 512 passed without the flag that suppresses it.
+- The last input of a TN3270 client that goes while 16 of its records wait for
+  the CPC reaches the program, as those before it do.
 
 ## [1.2.2] - 2027-01-02
 

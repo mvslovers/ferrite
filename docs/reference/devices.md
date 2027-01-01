@@ -158,7 +158,8 @@ stream in `crates/tn3270/src/ds3270.rs`.
   needs, loses its connection (Ferrite's own limit; no RFC names one). Up to
   16 records of a client wait for the CPC; one that sends faster has to wait.
   If it closes its connection meanwhile, the display is free within a second,
-  or, if it sent more than one record beyond the 16, once they are taken.
+  or, if it sent more than the host could take in at once, when the CPC has
+  taken enough of it; the CPC gets all that the client sent.
 - A client that does not read what the system writes, or too slowly: up to 16
   MiB of output wait for it, and the system never does. With more, its session
   is ended, the display is not ready until the next client connects, and
