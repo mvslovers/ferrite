@@ -622,6 +622,29 @@ fn highest_rates(h: control::Highest) -> api::HighestRates {
 }
 
 impl State {
+    /// Keeps the CPUs and the counters of a `Status` of the CPC held as
+    /// `generation`; another reply changes nothing.
+    fn read(&mut self, generation: u64, status: ReplyKind) {
+        if let ReplyKind::Status {
+            cpus,
+            host_ns,
+            io_starts,
+            highest,
+            ..
+        } = status
+        {
+            self.cpus = cpus.iter().map(cpu_state).collect();
+            self.counters = Some((
+                generation,
+                Counters {
+                    host_ns,
+                    io_starts,
+                    highest,
+                },
+            ));
+        }
+    }
+
     /// No power, no CPC.
     pub(crate) fn new() -> Self {
         Self {
@@ -1050,22 +1073,8 @@ impl Se {
             return;
         }
         match reply {
-            Ok(ReplyKind::Status {
-                cpus,
-                host_ns,
-                io_starts,
-                highest,
-                ..
-            }) => {
-                s.cpus = cpus.iter().map(cpu_state).collect();
-                s.counters = Some((
-                    generation,
-                    Counters {
-                        host_ns,
-                        io_starts,
-                        highest,
-                    },
-                ));
+            Ok(status @ ReplyKind::Status { .. }) => {
+                s.read(generation, status);
                 s.mark_pending();
                 s.settle();
             }
@@ -1201,22 +1210,8 @@ impl Se {
         s.operated = false;
         s.loaded = None;
         match status {
-            Some(Ok(ReplyKind::Status {
-                cpus,
-                host_ns,
-                io_starts,
-                highest,
-                ..
-            })) => {
-                s.cpus = cpus.iter().map(cpu_state).collect();
-                s.counters = Some((
-                    generation,
-                    Counters {
-                        host_ns,
-                        io_starts,
-                        highest,
-                    },
-                ));
+            Some(Ok(status @ ReplyKind::Status { .. })) => {
+                s.read(generation, status);
                 s.name = CpcStateName::NotOperating;
                 s.settle();
             }

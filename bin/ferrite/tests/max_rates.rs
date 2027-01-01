@@ -4,7 +4,6 @@
 mod common;
 
 use common::Scratch;
-use std::path::Path;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
@@ -14,52 +13,25 @@ use ferrite::{PoweredOn, power_on_reset};
 use ferrite_control::{OrderKind, ReplyKind};
 use ferrite_se::config::CpcDirectory;
 
-/// A CPC directory with a 1403 at X'00E' and a load of a program that
-/// gives it No-operations for ever: SIO, TEST I/O until it is available,
-/// and again.
+/// The CPC of the other tests with a program that gives its printer
+/// No-operations for ever: SIO, TEST I/O until it is available, and again.
 fn cpc() -> (Scratch, CpcDirectory) {
-    let d = Scratch::new("max-rates");
-    std::fs::create_dir_all(d.join("iocds")).unwrap();
-    std::fs::create_dir_all(d.join("profiles/load")).unwrap();
-    let write = |path: &str, text: &[u8]| std::fs::write(d.join(path), text).unwrap();
-    write(
-        "cpc.toml",
-        b"name = \"RATES\"\nmodel = \"3033\"\nstorage = 1\n\n\
-          [tn3270]\nport = 0\nbind = \"127.0.0.1\"\n",
-    );
-    write(
-        "emio.toml",
-        b"[device.\"00E\"]\nbackend = \"print-file\"\npath = \"prt.txt\"\n",
-    );
-    write(
-        "iocds/A0.iocp",
-        b"         ID    MSG1='RATES'\n\
-          \x20        CHPID PATH=((00,0,0)),TYPE=BY\n\
-          \x20        CNTLUNIT CUNUMBR=000,PATH=00,SHARED=N,UNIT=2821,              X\n\
-          \x20              UNITADD=((0C,3))\n\
-          \x20        IODEVICE ADDRESS=00C,UNIT=2540R,CUNUMBR=000\n\
-          \x20        IODEVICE ADDRESS=00E,UNIT=1403,CUNUMBR=000\n",
-    );
-    write("profiles/load/default.toml", b"ldipl = \"prog.txt\"\n");
-    write(
-        "prog.txt",
-        b"psw.bin 0x0\ncaw.bin 0x48\ncode.bin 0x200\nccw.bin 0x300\n",
-    );
-    // BC mode, disabled, X'200'.
-    write("psw.bin", &[0, 0, 0, 0, 0, 0, 0x02, 0x00]);
-    write("caw.bin", &[0x00, 0x00, 0x03, 0x00]);
-    write(
-        "code.bin",
-        &[
-            0x9C, 0x00, 0x00, 0x0E, // SIO   X'00E'
-            0x9D, 0x00, 0x00, 0x0E, // TIO   X'00E'
-            0x47, 0x70, 0x02, 0x04, // BNZ   *-4
-            0x47, 0xF0, 0x02, 0x00, // B     X'200'
-        ],
-    );
+    let d = common::directory("max-rates");
+    common::cpc(&d);
+    let mut program = vec![0u8; 0x308];
+    // The IPL PSW: BC mode, disabled, X'200'; the CAW.
+    program[6] = 0x02;
+    program[0x4A] = 0x03;
+    program[0x200..0x210].copy_from_slice(&[
+        0x9C, 0x00, 0x00, 0x0E, // SIO   X'00E'
+        0x9D, 0x00, 0x00, 0x0E, // TIO   X'00E'
+        0x47, 0x70, 0x02, 0x04, // BNZ   *-4
+        0x47, 0xF0, 0x02, 0x00, // B     X'200'
+    ]);
     // No-operation, SLI.
-    write("ccw.bin", &[0x03, 0, 0, 0, 0x20, 0, 0, 1]);
-    let dir = CpcDirectory::open(Path::new(&d)).unwrap();
+    program[0x300..].copy_from_slice(&[0x03, 0, 0, 0, 0x20, 0, 0, 1]);
+    std::fs::write(d.join("prog.bin"), program).unwrap();
+    let dir = CpcDirectory::open(&d).unwrap();
     (d, dir)
 }
 
