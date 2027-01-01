@@ -187,6 +187,9 @@ pub struct PoweredOn {
     /// The disks for `fault` (D199 Q4), by the addresses of their paths
     /// and by their device numbers: a drive's faults, or why it has none.
     pub faults: ByDevice<Faultable>,
+    /// The last load failed after it had reset the system; a load refused
+    /// before leaves this as it is.
+    pub load_failed: bool,
     /// The address the TN3270 server listens on, as bound, once it
     /// listens (D241 Q4).
     pub tn3270: Option<String>,
@@ -6227,6 +6230,7 @@ pub fn power_on_reset_with(
         written,
         offloads,
         faults,
+        load_failed: false,
         tn3270: None,
     })
 }
@@ -6351,15 +6355,15 @@ pub fn load(on: &mut PoweredOn, dir: &CpcDirectory, profile: &LoadProfile) -> Re
 /// an initial CPU reset of CPU 0 and a CPU reset of the others (p. 4-36).
 /// The I/O-system reset is `load`'s. Who stopped a CPU before is forgotten,
 /// as after a system reset, whether the load succeeds or not: every CPU
-/// has been reset.
-fn reset_and_load<R: Send + 'static>(
+/// has been reset. A failure is noted in [`PoweredOn::load_failed`].
+fn reset_and_load<T: Send + 'static, E: Send + 'static>(
     on: &mut PoweredOn,
     clear: bool,
-    load: impl FnOnce(&mut Cpu, &MainStorage) -> R + Send + 'static,
-) -> R {
+    load: impl FnOnce(&mut Cpu, &MainStorage) -> Result<T, E> + Send + 'static,
+) -> Result<T, E> {
     on.stopped_by.fill(None);
     let config = on.machine.configuration().clone();
-    on.machine.with_all_cpus_then(
+    let loaded = on.machine.with_all_cpus_then(
         move |c, mem| {
             if clear {
                 clear_cpu(c, mem);
@@ -6376,7 +6380,9 @@ fn reset_and_load<R: Send + 'static>(
             }
             load(c, mem)
         },
-    )
+    );
+    on.load_failed = loaded.is_err();
+    loaded
 }
 
 #[cfg(test)]

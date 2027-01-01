@@ -442,15 +442,14 @@ impl<'a> Task<'a> {
         self.se.jobs.told(&self.se.events, id, vec![m]);
         self.progress(&format!("waiting for a client on {device:03X}"));
         let mut took = false;
-        let mut started = false;
-        let arrived = loop {
+        let (arrived, started) = loop {
             let next = Instant::now().checked_add(wait::LOOK);
             let waited = self
                 .se
                 .events
                 .wait_for(u64::MAX, &|_| false, next, &|| self.running.cancelled());
             if matches!(waited, Waited::Ended) {
-                break Ok(false);
+                break (Ok(false), false);
             }
             match look() {
                 Ok((_, there)) => {
@@ -458,16 +457,17 @@ impl<'a> Task<'a> {
                     // while the load waits. Until the CPC has replied to
                     // one, it is open who has the system.
                     let mut s = self.se.state();
-                    started = s.wait_overtaken || s.system_operating();
+                    let started = s.wait_overtaken || s.system_operating();
                     if s.starts_out == 0 && (there || started) {
                         took = s.waiting.as_ref() == Some(id);
                         if took {
                             s.waiting = None;
                         }
-                        break Ok(there);
+                        break (Ok(there), started);
                     }
                 }
-                Err(p) => break Err(p),
+                // Whatever a start did that is still out.
+                Err(p) => break (Err(p), false),
             }
         };
         let mut s = self.se.state();

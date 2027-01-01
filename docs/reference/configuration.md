@@ -657,7 +657,9 @@ already, the load does not wait.
   leave the key out where nobody connects, as in an unattended start.
 - `load` at the prompt loads at once. It ends the wait, and so do `start`,
   `restart` and `reset`, after which the load at power-on does not come any
-  more (FE0242I). [Under `ferrite se`](commands.md#a-load-that-waits-for-a-client)
+  more (FE0242I). A `load` whose IPL fails has reset the system and ends the
+  wait too; one that is refused before, as for a wrong profile, does not.
+  [Under `ferrite se`](commands.md#a-load-that-waits-for-a-client)
   the activation's job waits.
 - `--load` waits too, as it only names another load profile. `--no-load` and
   `load = false` load nothing, and so nothing waits. A later `load` never

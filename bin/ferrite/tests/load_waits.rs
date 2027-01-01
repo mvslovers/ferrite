@@ -152,6 +152,26 @@ fn a_load_at_the_prompt_does_not_wait() {
     assert_eq!(count(&seen, "FE0302I"), 1, "{seen:?}");
 }
 
+/// A `load` whose IPL fails has reset the system: the operator has taken
+/// over, and the client that comes then loads nothing.
+#[test]
+fn a_load_that_fails_after_its_reset_ends_the_wait() {
+    let dir = bed("waits-fails", "040");
+    std::fs::write(dir.join("profiles/load/fails.toml"), "address = \"041\"\n").unwrap();
+    let (mut child, received) = start_with(&dir, &[]);
+    let mut seen = Vec::new();
+    let at = waiting(&received, &mut seen);
+    command(&mut child, "load fails");
+    let m = line(&received, &mut seen, "FE0300E");
+    assert!(m.contains("IPL from 041 failed"), "{m}");
+    let m = line(&received, &mut seen, "FE0242I");
+    assert!(m.contains("a `load` reset the system and failed"), "{m}");
+    let client = Client::connect(at, "040");
+    not_loaded(&dir, &received, &mut seen);
+    drop(client);
+    quit(child, &received, seen);
+}
+
 /// The client is found while the loop has not come to the `load` before
 /// it: the load is the command's, and the client's arrival loads nothing.
 #[test]

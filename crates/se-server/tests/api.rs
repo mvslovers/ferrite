@@ -2792,6 +2792,33 @@ fn a_start_that_is_out_holds_the_load() {
     }
 }
 
+/// The CPC no longer says how the device is while a start is out whose CPU
+/// runs already: the activation fails with that, and is not told as ended
+/// by the start.
+#[test]
+fn a_look_that_fails_is_told_as_its_failure() {
+    let (se, fake) = se_with_display("waits-lost");
+    let job = waits(&se);
+    let start = || {
+        let at = "/api/v1/cpcs/TEST/images/TEST/start";
+        se.post(at, &json!({"cpu": 0})).status()
+    };
+    thread::scope(|s| {
+        *fake.start.lock().unwrap() = (Duration::from_millis(900), false);
+        s.spawn(start);
+        thread::sleep(Duration::from_millis(100));
+        // The CPU runs, as the CPC reports before it replies.
+        fake.cpu.lock().unwrap().state = control::State::Operating;
+        fake.report(Report::Running);
+        thread::sleep(Duration::from_millis(400));
+        fake.devices.lock().unwrap().clear();
+        let job = se.ended(&job);
+        assert_eq!(job["state"], "failed", "{job}");
+        assert_eq!(job["error"]["message_id"], "FE0243E", "{job}");
+    });
+    assert_eq!(loads(&fake), 0);
+}
+
 /// A device that no client connects to: refused before the power-on
 /// reset where `emio.toml` tells, else once the CPC has its devices.
 #[test]

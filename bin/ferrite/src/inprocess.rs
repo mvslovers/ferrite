@@ -234,9 +234,9 @@ impl InProcess {
         self.cpus
     }
 
-    /// That a start or a restart started a CPU, or a reset the system,
-    /// whoever gave the order: the last one, until it is taken with `take`.
-    /// It is there before the order's reply, and before what comes to the
+    /// That a start or a restart started a CPU, or that a reset or a load
+    /// that failed reset the system, whoever gave the order: the last one,
+    /// until it is taken with `take`. It is there before the order's reply, and before what comes to the
     /// machine after the order.
     pub fn operated(&self, take: bool) -> Option<&'static str> {
         let mut operated = self.operated.lock().unwrap();
@@ -715,8 +715,11 @@ impl Serving {
             }
             kind => {
                 let wait = Wait::within(id, self.reports.clone());
-                // A load is the run's alone, which ends its wait itself: the
-                // SE of `ferrite run --api` refuses one (`WITHIN_LOAD`).
+                // A load that succeeds ends the run's wait there: it is the
+                // run's alone, as the SE of `ferrite run --api` refuses one
+                // (`WITHIN_LOAD`). One that fails has reset the system all
+                // the same, unless it was refused before.
+                self.on.load_failed = false;
                 let operates = match kind {
                     OrderKind::Start { .. } | OrderKind::Restart { .. } => {
                         Some("a CPU was started")
@@ -727,6 +730,9 @@ impl Serving {
                 let reply = carry_out(&mut self.on, &self.dir, &wait, kind);
                 if reply.is_ok() && operates.is_some() {
                     *self.operated.lock().unwrap() = operates;
+                }
+                if self.on.load_failed {
+                    *self.operated.lock().unwrap() = Some("a `load` reset the system and failed");
                 }
                 reply
             }
