@@ -719,8 +719,10 @@ impl<N: Fn(Note)> Far<N> {
                 // the guest crosses at once (D184).
                 self.line.acted(characters.len());
             }
-            // One closed meanwhile to make room is none.
+            // From here on it is not closed for another; one closed before
+            // that is none.
             Message::Incoming(stream, from, control, stay) => {
+                stay.seat().taken(true);
                 if !stay.ended().load(Ordering::SeqCst) {
                     self.incoming(stream, from, control);
                 }
