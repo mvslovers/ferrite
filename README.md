@@ -160,6 +160,11 @@ Hercules is described in [`tools/oracle`](tools/oracle/README.md).
 Ferrite is meant for retrocomputing, hobby use, teaching and learning. It
 is **not** intended for production work and comes with no support for it.
 
+## Contributors
+
+Thanks to **Bob Polmanter**, who helps Ferrite along with his tests, his
+timings and his fault reports.
+
 ## License
 
 [MIT](LICENSE).
