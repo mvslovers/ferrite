@@ -552,3 +552,153 @@ fn the_checks_of_the_power_on_reset() {
     let (s, _) = masked(&mut d, 0x04, (886, 13), &[ccw(0x16, 0x2100, 0, 16)], &[]);
     assert_eq!(csw(s).1 & UC, UC);
 }
+
+/// Read Count multitrack over the cylinder at `c` with file mask `mask`,
+/// from R0 of head 0, `reads` times: the ending and the counts read.
+fn counts_over(d: &mut Drive, mask: u8, c: u16, reads: u32) -> ((u32, u8, u8), Vec<Vec<u8>>) {
+    let mut ccws = vec![ccw(0x16, 0x2000, CC, 16)];
+    for n in 0..reads {
+        let flags = if n + 1 == reads { 0 } else { CC };
+        ccws.push(ccw(0x92, 0x2100 + 8 * n, flags, 8));
+    }
+    let (s, mem) = masked(d, mask, (c, 0), &ccws, &[]);
+    let counts = (0..reads)
+        .map(|n| bytes(&mem, 0x2100 + 8 * u64::from(n), 8))
+        .collect();
+    (csw(s), counts)
+}
+
+/// A multitrack read or search on a CE or SA cylinder that a seek reaches
+/// goes on to the next head, as on any cylinder, and ends with end of
+/// cylinder after the last: what ICKDSF's drive test does on the CE
+/// cylinder (GG22-9216-0 p. 12: "switch read/write heads as a result of
+/// multi-track commands").
+#[test]
+fn a_multitrack_operation_switches_heads_on_every_chart_cylinder() {
+    for (name, g, cylinders, mask, chart) in [
+        ("3340-35", on_3880(IBM_3340_35), 349, 0x04, &[349, 350][..]),
+        ("3340-70", on_3880(IBM_3340_70), 698, 0x04, &[698, 700]),
+        ("3344", on_3880(IBM_3344), 698, 0x04, &[2800, 2805]),
+        ("3350", on_3880(IBM_3350), 560, 0x04, &[1024, 1025]),
+        // In the image, not beyond it.
+        ("3350, 1,026 cylinders", IBM_3350, 1026, 0x04, &[1024]),
+        ("3375", IBM_3375, 960, 0x04, &[960, 961]),
+        (
+            "3380 A",
+            attached("A", Attachment3380::Base),
+            885,
+            0x04,
+            &[886, 0xFFFD],
+        ),
+        (
+            "3380 E",
+            attached("E", Attachment3380::Extended),
+            1770,
+            0x04,
+            &[1771, 1781],
+        ),
+        (
+            "3380 D, feature 3005",
+            attached("D", Attachment3380::Feature3005),
+            885,
+            0x04,
+            &[886, 0xFFFD],
+        ),
+        (
+            "3380 K, feature 3005",
+            attached("K", Attachment3380::Feature3005),
+            2655,
+            0x04,
+            &[2658],
+        ),
+    ] {
+        let mut d = drive(g, cylinders);
+        let last = g.heads - 1;
+        for &c in chart {
+            for h in [0, 1, last] {
+                assert_eq!(
+                    write_r0_r1(&mut d, 0xC0 | mask, (c, h)).1,
+                    END,
+                    "{name} {c}"
+                );
+            }
+            // R1 of heads 0 and 1, over the tracks without one to the last
+            // head's, and no further.
+            let (ending, counts) = counts_over(&mut d, mask, c, 3);
+            assert_eq!(ending, (0x130, END, 0), "{name} {c}");
+            for (count, h) in counts.iter().zip([0, 1, last]) {
+                assert_eq!(count[..], record(c, h, 1, b"PRESERVED")[..8], "{name} {c}");
+            }
+            let (ending, _) = counts_over(&mut d, mask, c, 4);
+            assert_eq!((ending.0, ending.1), (0x138, END | UC), "{name} {c}");
+            assert_eq!(sense(&mut d)[..2], [0, END_OF_CYLINDER], "{name} {c}");
+            // Search ID Equal multitrack, from head 0 to R1 of head 1.
+            let id = [&home(c, 1)[..], &[1]].concat();
+            let (s, mem) = masked(
+                &mut d,
+                mask,
+                (c, 0),
+                &[
+                    ccw(0xB1, 0x1010, CC, 5),
+                    ccw(0x08, 0x110, 0, 0),
+                    ccw(0x06, 0x2000, 0, 9),
+                ],
+                &[(0x1010, &id)],
+            );
+            assert_eq!(csw(s), (0x128, END, 0), "{name} {c}");
+            assert_eq!(bytes(&mem, 0x2000, 9), b"PRESERVED", "{name} {c}");
+        }
+    }
+}
+
+/// Where the file mask does not open the CE cylinder, or inhibits head
+/// switching, the head switch stays file protected.
+#[test]
+fn a_head_switch_the_mask_does_not_permit_is_file_protected() {
+    let mut d = drive(on_3880(IBM_3350), 560);
+    for h in [0, 1] {
+        assert_eq!(write_r0_r1(&mut d, 0xC4, (1024, h)).1, END);
+    }
+    // Bits 3-4 '11' after the seek of the program before.
+    for mask in [0x00, 0x1C] {
+        assert!(seeks(&mut d, 0x04, 1024));
+        let (s, _) = run(
+            &mut d,
+            &[
+                ccw(0x1F, 0x1000, CC, 1),
+                ccw(0x16, 0x2000, CC, 16),
+                ccw(0x92, 0x2100, CC, 8),
+                ccw(0x92, 0x2108, 0, 8),
+            ],
+            &[(0x1000, &[mask])],
+        );
+        let (at, status, _) = csw(s);
+        assert_eq!((at, status), (0x120, END | UC), "{mask:02X}");
+        assert_eq!(sense(&mut d)[..2], [0, FILE_PROTECTED], "{mask:02X}");
+    }
+}
+
+/// On the 3380 D with feature 3005 the diagnostic authorization restricts
+/// the seeks only (D203): on a data cylinder sought before the mask, a
+/// multitrack read still switches heads.
+#[test]
+fn authorization_10_leaves_a_cylinder_sought_before_alone() {
+    let mut d = drive(attached("D", Attachment3380::Feature3005), 885);
+    for h in [0, 1] {
+        assert_eq!(write_r0_r1(&mut d, 0xC0, (5, h)).1, END);
+    }
+    assert!(seeks(&mut d, 0x00, 5));
+    let (s, mem) = run(
+        &mut d,
+        &[
+            ccw(0x07, 0x1008, CC, 6),
+            ccw(0x1F, 0x1000, CC, 1),
+            ccw(0x16, 0x2000, CC, 16),
+            ccw(0x92, 0x2100, CC, 8),
+            ccw(0x92, 0x2108, 0, 8),
+        ],
+        &[(0x1000, &[0x04]), (0x1008, &seek_arg(5, 0))],
+    );
+    assert_eq!(csw(s), (0x128, END, 0));
+    assert_eq!(bytes(&mem, 0x2108, 5), [0, 5, 0, 1, 1]);
+}

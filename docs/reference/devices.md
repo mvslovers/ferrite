@@ -1260,6 +1260,13 @@ next shadow file to be made are power-on errors that name the file;
 target with such a file, and `copy` does not take it along. Hercules
 rejects any seek beyond the image.
 
+A multitrack read or search on a CE or SA cylinder that the file mask opens
+goes on from head to head as on any other, whether the image has the
+cylinder or not, and ends with end of cylinder after the last head. The
+drive test of ICKDSF's `ANALYZE` does this on the CE cylinder of a 3344,
+3350, 3375 or 3380 (GG22-9216-0 p. 12). Where the mask does not open the
+cylinder, the head switch is file protected.
+
 A compressed image can have shadow files, as Hercules' `sf=` (`shadow` in
 `emio.toml`): the base and up to eight shadows, a track read from the
 highest file that has it, writes only to the highest, and to a new shadow

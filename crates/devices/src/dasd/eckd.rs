@@ -365,7 +365,13 @@ impl<F: Read + Write + Seek> Dasd<F> {
             cylinder += 1;
             head = 0;
         }
-        if !self.in_extent((cylinder, head)) || cylinder >= self.limit() {
+        // A cylinder beyond normal access that a seek reaches, as the CE
+        // and SA cylinders with file mask bit 5, is switched through like
+        // any other: no page of [3880] excepts it, and Device Support
+        // Facilities tests the heads of the 3344, 3350, 3375 and 3380 so.
+        if !self.in_extent((cylinder, head))
+            || (cylinder >= self.limit() && !self.reaches(cylinder))
+        {
             return Err(self.protected_after());
         }
         // Where the program follows R0, a switch from a defective track
