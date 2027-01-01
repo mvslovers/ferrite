@@ -927,6 +927,51 @@ fn an_iocds_older_than_its_source_is_told() {
     }
 }
 
+/// An activation whose load waits for a client: where to connect is told
+/// once while ferritectl waits for the job, and at the end of a cancelled
+/// one why it no longer waits.
+#[test]
+fn a_load_that_waits_for_a_client_is_told() {
+    let se = two_cpcs();
+    se.world().job_time = Duration::from_secs(30);
+    let info = |id: &str, text: &str| Message {
+        id: id.into(),
+        severity: Severity::Info,
+        text: text.into(),
+        time: None,
+        cpu: None,
+        device: None,
+        acting_user: None,
+        request_id: None,
+        line: None,
+    };
+    let r = std::thread::scope(|s| {
+        let waits = s.spawn(|| run(&se, &["activate", "MVS1"]));
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        while se.world().jobs.is_empty() {
+            assert!(std::time::Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        se.world().jobs[0].messages = Some(vec![info("FE0241I", "the load waits")]);
+        // Time for several looks at the job.
+        std::thread::sleep(Duration::from_millis(1000));
+        {
+            let mut world = se.world();
+            let job = &mut world.jobs[0];
+            job.state = ferrite_se_api::JobState::Cancelled;
+            let all = job.messages.as_mut().unwrap();
+            all.push(info("FE0242I", "its job was cancelled"));
+        }
+        waits.join().unwrap()
+    });
+    assert_eq!(r.code, 1, "{}", r.err);
+    assert_eq!(
+        r.err,
+        "ferritectl: job 1: FE0241I the load waits\n\
+         ferritectl: job 1 cancelled: FE0242I its job was cancelled\n"
+    );
+}
+
 #[test]
 fn load_from_an_address() {
     let se = two_cpcs();

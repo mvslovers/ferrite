@@ -228,6 +228,37 @@ fn a_reset_through_the_api_ends_the_wait() {
     }
 }
 
+/// The SE API of the run gives the CPC no load, by itself or in a script:
+/// refused, it leaves the wait.
+#[test]
+fn a_load_through_the_api_is_refused() {
+    let dir = bed("waits-api-load", "040");
+    let cpc = std::fs::read_to_string(dir.join("cpc.toml")).unwrap();
+    std::fs::write(
+        dir.join("cpc.toml"),
+        cpc + "\n[se]\nlisten = \"127.0.0.1:0\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("load.script"), "load\n").unwrap();
+    let (child, received) = start_with(&dir, &["--api"]);
+    let mut seen = Vec::new();
+    let at = waiting(&received, &mut seen);
+    for (path, body) in [
+        ("images/SIGTERM/load", "{}"),
+        ("images/SIGTERM/scripts", r#"{"file":"load.script"}"#),
+        ("activate", "{}"),
+    ] {
+        let status = post(&dir, &format!("/api/v1/cpcs/SIGTERM/{path}"), body);
+        assert_eq!(status, 409, "{path}");
+    }
+    not_loaded(&dir, &received, &mut seen);
+    assert_eq!(count(&seen, "FE0242I"), 0, "{seen:?}");
+    let client = Client::connect(at, "040");
+    printed(&dir, &received, &mut seen);
+    drop(client);
+    quit(child, &received, seen);
+}
+
 /// POST `path` with `body` to the SE API of the run; the status.
 fn post(dir: &Path, path: &str, body: &str) -> u16 {
     let end = Instant::now() + Duration::from_secs(15);

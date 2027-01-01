@@ -102,7 +102,17 @@ struct Waiting {
     /// The load.
     order: LoadOrder,
     /// Tells the thread that looks at the device to end.
-    over: Arc<AtomicBool>,
+    _over: Over,
+}
+
+/// Set when the wait is no more, at the run's end too, so that the thread
+/// that looks at the device does not hold the CPC.
+struct Over(Arc<AtomicBool>);
+
+impl Drop for Over {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
 }
 
 /// The service element of `ferrite run`.
@@ -236,7 +246,7 @@ impl Se {
         self.waiting = Some(Waiting {
             device,
             order,
-            over,
+            _over: Over(over),
         });
         self.dirty = true;
         Ok(None)
@@ -246,7 +256,6 @@ impl Se {
     /// (FE0242I): its load, which is not done by the wait any more.
     pub fn end_wait(&mut self, why: &str) -> Option<LoadOrder> {
         let w = self.waiting.take()?;
-        w.over.store(true, Ordering::SeqCst);
         self.dirty = true;
         self.screen.message(wait::ended(w.device, why));
         Some(w.order)
@@ -258,6 +267,11 @@ impl Se {
     pub fn arrived(&mut self) -> Option<LoadOrder> {
         let device = self.waiting.as_ref()?.device;
         match look(&self.cpc, &self.orders, device).and_then(|s| wait::arrived(&s)) {
+            // An order of the SE API since the loop took its input.
+            Ok(true) if self.cpc.operated(false).is_some() => {
+                self.end_wait_if_overtaken();
+                None
+            }
             Ok(true) => self.end_wait("one is connected, the load begins"),
             // It has gone again: the next one is waited for.
             Ok(false) => None,
@@ -668,6 +682,7 @@ impl Se {
     /// The SE of `ferrite run --api` may have powered it off already: then
     /// what that power-off reported.
     pub fn power_off(&mut self, closed: crate::inprocess::Closed) -> bool {
+        self.waiting = None;
         if let Some(failed) = self.powered_off_by_se() {
             return failed;
         }
