@@ -210,6 +210,9 @@ fn told(m: &mut Machine, inputs: &Receiver<Input>) -> Vec<(&'static str, u16, St
             _ => {}
         }
     }
+    // By device: a pass that is under way when the failures begin can have
+    // the first drive behind it, and then the second one is told first.
+    told.sort();
     told
 }
 
