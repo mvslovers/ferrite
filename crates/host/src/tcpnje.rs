@@ -855,6 +855,34 @@ impl<N: Fn(Note)> Far<N> {
         }
     }
 
+    /// A write to the partner failed, and with it the connection: what the
+    /// station does.
+    fn write_failed(&mut self, failed: Failed) -> Vec<Action> {
+        let Some((n, stream)) = self.connection.take() else {
+            return Vec::new();
+        };
+        match failed {
+            // Its reader tells when it has read the rest, so that side is not
+            // shut down: some hosts would drop what they have of it.
+            Failed::Broken(why) => {
+                let _ = stream.shutdown(Shutdown::Write);
+                self.broken = Some((n, stream));
+                self.tell_lost(why);
+                Vec::new()
+            }
+            Failed::GivenUp(why) => {
+                let _ = stream.shutdown(Shutdown::Both);
+                let undriven = why == UNDRIVEN;
+                self.tell_lost(why);
+                if undriven {
+                    self.station.abandoned()
+                } else {
+                    self.station.lost()
+                }
+            }
+        }
+    }
+
     fn act(&mut self, actions: Vec<Action>) {
         let mut queue: std::collections::VecDeque<Action> = actions.into();
         while let Some(a) = queue.pop_front() {
@@ -881,30 +909,7 @@ impl<N: Fn(Note)> Far<N> {
                             .map_err(|e| Failed::Broken(e.to_string())),
                     };
                     if let Err(failed) = written {
-                        // One that broke is not shut down for its reader,
-                        // which tells when it has read the rest: some hosts
-                        // would drop what they have of it.
-                        let how = match failed {
-                            Failed::Broken(_) => Shutdown::Write,
-                            Failed::GivenUp(_) => Shutdown::Both,
-                        };
-                        let _ = stream.shutdown(how);
-                        let connection = self.connection.take();
-                        match failed {
-                            Failed::Broken(why) => {
-                                self.broken = connection;
-                                self.tell_lost(why);
-                            }
-                            Failed::GivenUp(why) => {
-                                let undriven = why == UNDRIVEN;
-                                self.tell_lost(why);
-                                queue.extend(if undriven {
-                                    self.station.abandoned()
-                                } else {
-                                    self.station.lost()
-                                });
-                            }
-                        }
+                        queue.extend(self.write_failed(failed));
                     }
                 }
                 Action::Connect => {
