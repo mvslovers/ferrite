@@ -96,14 +96,16 @@ const LOOK: Duration = Duration::from_millis(250);
 
 /// A place for a record of the client of `conn`. One whose client went while
 /// the machine took none gets a place beyond the last, and so do those that
-/// were read with it, as `gone` keeps: nothing more can come. None once the
-/// connection was ended because the client does not read.
-fn place(queue: &Arc<Queue>, conn: &mut Connection<Timed>, gone: &mut bool) -> Option<Place> {
-    while !*gone {
+/// were read with it. No more is read then ([`Timed::over`]), so these are
+/// the records of one read at most. None once the connection was ended
+/// because the client does not read.
+fn place(queue: &Arc<Queue>, conn: &mut Connection<Timed>) -> Option<Place> {
+    while !conn.stream().over {
         if let Some(place) = queue.place(LOOK) {
             return Some(place);
         }
-        *gone = conn.stream().gone();
+        let gone = conn.stream().gone();
+        conn.stream().over = gone;
     }
     let ended = conn.stream().ended.load(Ordering::SeqCst);
     (!ended).then(|| queue.beyond())
@@ -259,6 +261,9 @@ struct Timed {
     until: Option<Instant>,
     /// Set once the connection of the display's session was ended.
     ended: Arc<AtomicBool>,
+    /// The client went while its records waited: reads give the end. The
+    /// host may still have much of what came before a reset.
+    over: bool,
 }
 
 impl Timed {
@@ -305,6 +310,9 @@ impl Read for Timed {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         #[cfg(test)]
         tests::fault()?;
+        if self.over {
+            return Ok(0);
+        }
         if let Some(until) = self.until {
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -669,6 +677,7 @@ fn session<T: From<Event>>(
         stream: duplicate(&stream)?,
         until: None,
         ended: Arc::default(),
+        over: false,
     });
     conn.stream().limit(NEGOTIATION_TIME);
     let peer = stream.peer_addr().ok().map(|a| a.to_string());
@@ -815,7 +824,6 @@ fn session<T: From<Event>>(
         );
         missing.tell(registry, events, device);
         let mut back = false;
-        let mut gone = false;
         loop {
             match conn.read_inbound() {
                 Ok(Some(Inbound::Record(reply))) if is_reply(&reply) => {
@@ -823,7 +831,7 @@ fn session<T: From<Event>>(
                     missing.tell(registry, events, device);
                 }
                 Ok(Some(Inbound::Record(record))) => {
-                    let Some(place) = place(&queue, &mut conn, &mut gone) else {
+                    let Some(place) = place(&queue, &mut conn) else {
                         break;
                     };
                     let inbound = Event::Inbound {
@@ -1378,6 +1386,48 @@ mod tests {
             let end = received.recv_timeout(wait).unwrap();
             assert!(matches!(end, Event::Disconnected { .. }), "{end:?}");
         }
+    }
+
+    /// Of a client that sends without end and then resets its connection, no
+    /// more is given beyond the places than one read holds, though the host
+    /// still has the rest.
+    #[test]
+    fn a_client_that_floods_and_resets_leaves_few_records() {
+        use crate::client::Client as Tester;
+        const RECORD: [u8; 8] = [0, 0, 0, 0, 0, aid::CLEAR, 0xFF, 0xEF];
+        let wait = Duration::from_secs(10);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut registry = Registry::default();
+        registry.add(0x240, None, None);
+        let registry = Arc::new(Mutex::new(registry));
+        let (events, received) = channel::<Event>();
+        serve(listener, Arc::clone(&registry), events);
+        let mut client = Tester::connect(addr, "240");
+        let told = received.recv_timeout(wait).unwrap();
+        assert!(matches!(told, Event::Connected { .. }), "{told:?}");
+        // Twelve reads; the host takes them, the session the first.
+        client.send_bytes(&RECORD.repeat(12 * 512)).unwrap();
+        thread::sleep(LOOK * 2);
+        client.abort();
+        // The machine takes nothing.
+        let end = Instant::now() + wait;
+        while registry.lock().unwrap().entries()[0].in_use() {
+            assert!(Instant::now() < end, "the display is in use");
+            thread::sleep(Duration::from_millis(5));
+        }
+        let mut records = 0;
+        loop {
+            match received.recv_timeout(wait) {
+                Ok(Event::Inbound { .. }) => records += 1,
+                Ok(Event::Disconnected { .. }) => break,
+                e => panic!("{e:?}"),
+            }
+        }
+        assert!(
+            (WAITING..=WAITING + 4096 / RECORD.len() + 1).contains(&records),
+            "{records}"
+        );
     }
 
     /// A client that does not read: its session ends once so much waits for
