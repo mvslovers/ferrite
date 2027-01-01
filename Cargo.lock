@@ -335,6 +335,7 @@ dependencies = [
  "ferrite-media",
  "ferrite-mem",
  "ferrite-se",
+ "jiff",
 ]
 
 [[package]]

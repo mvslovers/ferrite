@@ -314,6 +314,17 @@ pub const TOPICS: &[Topic] = &[
         examples: &[("status", "every CPU")],
     },
     Topic {
+        words: &["maxrates"],
+        label: "maxrates",
+        summary: "the highest rates since the power-on reset",
+        forms: &[(
+            "maxrates",
+            "the highest instruction rate, of all CPUs together, and the highest I/O rate since the power-on reset, each over one second and with the time it was reached; a load and a system reset keep them",
+        )],
+        operands: &[],
+        examples: &[("maxrates", "both, with their times")],
+    },
+    Topic {
         words: &["compare"],
         label: "compare ...",
         summary: "address compares: set, list, end",

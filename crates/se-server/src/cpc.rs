@@ -617,9 +617,46 @@ struct Counters {
     host_ns: Option<u64>,
     /// The devices' starts since the power-on reset.
     io_starts: Option<u64>,
+    /// The highest rates since the power-on reset (D277).
+    highest: Option<control::Highest>,
+}
+
+/// The highest rates as the API shows them (D277).
+fn highest_rates(h: control::Highest) -> api::HighestRates {
+    let at = |p: control::Peak| ferrite_se::iocds::utc(p.at).to_string();
+    let places = |p: control::Peak, unit: f64, n: f64| (p.per_second() / unit * n).round() / n;
+    api::HighestRates {
+        mips: h.instructions.map(|p| places(p, 1e6, 1e3)),
+        mips_at: h.instructions.map(at),
+        io_rate: h.io_starts.map(|p| places(p, 1.0, 10.0)),
+        io_rate_at: h.io_starts.map(at),
+    }
 }
 
 impl State {
+    /// Keeps the CPUs and the counters of a `Status` of the CPC held as
+    /// `generation`; another reply changes nothing.
+    fn read(&mut self, generation: u64, status: ReplyKind) {
+        if let ReplyKind::Status {
+            cpus,
+            host_ns,
+            io_starts,
+            highest,
+            ..
+        } = status
+        {
+            self.cpus = cpus.iter().map(cpu_state).collect();
+            self.counters = Some((
+                generation,
+                Counters {
+                    host_ns,
+                    io_starts,
+                    highest,
+                },
+            ));
+        }
+    }
+
     /// No power, no CPC.
     pub(crate) fn new() -> Self {
         Self {
@@ -921,6 +958,7 @@ impl Se {
             elapsed_ms: counters.and_then(|c| c.host_ns).map(|n| n / 1_000_000),
             io_starts: counters.and_then(|c| c.io_starts),
             io_rate: Self::measured(s).filter(|_| used).and_then(|m| m.io_rate),
+            highest_rates: counters.and_then(|c| c.highest).map(highest_rates),
             system: seen.system,
             version: seen.version,
             unavailable: seen.unavailable.map(|why| self.paths.told(why)),
@@ -1050,14 +1088,8 @@ impl Se {
             return;
         }
         match reply {
-            Ok(ReplyKind::Status {
-                cpus,
-                host_ns,
-                io_starts,
-                ..
-            }) => {
-                s.cpus = cpus.iter().map(cpu_state).collect();
-                s.counters = Some((generation, Counters { host_ns, io_starts }));
+            Ok(status @ ReplyKind::Status { .. }) => {
+                s.read(generation, status);
                 s.mark_pending();
                 s.settle();
             }
@@ -1193,14 +1225,8 @@ impl Se {
         s.operated = false;
         s.loaded = None;
         match status {
-            Some(Ok(ReplyKind::Status {
-                cpus,
-                host_ns,
-                io_starts,
-                ..
-            })) => {
-                s.cpus = cpus.iter().map(cpu_state).collect();
-                s.counters = Some((generation, Counters { host_ns, io_starts }));
+            Some(Ok(status @ ReplyKind::Status { .. })) => {
+                s.read(generation, status);
                 s.name = CpcStateName::NotOperating;
                 s.settle();
             }

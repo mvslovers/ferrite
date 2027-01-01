@@ -236,6 +236,38 @@ fn list_and_status_in_three_forms() {
     );
 }
 
+/// `do maxrates` (D277): the image's highest rates, and a refusal where the
+/// SE has none.
+#[test]
+fn the_highest_rates() {
+    let se = two_cpcs();
+    let r = run(&se, &["do", "MVS1", "maxrates"]);
+    assert_eq!((r.code, r.out.as_str()), (1, ""));
+    assert!(r.err.contains("has no highest rates"), "{}", r.err);
+    let highest = serde_json::json!({
+        "mips": 45.312, "mips_at": "2027-01-01T14:02:11Z",
+        "io_rate": 812.0, "io_rate_at": "2027-01-01T14:03:40Z",
+    });
+    se.world().cpcs[0].images.as_mut().unwrap()[0].highest_rates =
+        Some(serde_json::from_value(highest.clone()).unwrap());
+    let r = run(&se, &["do", "MVS1", "maxrates"]);
+    assert_eq!((r.code, r.err.as_str()), (0, ""));
+    let lines: Vec<&str> = r.out.lines().collect();
+    assert_eq!(
+        lines[0],
+        "highest rates since the power-on reset, each over one second:"
+    );
+    assert!(lines[1].starts_with("45.312 million/s   "), "{}", r.out);
+    assert!(lines[2].starts_with("812.0 io/s   "), "{}", r.out);
+    let r = run(&se, &["do", "MVS1", "maxrates", "--plain"]);
+    assert_eq!(
+        r.out,
+        "instructions\t45.312\t2027-01-01T14:02:11Z\nio\t812.0\t2027-01-01T14:03:40Z\n"
+    );
+    let r = run(&se, &["do", "MVS1", "maxrates", "--json"]);
+    assert_eq!(r.json()["result"]["highest_rates"], highest);
+}
+
 #[test]
 fn activate_waits_for_its_job_and_load_does_not_with_no_wait() {
     let se = two_cpcs();

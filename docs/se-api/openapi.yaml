@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Ferrite Support Element API
-  version: 1.1.0
+  version: 1.2.0
   summary: The API of a Ferrite Support Element (one SE per CPC).
   description: |
     The Support Element (SE) of Ferrite is the console of one CPC: its
@@ -3507,6 +3507,22 @@ components:
         fetch: { type: boolean, default: false, description: "Fetch the release first where it is not on the SE's host, as `fetchRelease` does: a `fetchable` system's" }
         standalone: { type: boolean, default: false, description: "Keep the bases in the image's own directory, `images/<IMAGE>/bases/`, and use no storage root, as `ferrite image new --standalone` does" }
 
+    HighestRates:
+      type: object
+      description: |
+        The highest rates since the power-on reset, as `ferrite run`'s
+        `maxrates` shows them. The CPC measures them itself over intervals
+        of one second, one after the other; a second in which the host held
+        the CPC process back or paused it gives a lower rate, never a higher
+        one. A load and a system reset keep them, and a power-on reset
+        begins anew. A rate and its time are absent until something was
+        counted, and the whole for a CPC process that does not keep them
+      properties:
+        mips: { type: number, description: "Millions of instructions a second, of all CPUs together, to three places" }
+        mips_at: { type: string, format: date-time, description: "The end of the second with that rate" }
+        io_rate: { type: number, description: "Starts of its devices a second, to one decimal, of what `Image`'s `io_starts` counts" }
+        io_rate_at: { type: string, format: date-time, description: "The end of the second with that rate" }
+
     Image:
       type: object
       required: [name, state, cpus]
@@ -3532,6 +3548,7 @@ components:
             over it as Δbusy_ms / Δelapsed_ms
         io_starts: { type: integer, description: "The starts of its devices since the power-on reset, as `Device`'s `starts`" }
         io_rate: { type: number, description: "Starts of its devices a second, to one decimal, over the SE's last sample second; none where the CPC's `Status` has not answered for three sample seconds" }
+        highest_rates: { $ref: "#/components/schemas/HighestRates" }
         system: { type: string, example: mvs38j, description: "The system put on the CPC as the image (`addImage`, its `image.toml`); absent for the CPC's own image" }
         version: { type: string, description: "The system's release, as `system`" }
         unavailable:

@@ -18,6 +18,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
   MVS finds its console and does not stop with the wait state code 007. The
   message FE0241I says where to connect, and `load` loads at once. Without the
   key nothing changes.
+- `maxrates` shows the highest instruction rate and the highest I/O rate since
+  the power-on reset, each over one second and with the time it was reached. It
+  works in `ferrite run`, in scripts, through DIAGNOSE X'008' and with
+  `ferritectl do`. A load and a system reset keep the values. The SE API has
+  them as `highest_rates` of an image, and its document is 1.2.0.
 
 ### Changed
 

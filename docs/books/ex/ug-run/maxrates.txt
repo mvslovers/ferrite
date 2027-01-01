@@ -1,0 +1,6 @@
+==> maxrates
+FE0324I highest rates since the power-on reset, each over one second:
+        76.332 million/s                2027-01-01 15:01:12 +00:00
+        1819.8 io/s                     2027-01-01 15:01:12 +00:00
+ Ferrite  MVSCE  |  CPU0 operating, CPU1 operating  |  0.0 million/s
+==>

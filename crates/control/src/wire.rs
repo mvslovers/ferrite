@@ -271,9 +271,10 @@ mod tests {
     use super::*;
     use crate::{
         Backend, CompareHit, CompareSpace, ConsoleOutput, ConsoleState, CpuStatus, DeviceState,
-        Ended, FaultArea, FaultKind, FaultPlace, FaultRecord, FaultState, InterruptionClass,
-        MediumState, Message, OrderKind, Rate, ReferenceKind, RegisterKind, ReplyKind, Report,
-        Source, State, StepInstruction, StepInterruption, StepRecord, StepRegister, StoppedBy,
+        Ended, FaultArea, FaultKind, FaultPlace, FaultRecord, FaultState, Highest,
+        InterruptionClass, MediumState, Message, OrderKind, Peak, Rate, ReferenceKind,
+        RegisterKind, ReplyKind, Report, Source, State, StepInstruction, StepInterruption,
+        StepRecord, StepRegister, StoppedBy,
     };
 
     fn read_all(bytes: &[u8], limit: usize) -> Vec<Result<Vec<u8>, String>> {
@@ -529,6 +530,14 @@ mod tests {
                     steps: 1_000_000,
                     host_ns: n(1_000_000_000),
                     io_starts: n(5),
+                    highest: counted.then_some(Highest {
+                        instructions: Some(Peak {
+                            count: 1_000_000,
+                            interval_ns: 1_000_100_000,
+                            at: 1_798_761_600,
+                        }),
+                        io_starts: None,
+                    }),
                 },
             })
         };
@@ -560,7 +569,7 @@ mod tests {
         ] {
             let bytes = frame(&f).unwrap();
             let json = String::from_utf8_lossy(&bytes[4..]).into_owned();
-            for member in ["busy_ns", "host_ns", "io_starts", "starts"] {
+            for member in ["busy_ns", "host_ns", "io_starts", "starts", "highest"] {
                 if !counted {
                     assert!(!json.contains(member), "{json}");
                 }

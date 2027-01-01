@@ -19,3 +19,4 @@ ferrite-isa.workspace = true
 ferrite-media.workspace = true
 ferrite-mem.workspace = true
 ferrite-se.workspace = true
+jiff.workspace = true

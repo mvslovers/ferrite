@@ -456,6 +456,8 @@ fn run(
             lines.push(format!("{steps} steps"));
             done(number::STATUS, &lines.join("; "))
         }
+        // The highest rates since the power-on reset (D277).
+        ("maxrates", []) => done(number::MAX_RATES, &crate::rates::max_rates(cpc)?),
         // The compares' trace (D218 Q7).
         ("display", [trace, rest @ ..]) if trace.eq_ignore_ascii_case("trace") => {
             done(number::DISPLAY, &crate::compare::display_trace(cpc, rest)?)
@@ -952,6 +954,7 @@ mod tests {
             ("reset clear", OrderKind::Reset { clear: true }),
             ("store status cpu 1", OrderKind::StoreStatus { cpu: 1 }),
             ("status", OrderKind::Status),
+            ("maxrates", OrderKind::Status),
             ("cancel", OrderKind::Cancel),
             (
                 "/D A,L",

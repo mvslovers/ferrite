@@ -49,12 +49,12 @@ pub use model::{
     Console, ConsoleBackend, ConsoleLine, Cpc, CpcStateName, CpcSummary, CpuDisplay, CpuState,
     CpuStateName, DasdCheckResult, DasdFormat, Device, DeviceFile, DeviceMedium, Dump, DumpPart,
     DumpReason, Fault, FaultArea, FaultKind, FaultPlace, FaultRecord, FaultTrack, HardwareMessage,
-    Host, HostFileSystem, HostLoad, HostMemory, HostOs, HostProcessors, Image, ImageMode,
-    ImageStateName, InUse, IocdsSlot, Job, JobState, LastReset, Library, LineSource, MediaFile,
-    MediaKind, MediaLibrary, MediaRef, Medium, Message, ProfileKind, ProfileSummary, Rate,
-    ReferenceKind, RegisterSet, RegisterSetName, Role, Severity, Space, StoppedBy, StorageBlock,
-    StorageKeys, StoreResult, System, SystemCheck, SystemCpus, SystemRequires, SystemSource,
-    Tn3270Server, TomlDocument, TraceEntry, Version,
+    HighestRates, Host, HostFileSystem, HostLoad, HostMemory, HostOs, HostProcessors, Image,
+    ImageMode, ImageStateName, InUse, IocdsSlot, Job, JobState, LastReset, Library, LineSource,
+    MediaFile, MediaKind, MediaLibrary, MediaRef, Medium, Message, ProfileKind, ProfileSummary,
+    Rate, ReferenceKind, RegisterSet, RegisterSetName, Role, Severity, Space, StoppedBy,
+    StorageBlock, StorageKeys, StoreResult, System, SystemCheck, SystemCpus, SystemRequires,
+    SystemSource, Tn3270Server, TomlDocument, TraceEntry, Version,
 };
 pub use ops::{Disruptive, Method, OPERATIONS, Operation, PathParams, Route, operation, route};
 pub use problem::{LOCK_HELD, Problem, ProblemType};
@@ -75,7 +75,7 @@ pub use wire::{CpuAddress, DasdType, DeviceNumber, Extra, Hex};
 pub const VERSION: &str = "v1";
 
 /// The version of openapi.yaml that this crate implements (`info.version`).
-pub const DOCUMENT_VERSION: &str = "1.1.0";
+pub const DOCUMENT_VERSION: &str = "1.2.0";
 
 /// The root of every path: `/api/version` lies outside any version.
 pub const API: &str = "/api";
