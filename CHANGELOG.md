@@ -43,6 +43,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
   line was reset. A partner that reads slowly keeps the link.
 - FE0244W, and FE0848W for the Support Element, say when a port cannot take a
   connection, as when the host gives Ferrite no file descriptor or no thread.
+- `ferrite run`, `ferrite cpc` and `ferrite se` raise their limit of open files
+  to 10,240, or to the most that the host allows. macOS starts a program with
+  256.
 - A drive of another CPC that cannot connect says why, when it connects
   again too.
 

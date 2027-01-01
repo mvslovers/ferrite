@@ -996,6 +996,9 @@ fn failure(e: &str) -> String {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(args.first().map(String::as_str), Some("run" | "cpc" | "se")) {
+        ferrite::descriptors::raise();
+    }
     let result = match args.first().map(String::as_str) {
         command if asks_for_help(&args) => tell(&usage(command)),
         Some("run") => run(&args[1..]),

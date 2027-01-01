@@ -65,6 +65,7 @@ pub mod api;
 pub mod compare;
 pub use ferrite_command::console;
 pub mod cpc;
+pub mod descriptors;
 pub use ferrite_dasd as dasd;
 pub mod ending;
 pub mod entries;
