@@ -14,6 +14,13 @@ What is new in each version of Ferrite, the latest first. Versions follow
   served, and why.
   ([The reference](docs/reference/configuration.md#device-server))
 
+### Fixed
+
+- Read Multiple Count, Key and Data on a track with no record after R0, or
+  after the last record of a track, ends without an error and transfers
+  nothing. It ended with no record found, so that the copy of a standalone
+  DDR stopped at the first empty track.
+
 ## [1.2.2] - 2027-01-02
 
 A repair for VM. It concerns you if your CPC has the facility `cp-assist` under

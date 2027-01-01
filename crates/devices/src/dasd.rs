@@ -3068,21 +3068,31 @@ impl<F: Read + Write + Seek> Dasd<F> {
         self.track()?;
         self.spin_orient();
         loop {
+            if let Some(n) = self.count_on_track(skip_r0)? {
+                return Ok(n);
+            }
+            self.pass_index(multitrack)?;
+        }
+    }
+
+    /// The next count area before the end of the track, R0 included unless
+    /// `skip_r0`; `None` if the index point comes first.
+    fn count_on_track(&mut self, skip_r0: bool) -> Result<Option<usize>, Failed> {
+        loop {
             let records = self.track()?.records.len();
             let next = match self.position {
                 Position::Index | Position::HomeAddress => 0,
                 p => p.record().unwrap() + 1,
             };
             if next >= records {
-                self.pass_index(multitrack)?;
-                continue;
+                return Ok(None);
             }
             self.position = Position::Count(next);
             if next == 0 && skip_r0 {
                 self.pass_count(0)?;
                 continue;
             }
-            return Ok(next);
+            return Ok(Some(next));
         }
     }
 
@@ -3830,10 +3840,27 @@ impl<F: Read + Write + Seek> Dasd<F> {
         result.unwrap_or_else(|status| status)
     }
 
+    /// Read Multiple Count, Key and Data: the records from the next count
+    /// after R0 to the end of the track. If the index point comes first,
+    /// "channel end and device end status are presented and no data is
+    /// transferred" ([3880] p. 4-54; [3990] 4.7.8: "does not report an
+    /// exception condition"). Neither manual makes that depend on the
+    /// track orientation: an unoriented command, too, starts at the next
+    /// count under the heads and ends at the index point. That index point
+    /// counts towards no record found of the commands after it, as no home
+    /// address or data area was read ([3880] p. 9-3), but is no error of
+    /// this command, even as the second of the chain.
     fn read_multiple(&mut self, data: &mut dyn DataTransfer) -> u8 {
         self.last = Last::Other;
         let result = (|| -> Result<u8, Failed> {
-            let first = self.count_ahead(false, true)?;
+            self.track()?;
+            self.spin_orient();
+            let Some(first) = self.count_on_track(true)? else {
+                self.spin_to_track_end();
+                self.indexes = self.indexes.saturating_add(1);
+                self.position = Position::Index;
+                return Ok(END);
+            };
             self.indexes = 0;
             let records = self.track()?.records.len();
             let mut areas = 0;
@@ -5402,6 +5429,7 @@ mod tests {
     mod rotation;
     mod sense;
     mod subsystem;
+    mod track_end;
     mod unconditional;
     mod update_then_format;
     mod usage;

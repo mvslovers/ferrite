@@ -20,13 +20,13 @@ fn tod(b: u64, bytes: u64, micros: u64) -> u64 {
 }
 
 /// The 3330's [`tod`].
-fn tod_3330(b: u64) -> u64 {
+pub(super) fn tod_3330(b: u64) -> u64 {
     tod(b, B_3330, 16_700)
 }
 
 /// Runs the CCWs at X'100' with `data` in storage, started at virtual
 /// time `now`; the program's ending and the storage after.
-fn run_at(
+pub(super) fn run_at(
     d: &mut dyn Device,
     now: u64,
     ccws: &[[u8; 8]],
@@ -45,7 +45,7 @@ fn run_at(
 
 /// The time a program took: the delays of its commands and its deferred
 /// device end.
-fn took(c: &Completion) -> u64 {
+pub(super) fn took(c: &Completion) -> u64 {
     c.delay + c.deferred.map_or(0, |(t, _)| t)
 }
 

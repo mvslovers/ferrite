@@ -386,6 +386,17 @@ impl<F: Read + Write + Seek> Dasd<F> {
         self.spin.turned = true;
     }
 
+    /// [`Self::spin_to_index`] for a command that passed what is left of
+    /// the track: a whole revolution if it began at the index point.
+    pub(super) fn spin_to_track_end(&mut self) {
+        if !self.spin.active {
+            return;
+        }
+        let p = self.coordinate(self.spin.at);
+        self.spin.at += self.revolution() - p;
+        self.spin.turned = true;
+    }
+
     /// The command placed the heads itself: its position is not where
     /// they are.
     pub(super) fn spin_hold(&mut self) {
