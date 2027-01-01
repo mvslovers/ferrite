@@ -368,7 +368,9 @@ impl<F: Read + Write + Seek> Dasd<F> {
         // A cylinder beyond normal access that a seek reaches, as the CE
         // and SA cylinders with file mask bit 5, is switched through like
         // any other: no page of [3880] excepts it, and Device Support
-        // Facilities tests the heads of the 3344, 3350, 3375 and 3380 so.
+        // Facilities tests the heads of the 3344, 3350, 3375 and 3380 so
+        // ("switch read/write heads as a result of multi-track commands",
+        // GG22-9216-0 p. 12).
         if !self.in_extent((cylinder, head))
             || (cylinder >= self.limit() && !self.reaches(cylinder))
         {
