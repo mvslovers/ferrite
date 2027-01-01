@@ -2793,6 +2793,11 @@ are in [configuration](configuration.md), as Hercules'
   busy and attention, the manual's answer (GA22-6983-0 p. 10, p. 13, Fig.
   3). Two Ferrites over `ctce` whose like commands cross both wait, as
   neither yields.
+  Each side also makes a connection to the other: a block that a program
+  writes while both still connect can arrive twice, and rarely one is lost
+  though its Write ended well. This was seen between two Ferrites, not with
+  Hercules. If you use `ctce` there all the same, start the programs only
+  when both sides are connected (FE0217I on each).
 - Differences from Hercules' guest: the guest on Ferrite sees the manual's
   adapter; Hercules' CTCE gives attention only to a side that has executed
   a command, incorrect length only to a reader whose count exceeds the
