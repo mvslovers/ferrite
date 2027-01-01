@@ -35,10 +35,9 @@ pub fn max_rates(cpc: &mut dyn Orders) -> Result<String, String> {
     ))
 }
 
-/// Why there are none: the CPC process is of an earlier version, or the host
-/// gave it no thread to measure them.
-pub const NOT_KEPT: &str =
-    "maxrates: this CPC keeps no highest rates; it does after its next power-on reset";
+/// Why there are none. No promise for the next power-on reset: the host may
+/// have no thread then either.
+pub const NOT_KEPT: &str = "maxrates: this CPC keeps no highest rates: its process is of a version before 1.3.0, or the host gave it no thread to measure them";
 
 /// FE0324I's text, the times in the host's time zone.
 pub fn local_text(mips: Option<Reached>, io: Option<Reached>) -> String {
