@@ -2354,14 +2354,11 @@ fn records_that_wait_come_before_the_loss() {
 #[test]
 fn a_partner_that_goes_leaves_its_records() {
     let more = u8::try_from(WAITING).unwrap() + 4;
-    // Another host may drop what it has of a connection that broke and was
-    // not read.
-    let broken = if cfg!(target_os = "linux") { more } else { 3 };
     let ways = [
         (3, false, false),
         (3, true, false),
         (more, false, false),
-        (broken, false, true),
+        (more, false, true),
     ];
     for (count, reset, sends) in ways {
         let other = TcpListener::bind("127.0.0.1:0").unwrap();

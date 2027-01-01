@@ -483,9 +483,9 @@ struct Far<N> {
     call: Option<Arc<Call>>,
     /// The connection, and its number.
     connection: Option<(u64, TcpStream)>,
-    /// The number of a connection that broke in a write, as its partner is
-    /// gone: what the partner sent before is still read.
-    broken: Option<u64>,
+    /// A connection that broke in a write, as its partner is gone: what the
+    /// partner sent before is still read.
+    broken: Option<(u64, TcpStream)>,
     /// What the station's thread has with those of the line and of the
     /// connection: the records that wait, and its writes.
     shared: Arc<Shared>,
@@ -667,7 +667,7 @@ impl<N: Fn(Note)> Far<N> {
             }
             Message::Record(n, record, place) => {
                 let there = self.connection.as_ref().is_some_and(|(c, _)| *c == n);
-                if there || self.broken == Some(n) {
+                if there || self.broken.as_ref().is_some_and(|(b, _)| *b == n) {
                     self.heard = Instant::now();
                     let actions = self.station.placed_record(record, Some(place));
                     self.act(actions);
@@ -679,7 +679,9 @@ impl<N: Fn(Note)> Far<N> {
                     // stay open.
                     let _ = stream.shutdown(Shutdown::Both);
                     self.tell_lost(why);
-                } else if self.broken.take_if(|c| *c == n).is_none() {
+                } else if let Some((_, stream)) = self.broken.take_if(|(b, _)| *b == n) {
+                    let _ = stream.shutdown(Shutdown::Both);
+                } else {
                     return;
                 }
                 let actions = self.station.left();
@@ -794,7 +796,8 @@ impl<N: Fn(Note)> Far<N> {
             self.tell_lost("the partner opens the link anew".to_string());
             let actions = self.station.lost();
             self.act(actions);
-        } else if self.broken.take().is_some() {
+        } else if let Some((_, old)) = self.broken.take() {
+            let _ = old.shutdown(Shutdown::Both);
             let actions = self.station.lost();
             self.act(actions);
         }
@@ -878,12 +881,18 @@ impl<N: Fn(Note)> Far<N> {
                             .map_err(|e| Failed::Broken(e.to_string())),
                     };
                     if let Err(failed) = written {
-                        let _ = stream.shutdown(Shutdown::Both);
+                        // One that broke is not shut down for its reader,
+                        // which tells when it has read the rest: some hosts
+                        // would drop what they have of it.
+                        let how = match failed {
+                            Failed::Broken(_) => Shutdown::Write,
+                            Failed::GivenUp(_) => Shutdown::Both,
+                        };
+                        let _ = stream.shutdown(how);
                         let connection = self.connection.take();
                         match failed {
-                            // Its reader tells when it has read the rest.
                             Failed::Broken(why) => {
-                                self.broken = connection.map(|(n, _)| n);
+                                self.broken = connection;
                                 self.tell_lost(why);
                             }
                             Failed::GivenUp(why) => {
@@ -910,8 +919,8 @@ impl<N: Fn(Note)> Far<N> {
                     });
                 }
                 Action::Close => {
-                    self.broken = None;
-                    if let Some((_, stream)) = self.connection.take() {
+                    let broken = self.broken.take();
+                    for (_, stream) in self.connection.take().into_iter().chain(broken) {
                         let _ = stream.shutdown(Shutdown::Both);
                     }
                 }
