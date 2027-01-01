@@ -431,7 +431,7 @@ fn only_the_listed_drives_are_served() {
                 "its storage control has no channel-switch feature (`features` of \
                  [control-unit.\"040\"] in cpc.toml)"
             ),
-            warning("141", "not attached"),
+            warning("141", "not attached: no volume in emio.toml"),
             warning("154", "not in the IOCDS A0"),
         ]
     );

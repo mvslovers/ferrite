@@ -938,6 +938,11 @@ impl Se {
                         ),
                     ));
                 }
+                if let Some(server) = &cpc.device_server {
+                    server.drives().map_err(|e| {
+                        member(Pointer::root().child("device-server").child("devices"), e)
+                    })?;
+                }
                 Parsed::Configuration(Box::new(cpc))
             }
             File::DeviceMap => {

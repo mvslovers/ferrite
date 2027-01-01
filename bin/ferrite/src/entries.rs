@@ -203,7 +203,9 @@ pub fn not_served(
             ),
             None => format!("not in the IOCDS {slot}"),
         },
-        Some(_) if unattached.contains_key(&n) => "not attached".into(),
+        Some(_) if unattached.contains_key(&n) => {
+            format!("not attached: {}", unattached[&n])
+        }
         Some(d) => match (d.unit.as_str(), backends.get(&n)) {
             (_, Some(Backend::CkdRemote { .. } | Backend::FbaRemote { .. })) => {
                 "a drive of another CPC, which serves it itself".into()

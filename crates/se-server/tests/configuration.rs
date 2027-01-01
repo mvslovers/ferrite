@@ -137,6 +137,17 @@ fn cpc_toml_as_json_and_as_toml_with_one_etag() {
     assert_eq!(got.status(), 422);
     assert_eq!(got.body["errors"][0]["pointer"], "/name");
 
+    // A list of served drives that the power-on reset would refuse.
+    let mut served = body.clone();
+    served["device-server"] = json!({ "devices": ["54", "054"] });
+    let got = put(&se, &target, Some(("If-Match", &tag(&json))), &served);
+    assert_eq!(got.status(), 422);
+    assert_eq!(
+        got.body["errors"][0]["pointer"], "/device-server/devices",
+        "{}",
+        got.body
+    );
+
     // The JSON write: the old file kept, its comments gone and said so,
     // and the reply's ETag the file's.
     let got = put(&se, &target, Some(("If-Match", &tag(&json))), &body);

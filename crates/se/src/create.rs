@@ -215,7 +215,11 @@ fn check(files: &[(String, String)]) -> Result<Checked, Refused> {
             why,
         };
         if path == "cpc.toml" {
-            cpc = Some(read::<Cpc>(path, text)?);
+            let configuration: Cpc = read(path, text)?;
+            if let Some(server) = &configuration.device_server {
+                server.drives().map_err(invalid)?;
+            }
+            cpc = Some(configuration);
         } else if path == "emio.toml" {
             emio = read(path, text)?;
             emio.devices().map_err(invalid)?;

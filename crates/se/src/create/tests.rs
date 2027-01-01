@@ -336,3 +336,17 @@ fn two_creates_of_one_name_in_one_process() {
     make(&s.cpc(), &files(&[]), Warnings::Refuse).unwrap();
     assert!(a.is_dir() && b.is_dir());
 }
+
+/// A new CPC whose list of served drives the power-on reset would refuse
+/// is not created.
+#[test]
+fn a_wrong_list_of_served_drives_is_refused() {
+    let files = [(
+        "cpc.toml".to_string(),
+        format!("{CPC}\n[device-server]\ndevices = [\"USER00\"]\n"),
+    )];
+    assert!(matches!(
+        check(&files),
+        Err(Refused::Invalid { file, why }) if file == "cpc.toml" && why.contains("USER00")
+    ));
+}
