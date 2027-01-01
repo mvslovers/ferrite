@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use ferrite_devices::ibm2703::{Call, Line};
 
-use crate::listen;
+use crate::listen::Door;
 
 /// How long a leased line waits before it calls its other end again.
 pub const RETRY: Duration = Duration::from_secs(1);
@@ -48,13 +48,19 @@ pub struct Endpoints {
     pub dial: bool,
 }
 
-/// Serves `line` through `endpoints`, on threads of their own.
-pub fn serve(line: Arc<Line>, endpoints: Endpoints) {
+/// Serves `line` through `endpoints`, on threads of their own. `tell` gets
+/// the text when a port can take no connection.
+pub fn serve(
+    line: Arc<Line>,
+    endpoints: Endpoints,
+    tell: impl Fn(String) + Clone + Send + 'static,
+) {
     for listener in endpoints.listen {
         let line = Arc::clone(&line);
+        let mut door = Door::new(listener, tell.clone());
         thread::spawn(move || {
             loop {
-                let (stream, _) = listen::accept(&listener);
+                let (stream, _) = door.accept();
                 match line.call() {
                     Some(call) => carry(call, stream),
                     // A call there, or a switched line that does not
@@ -269,6 +275,7 @@ mod tests {
                 listen: vec![listen],
                 ..Endpoints::default()
             },
+            |_| {},
         );
         assert_eq!(command(&mut d, 0x27, &[], 1).0, END);
         let mut other = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -309,6 +316,7 @@ mod tests {
                 connect: Some(format!("127.0.0.1:{port}")),
                 ..Endpoints::default()
             },
+            |_| {},
         );
         let (mut a, _) = other.accept().unwrap();
         until(|| l.connected());
@@ -346,6 +354,7 @@ mod tests {
                 listen: vec![listen],
                 ..Endpoints::default()
             },
+            |_| {},
         );
         // No Enable waits: the call is refused.
         let mut early = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -377,6 +386,7 @@ mod tests {
                 dial: true,
                 ..Endpoints::default()
             },
+            |_| {},
         );
         let digits = |port: u16| -> Vec<u8> {
             let mut v = vec![1, 2, 7, 0xD, 0, 0xD, 0, 0xD, 1, 0xD];

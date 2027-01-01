@@ -306,6 +306,12 @@ pub enum Input {
         /// What is wrong.
         text: String,
     },
+    /// A TCP port closed a connection to make room for another, or can take
+    /// none: the operator is told (D281).
+    Port {
+        /// Where, and what.
+        text: String,
+    },
     /// What a disk's Diagnostic Control did to the writes of its storage
     /// director (D194): inhibited them, or enabled them again.
     Writes {
@@ -498,6 +504,12 @@ pub enum Request {
         /// The device number.
         device: u16,
         /// What is wrong.
+        text: String,
+    },
+    /// A TCP port closed a connection to make room for another, or can take
+    /// none: the operator is told (D281).
+    Port {
+        /// Where, and what.
         text: String,
     },
     /// What a disk's Diagnostic Control did to the writes of its storage
@@ -1451,6 +1463,7 @@ impl Machine {
                 Event::Unread { device, client } => {
                     request = Some(Request::Unread { device, client });
                 }
+                Event::Port { text } => request = Some(Request::Port { text }),
                 Event::Inbound { device, record, .. } => {
                     if let Some(c) = consoles.get(&device) {
                         c.state.lock().unwrap().inbound(&record);
@@ -1532,6 +1545,7 @@ impl Machine {
             Input::Packing { device, failure } => Request::Packing { device, failure },
             Input::Unsynced { device, failure } => Request::Unsynced { device, failure },
             Input::Notice { device, text } => Request::Notice { device, text },
+            Input::Port { text } => Request::Port { text },
             Input::Writes {
                 device,
                 inhibited,

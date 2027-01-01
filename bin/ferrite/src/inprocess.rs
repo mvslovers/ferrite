@@ -431,8 +431,10 @@ fn listen(
             ),
         ));
         beside(&format!("2703 lines {}", devices.join(", ")), &listeners);
+        let what = format!("2703 lines {} on {}", devices.join(", "), listeners.at);
+        let tell = crate::port_teller(what, reports.clone());
         for listener in listeners.all {
-            group.serve(listener);
+            group.serve(listener, tell.clone());
         }
     }
     for b in &on.bsc_lines {
@@ -460,7 +462,10 @@ fn listen(
         if let Some(l) = &listeners {
             beside(&format!("2703 BSC line {:03X}", b.device), l);
         }
-        b.serve(listeners.map_or_else(Vec::new, |l| l.all));
+        let at = listeners.as_ref().map_or("", |l| &l.at);
+        let what = format!("2703 BSC line {:03X} on {at}", b.device);
+        let tell = crate::port_teller(what, reports.clone());
+        b.serve(listeners.map_or_else(Vec::new, |l| l.all), tell);
     }
     for n in &on.networks {
         say(Message::info(number::NETWORK, crate::network(n)));
@@ -591,6 +596,7 @@ impl Serving {
             | Request::Unattributed { .. }
             | Request::Unread { .. }
             | Request::DeckRefused { .. }
+            | Request::Port { .. }
             | Request::Medium { .. }
             | Request::Packing { .. }
             | Request::Unsynced { .. }

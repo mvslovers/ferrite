@@ -37,7 +37,7 @@ use ferrite_ccw::{DataTransfer, Device, Effect, Failure, Flushed};
 use ferrite_cpc::{Fate, Input};
 use ferrite_devices::punch::CardPunch;
 use ferrite_devices::reader::Card;
-use ferrite_host::listen;
+use ferrite_host::listen::{self, of_one};
 use ferrite_host::tcpnje::keepalive;
 use ferrite_se::config::{DeckFormat, host_and_port};
 use jiff::{Timestamp, tz::TimeZone};
@@ -772,7 +772,13 @@ impl Sender {
     /// The next client.
     fn accept(&self) -> Result<TcpStream, String> {
         for l in &self.listeners {
-            while let Ok((stream, _)) = l.accept() {
+            loop {
+                let stream = match l.accept() {
+                    Ok((stream, _)) => stream,
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(e) if of_one(&e) => continue,
+                    Err(e) => return Err(format!("connections cannot be accepted ({e})")),
+                };
                 // One that went while no deck was there is passed over.
                 if stream.set_nonblocking(true).is_ok() && matches!(heard(&stream), Ok(false)) {
                     return Ok(stream);

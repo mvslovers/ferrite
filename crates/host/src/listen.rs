@@ -11,7 +11,9 @@ use std::collections::BTreeSet;
 use std::io::{self, ErrorKind};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use crate::room::TOLD_EVERY;
 
 /// The name of both loopback addresses, in any case of its letters.
 pub const LOCALHOST: &str = "localhost";
@@ -24,30 +26,109 @@ const TRIES: usize = 16;
 /// error.
 pub const PAUSE: Duration = Duration::from_millis(250);
 
-/// The next connection to `listener`, waited for. An error is not told, and
-/// `listener` is asked again after a [`PAUSE`], as the error can last: without
-/// a free file descriptor each call gives it at once.
-pub fn accept(listener: &TcpListener) -> (TcpStream, SocketAddr) {
-    accepted(|| listener.accept(), || thread::sleep(PAUSE))
+/// A listener, and what is told of it.
+pub struct Door {
+    listener: TcpListener,
+    failures: Failures,
+    /// The last connection could not be held ([`Self::failed`]).
+    failed: bool,
+    tell: Box<dyn Fn(String) + Send>,
+}
+
+impl Door {
+    /// `tell` gets the text for the operator when `listener` can give no
+    /// connection, without where it listens.
+    pub fn new(listener: TcpListener, tell: impl Fn(String) + Send + 'static) -> Self {
+        Self {
+            listener,
+            failures: Failures::default(),
+            failed: false,
+            tell: Box::new(tell),
+        }
+    }
+
+    /// The next connection, waited for. After an error that can last the
+    /// listener is asked again after a [`PAUSE`]: without a free file
+    /// descriptor each call gives it at once.
+    pub fn accept(&mut self) -> (TcpStream, SocketAddr) {
+        let Self {
+            listener,
+            failures,
+            failed,
+            tell,
+        } = self;
+        if !std::mem::take(failed) {
+            failures.over();
+        }
+        accepted(
+            || listener.accept(),
+            |e| {
+                if let Some(text) = failures.text(e) {
+                    tell(text);
+                }
+                thread::sleep(PAUSE);
+            },
+        )
+    }
+
+    /// The host gave the last connection and cannot hold it, as without a
+    /// free file descriptor: it is closed, and told as one not accepted.
+    pub fn failed(&mut self, e: &io::Error) {
+        self.failed = true;
+        if let Some(text) = self.failures.text(e) {
+            (self.tell)(text);
+        }
+    }
+}
+
+/// The errors of a listener that gives no connection: told once until it gives
+/// one, and at most once in [`TOLD_EVERY`].
+#[derive(Debug, Default)]
+pub struct Failures {
+    told: Option<Instant>,
+    /// It was told, and no connection was taken since.
+    lasts: bool,
+}
+
+impl Failures {
+    /// The text for the operator, if this one is told. The others are not
+    /// counted: it is one trouble, asked again and again.
+    pub fn text(&mut self, e: &io::Error) -> Option<String> {
+        if self.lasts || self.told.is_some_and(|t| t.elapsed() < TOLD_EVERY) {
+            return None;
+        }
+        self.lasts = true;
+        self.told = Some(Instant::now());
+        Some(format!(
+            "connections cannot be accepted ({e}); tried again until they can"
+        ))
+    }
+
+    /// A connection was taken.
+    pub fn over(&mut self) {
+        self.lasts = false;
+    }
 }
 
 /// What `accept` gives at last, with a `pause` after each error that is not
 /// of one connection alone.
-fn accepted<T>(mut accept: impl FnMut() -> io::Result<T>, mut pause: impl FnMut()) -> T {
+fn accepted<T>(mut accept: impl FnMut() -> io::Result<T>, mut pause: impl FnMut(&io::Error)) -> T {
     loop {
         match accept() {
             Ok(connection) => return connection,
-            // The client went before it was accepted; the next one may wait.
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    ErrorKind::ConnectionAborted
-                        | ErrorKind::ConnectionReset
-                        | ErrorKind::Interrupted
-                ) => {}
-            Err(_) => pause(),
+            Err(e) if of_one(&e) => {}
+            Err(e) => pause(&e),
         }
     }
+}
+
+/// Whether accept() failed for one connection alone, whose client went
+/// before it was accepted: the next one may wait.
+pub fn of_one(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        ErrorKind::ConnectionAborted | ErrorKind::ConnectionReset | ErrorKind::Interrupted
+    )
 }
 
 /// The listeners of one `bind` and port.
@@ -204,10 +285,26 @@ mod tests {
         let mut pauses = 0;
         let got = accepted(
             || answers.next().unwrap().map_err(io::Error::from),
-            || pauses += 1,
+            |_| pauses += 1,
         );
         assert_eq!((got, pauses), (7, 2));
         assert_eq!(answers.next(), Some(Ok(8)));
+    }
+
+    #[test]
+    fn errors_of_a_listener_are_told_seldom() {
+        let mut f = Failures::default();
+        let e = io::Error::other("no descriptor");
+        let want = "connections cannot be accepted (no descriptor); tried again until they can";
+        assert_eq!(f.text(&e).as_deref(), Some(want));
+        assert_eq!(f.text(&e), None);
+        // A time later too, until a connection came; and then not at once.
+        f.told = Instant::now().checked_sub(TOLD_EVERY);
+        assert_eq!(f.text(&e), None);
+        f.over();
+        assert_eq!(f.text(&e).as_deref(), Some(want));
+        f.over();
+        assert_eq!(f.text(&e), None);
     }
 
     #[test]

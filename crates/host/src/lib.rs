@@ -19,6 +19,7 @@ pub mod menu;
 pub mod nat;
 pub mod outbound;
 pub mod outbox;
+pub mod room;
 pub mod seldom;
 pub mod server;
 pub mod tcpip;

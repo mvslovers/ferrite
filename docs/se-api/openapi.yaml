@@ -2826,8 +2826,8 @@ paths:
         device's warning), a CPU's check-stop state (FE0226W) and the end of
         its run (FE0212E), but not its disabled wait (FE0210W), which a
         system's own shutdown ends in, and the SE's FE0807W, FE0808E,
-        FE0809W, FE0812W, FE0817W, FE0818W and FE0846E. A message in an
-        order's reply, a job's messages or a job's problem is none: its
+        FE0809W, FE0812W, FE0817W, FE0818W, FE0846E and FE0848W. A message
+        in an order's reply, a job's messages or a job's problem is none: its
         client has it, and the log has it; but what the CPC says as its
         power-on reset is done is one, and its job's too. Each is said as a
         `message` event first, then published as a `hardware-message` event

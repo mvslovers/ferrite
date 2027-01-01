@@ -77,6 +77,7 @@ pub mod wire;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::ops::Range;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -84,8 +85,10 @@ use std::time::{Duration, Instant};
 
 use ferrite_devices::ibm2703::{Call, Line, Wrote};
 
+use crate::listen::{self, Failures};
+use crate::room::{Room, Stay};
 use crate::seldom::Seldom;
-use held::{Held, MOST, Place, Reading, STUCK, Shared};
+use held::{Held, MOST, Place, Reading, STANDING, STUCK, Shared};
 use station::{Action, Parser, Station};
 use wire::{CONTROL, Control, HEADER, Kind};
 
@@ -146,6 +149,11 @@ pub enum Note {
     /// So many more records were refused so and are lost: told together, as
     /// one is told by itself once in [`REFUSED_EVERY`].
     MoreRefused(u32),
+    /// A connection from this address, without an answer to its OPEN yet,
+    /// was closed to make room for another (why).
+    Silent(SocketAddr, String),
+    /// `lport` can take no connection (why).
+    NotAccepted(String),
     /// `lport` cannot be listened on (why); tried again every [`RETRY`].
     NoListen(String),
 }
@@ -169,6 +177,10 @@ impl Note {
             Self::Refused(from, why) => {
                 format!("TCPNJE connection from {from} on {local} refused: {why}")
             }
+            Self::Silent(from, why) => {
+                format!("TCPNJE connection from {from} on {local}, not open yet, closed: {why}")
+            }
+            Self::NotAccepted(why) => format!("TCPNJE on {local}: {why}"),
             Self::Unreachable(why) => {
                 format!("TCPNJE link {link}: {partner} cannot be reached ({why})")
             }
@@ -205,6 +217,9 @@ pub const CONNECTING: Duration = Duration::from_secs(2);
 
 /// The longest the answer to an OPEN may take, either way.
 pub const OPEN_WAIT: Duration = Duration::from_secs(10);
+
+/// The connections without an answer to their OPEN there is room for.
+const OPENINGS: usize = 16;
 
 /// A partner that opens the link while it has a connection has given
 /// that connection up if it was not heard on it for this long: as long
@@ -264,7 +279,7 @@ enum Message {
     /// The line was reset: the program that drove it is gone.
     Reset,
     /// A connection came with its control record.
-    Incoming(TcpStream, SocketAddr, Control),
+    Incoming(TcpStream, SocketAddr, Control, Stay),
     /// This side's connect of this number got ACK.
     Opened(u64, TcpStream),
     /// This side's connect of this number failed (why), or got NAK (the
@@ -288,7 +303,7 @@ pub fn serve(
     stopped: impl Fn() -> bool + Send + Sync + 'static,
     note: impl Fn(Note) + Send + 'static,
 ) -> Untold {
-    serve_with(line, endpoint, stopped, note, SILENT, UNUSED)
+    serve_with(line, endpoint, stopped, note, Times::default())
 }
 
 /// The records that the program refused and the operator has not been told
@@ -307,17 +322,36 @@ impl Untold {
     }
 }
 
-/// [`serve`], with the times after which a partner not heard has given
-/// its connection up ([`SILENT`]), and a line not used has no program
-/// ([`UNUSED`]).
+/// The times after which something is given up.
+#[derive(Clone, Copy, Debug)]
+struct Times {
+    /// A partner not heard has given its connection up.
+    silent: Duration,
+    /// A line not used has no program.
+    unused: Duration,
+    /// A write that stands has a partner that does not read.
+    standing: Duration,
+}
+
+impl Default for Times {
+    fn default() -> Self {
+        Self {
+            silent: SILENT,
+            unused: UNUSED,
+            standing: STANDING,
+        }
+    }
+}
+
+/// [`serve`] with other times.
 fn serve_with(
     line: Arc<Line>,
     endpoint: Endpoint,
     stopped: impl Fn() -> bool + Send + Sync + 'static,
     note: impl Fn(Note) + Send + 'static,
-    silent: Duration,
-    unused: Duration,
+    times: Times,
 ) -> Untold {
+    let Times { silent, unused, .. } = times;
     let (tx, rx) = mpsc::channel();
     // The end of a run waits for what the guest sent until the station
     // has acted on it.
@@ -329,7 +363,7 @@ fn serve_with(
         tx,
         Arc::clone(&far.shared),
         Arc::clone(&stopped),
-        unused,
+        times,
     );
     let untold = Untold {
         endpoint,
@@ -368,14 +402,17 @@ fn serve_with(
 /// Takes the line's call, and hands on what the guest sends, and a reset
 /// at its place in it. The station's thread comes to neither a reset nor
 /// [`Far::unused`] while it writes to a partner that does not read, so this
-/// one ends such a write.
+/// one ends such a write, also one that stands for [`STANDING`].
 fn calls(
     line: Arc<Line>,
     tx: Sender<Message>,
     shared: Arc<Shared>,
     stopped: Arc<impl Fn() -> bool + Send + Sync + 'static>,
-    unused: Duration,
+    times: Times,
 ) {
+    let Times {
+        unused, standing, ..
+    } = times;
     // The program that drove the line is gone, as `m` tells: false without a
     // station.
     let gone = |tx: &Sender<Message>, shared: &Shared, m: Message| {
@@ -404,17 +441,29 @@ fn calls(
                 return;
             }
             let mut used = Instant::now();
+            // Until when no write stood, as last seen.
+            let mut moving = used;
             loop {
                 let sent = call.wait(Duration::from_millis(500).min(unused / 10));
                 let now = Instant::now();
-                match shared.held().filter(|h| h.writing()) {
-                    Some(held) if !stopped() => {
+                match shared
+                    .held()
+                    .and_then(|h| h.writing().map(|since| (h, since)))
+                {
+                    Some((held, since)) if !stopped() => {
+                        moving = moving.max(since);
+                        if now.saturating_duration_since(moving) >= standing {
+                            held.give_up(&format!(
+                                "the partner has not read for {} s",
+                                standing.as_secs()
+                            ));
+                        }
                         used = used.max(line.unused().unwrap_or(now));
                         if now.saturating_duration_since(used) >= unused {
                             held.give_up(UNDRIVEN);
                         }
                     }
-                    _ => used = now,
+                    _ => (used, moving) = (now, now),
                 }
                 let (mut before, mut writes) = (sent.characters, sent.writes);
                 let after = sent.reset.map(|n| {
@@ -446,18 +495,19 @@ fn calls(
 
 /// Reads the control record of a connection that came, on a thread of
 /// its own, and hands the connection on with it.
-fn opening(mut stream: TcpStream, from: SocketAddr, tx: Sender<Message>) {
+fn opening(stream: TcpStream, from: SocketAddr, stay: Stay, tx: Sender<Message>) {
     thread::spawn(move || {
         let _ = stream.set_nonblocking(false);
-        let _ = stream.set_read_timeout(Some(OPEN_WAIT));
         let mut b = [0u8; CONTROL];
-        if stream.read_exact(&mut b).is_err() {
+        let mut first = stay.first(&stream, Instant::now() + OPEN_WAIT);
+        if first.read_exact(&mut b).is_err() {
             return;
         }
         let _ = stream.set_read_timeout(None);
         match Control::decode(&b) {
             Some(c) => {
-                let _ = tx.send(Message::Incoming(stream, from, c));
+                stay.arrived();
+                let _ = tx.send(Message::Incoming(stream, from, c, stay));
             }
             None => drop(stream),
         }
@@ -491,6 +541,10 @@ struct Far<N> {
     used: Instant,
     /// `lport`, listened on while a program drives the line.
     listener: Option<TcpListener>,
+    /// The connections that have no answer to their OPEN yet.
+    room: Arc<Room>,
+    /// When `lport` could take no connection.
+    failures: Failures,
     /// When `lport` could last not be listened on.
     tried: Option<Instant>,
     /// It could not, and the operator was told.
@@ -528,6 +582,8 @@ impl<N: Fn(Note)> Far<N> {
             silent,
             used: Instant::now(),
             listener: None,
+            room: Arc::new(Room::new(OPENINGS)),
+            failures: Failures::default(),
             tried: None,
             cannot: false,
             attempt: 0,
@@ -578,9 +634,33 @@ impl<N: Fn(Note)> Far<N> {
         }
         while let Some(l) = &self.listener {
             match l.accept() {
-                Ok((stream, from)) => opening(stream, from, self.tx.clone()),
-                Err(_) => break,
+                Ok((stream, from)) => {
+                    let (stay, closed) = match self.room.enter(&stream, from) {
+                        Ok(entered) => entered,
+                        Err(e) => {
+                            self.not_accepted(&e);
+                            continue;
+                        }
+                    };
+                    self.failures.over();
+                    if let Some(c) = closed {
+                        (self.note)(Note::Silent(c.from, c.why()));
+                    }
+                    opening(stream, from, stay, self.tx.clone());
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) if listen::of_one(&e) => {}
+                Err(e) => {
+                    self.not_accepted(&e);
+                    break;
+                }
             }
+        }
+    }
+
+    fn not_accepted(&mut self, e: &io::Error) {
+        if let Some(why) = self.failures.text(e) {
+            (self.note)(Note::NotAccepted(why));
         }
     }
 
@@ -617,7 +697,12 @@ impl<N: Fn(Note)> Far<N> {
                 // the guest crosses at once (D184).
                 self.line.acted(characters.len());
             }
-            Message::Incoming(stream, from, control) => self.incoming(stream, from, control),
+            // One closed meanwhile to make room is none.
+            Message::Incoming(stream, from, control, stay) => {
+                if !stay.ended().load(Ordering::SeqCst) {
+                    self.incoming(stream, from, control);
+                }
+            }
             Message::Opened(n, stream) => {
                 if n != self.attempt || self.connection.is_some() {
                     let _ = stream.shutdown(Shutdown::Both);

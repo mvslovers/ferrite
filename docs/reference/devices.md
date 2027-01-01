@@ -1537,7 +1537,12 @@ which a Hercules configuration does not name). The CPC that has the image
 holds it, with its cache, its writer and its state. Each other CPC is
 another interface of the drive. Its channel does its own storage side (the
 CCWs, data chaining, IDAWs, incorrect length) and sends each command and its
-data over the connection.
+data over the connection. A drive has at most 16 such CPCs at a time; one more
+is refused, with the reason. The server's host probes a connection that idles:
+a CPC whose host sleeps, or that the network has cut off, for more than two
+minutes has lost its connection. That is a system reset of its interface
+(below): its reservation ends, and its drive is not operational until it
+connects again.
 
 By the storage controls' manuals (GA26-1592-5 p. 74, GA26-1617-3 pp. 67,
 68, GA26-1661-9 pp. 2-8, 2-9, 4-65, GA32-0099-06 2.3.3, 2.4, 2.7):
@@ -2699,7 +2704,8 @@ are in [configuration](configuration.md), as Hercules'
   Each connection begins with a hello of 16 bytes; a connection whose
   hello gives another port than `rport` is closed (FE0218W). A first
   hello makes the side renew its own connection, as Hercules does; the
-  connection it replaces stays open until the partner closes it.
+  connection it replaces stays open until the partner closes it, or until
+  16 newer ones have come.
   FE0217I tells the connections.
 - A Write that waits ships its data with it, as the wire has it: at
   most 65,519 bytes, what a frame's 16-bit length holds (a 3088 has no
@@ -2978,7 +2984,11 @@ other end is Hercules', from a black-box recording of Hercules' TCPNJE.
   reads on, so that two sides that both write do not wait for each other,
   up to 16 MiB; then the partner is held back all the same. If the partner
   does not read either, and one write has waited for 60 seconds, the
-  connection is given up (FE0218W, "the partner does not read"). The limits
+  connection is given up (FE0218W, "the partner does not read"). So it is
+  when the partner takes nothing at all of a write for 5 minutes ("the
+  partner has not read for 300 s"): until then the station could not take a
+  new OPEN of the same partner. A partner that reads slowly keeps the link,
+  and the time runs only while a CPU of the CPC is not stopped. The limits
   are Ferrite's own.
 - The wire: one TCP connection; the side that connects sends OPEN (33
   bytes: kind, its node, its address, the other node, the other's

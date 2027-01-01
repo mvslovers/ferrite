@@ -51,6 +51,13 @@ pub(crate) fn accept(listener: &TcpListener) -> io::Result<TcpStream> {
     Ok(stream.into())
 }
 
+/// Whether accept() failed for one connection alone, whose client went
+/// before it was accepted.
+pub(crate) fn of_one(e: &io::Error) -> bool {
+    use io::ErrorKind::{ConnectionAborted, ConnectionReset, Interrupted};
+    matches!(e.kind(), ConnectionAborted | ConnectionReset | Interrupted)
+}
+
 /// How often a free port is taken anew that the loopback address had free
 /// and another address had not.
 const TRIES: usize = 16;

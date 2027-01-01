@@ -13,7 +13,7 @@ use std::net::{Shutdown, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The bytes that wait for a client at most, looked at before the next
 /// output, so that a long one alone ends no session. A 3215 here has no
@@ -126,10 +126,34 @@ const LOOK: Duration = Duration::from_millis(250);
 /// # Errors
 ///
 /// The host's.
-pub fn read(mut stream: &TcpStream, buf: &mut [u8], ended: &AtomicBool) -> io::Result<usize> {
-    // macOS refuses it on a connection that is reset: the read tells why.
-    let _ = stream.set_read_timeout(Some(LOOK));
+pub fn read(stream: &TcpStream, buf: &mut [u8], ended: &AtomicBool) -> io::Result<usize> {
+    read_until(stream, buf, ended, None)
+}
+
+/// [`read`], that waits until `until` at most.
+///
+/// # Errors
+///
+/// The host's; [`io::ErrorKind::TimedOut`] when the time is over.
+pub fn read_until(
+    mut stream: &TcpStream,
+    buf: &mut [u8],
+    ended: &AtomicBool,
+    until: Option<Instant>,
+) -> io::Result<usize> {
+    let mut set = None;
     loop {
+        let left = until.map_or(LOOK, |u| u.saturating_duration_since(Instant::now()));
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        let wait = left.min(LOOK);
+        if set != Some(wait) {
+            // macOS refuses it on a connection that is reset: the read tells
+            // why.
+            let _ = stream.set_read_timeout(Some(wait));
+            set = Some(wait);
+        }
         match stream.read(buf) {
             Err(e)
                 if matches!(

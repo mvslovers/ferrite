@@ -29,6 +29,22 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - The SE API and `ferritectl devices` show a display as ready only once the
   program can write to it, no longer while its client still negotiates.
   `session` tells which displays are free.
+- Each port has places for a number of connections that have nothing yet, such
+  as a TN3270 client without a display. One more closes the one that has been
+  silent the longest, and a message names it. A session in use is never closed
+  for this.
+  ([The numbers](docs/reference/configuration.md#connections-to-a-port))
+- A disk of `[device-server]` takes 16 other CPCs at a time.
+- A CPC that uses a disk of another CPC **loses its reservation** when its
+  host sleeps, or its network is down, for more than two minutes. Before, the
+  disk stayed reserved until that host came back. It connects again by itself.
+- A `tcpnje` link whose partner takes nothing of a write for 5 minutes is
+  given up (FE0218W). Before, it stood until the partner read again or the
+  line was reset. A partner that reads slowly keeps the link.
+- FE0244W, and FE0848W for the Support Element, say when a port cannot take a
+  connection, as when Ferrite has no free file descriptor.
+- A drive of another CPC that cannot connect says why, when it connects
+  again too.
 
 ### Fixed
 
@@ -44,6 +60,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
   moment, as when Ferrite has no free file descriptor. Connections of the
   partner that waited then were reset, and the port could be closed for five
   seconds and more.
+- A `ctca` over TCP finds out within two minutes that the other side's host is
+  gone. The side with `listen` then takes its next connection, which it did
+  not while it waited for the one before.
+- A deck for a `socket-reader` whose end comes just as its 10 minutes run out
+  is taken.
 
 ## [1.2.2] - 2027-01-02
 

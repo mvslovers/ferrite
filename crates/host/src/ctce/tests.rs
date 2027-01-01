@@ -292,6 +292,65 @@ fn the_connections_and_frames() {
 }
 
 /// The texts of the notes, and which are warnings.
+/// Silent connections are closed for the ones that come, and of those with
+/// the partner's hello the oldest; the last is the one in use.
+#[test]
+fn many_connections_leave_the_last_in_use() {
+    let nobody = TcpListener::bind("127.0.0.1:0").unwrap();
+    let pport = nobody.local_addr().unwrap().port();
+    let lport = free_port();
+    let notes = Arc::new(Mutex::new(Vec::new()));
+    let to = Arc::clone(&notes);
+    let endpoint = Endpoint {
+        bind: "127.0.0.1".parse().unwrap(),
+        lport,
+        partner: nobody.local_addr().unwrap(),
+        device: 0x500,
+    };
+    let (_side, receiver) = Ctca::side(signal().0);
+    let _link = link(endpoint, receiver, move |n| to.lock().unwrap().push(n));
+    let call = || {
+        let mut made = None;
+        until(|| {
+            made = TcpStream::connect(("127.0.0.1", lport)).ok();
+            made.is_some()
+        });
+        let s = made.unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        s
+    };
+    let mut silent: Vec<TcpStream> = (0..=HELLOS).map(|_| call()).collect();
+    assert_eq!(silent[0].read(&mut [0]).unwrap(), 0);
+    let first = silent[0].local_addr().unwrap();
+    until(|| {
+        let closed = |n: &Note| matches!(n, Note::Silent(from, _) if *from == first);
+        notes.lock().unwrap().iter().any(closed)
+    });
+    let hello = Hello {
+        flags: ctce::RENEWED,
+        port: pport,
+        address: [127, 0, 0, 1],
+        device: 0x500,
+    };
+    let mut partner: Vec<TcpStream> = (1..=ACCEPTED + 1)
+        .map(|n| {
+            let mut s = call();
+            s.write_all(&hello.encode()).unwrap();
+            until(|| {
+                let taken = |m: &&Note| matches!(m, Note::Accepted(_));
+                notes.lock().unwrap().iter().filter(taken).count() == n
+            });
+            s
+        })
+        .collect();
+    assert_eq!(partner[0].read(&mut [0]).unwrap(), 0);
+    let lost = |n: &Note| matches!(n, Note::Lost(_));
+    assert!(!notes.lock().unwrap().iter().any(lost));
+    // The end of the last one is the loss.
+    drop(partner.pop());
+    until(|| notes.lock().unwrap().iter().any(lost));
+}
+
 #[test]
 fn the_notes() {
     let at = Endpoint {
