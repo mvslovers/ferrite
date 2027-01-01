@@ -448,7 +448,10 @@ fn only_the_listed_drives_are_served() {
 
     // An entry that is no device number is refused.
     let e = reset("devices = [\"USER00\"]", true).err().unwrap();
-    assert!(e.contains("\"USER00\" is not 000 to FFF"), "{e}");
+    assert!(
+        e.contains("cpc.toml: [device-server] devices: \"USER00\" is not 000 to FFF"),
+        "{e}"
+    );
     let _ = std::fs::remove_dir_all(&base);
 }
 

@@ -4805,7 +4805,9 @@ pub fn power_on_reset_with(
     let backends = dir.emio.devices()?;
     // The drives to serve to other CPCs, if `cpc.toml` lists them (D274).
     let listed = match &dir.cpc.device_server {
-        Some(server) => server.drives()?,
+        Some(server) => server
+            .drives()
+            .map_err(|e| format!("cpc.toml: [device-server] devices: {e}"))?,
         None => None,
     };
     // Before a print or punch file is made.

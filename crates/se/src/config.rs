@@ -142,7 +142,7 @@ impl DeviceServer {
     /// The device numbers that `devices` lists, `None` without the key. An
     /// empty list is not `None`: it serves no drive. An entry that is no
     /// device number is an error, and so is a number given twice, as `54`
-    /// and `054`.
+    /// and `054`; the caller names the file and the key.
     pub fn drives(&self) -> Result<Option<BTreeSet<u16>>, String> {
         let Some(devices) = &self.devices else {
             return Ok(None);
@@ -151,13 +151,11 @@ impl DeviceServer {
         for entry in devices {
             // from_str_radix takes a sign too.
             let digits = entry.bytes().all(|b| b.is_ascii_hexdigit());
-            let n = device_number(entry).filter(|_| digits).ok_or_else(|| {
-                format!("cpc.toml: [device-server] devices: {entry:?} is not 000 to FFF")
-            })?;
+            let n = device_number(entry)
+                .filter(|_| digits)
+                .ok_or_else(|| format!("{entry:?} is not 000 to FFF"))?;
             if !numbers.insert(n) {
-                return Err(format!(
-                    "cpc.toml: [device-server] devices: device {n:03X} is given twice"
-                ));
+                return Err(format!("device {n:03X} is given twice"));
             }
         }
         Ok(Some(numbers))
@@ -1948,6 +1946,11 @@ port = 3505
         ] {
             let e = drives(list).unwrap_err();
             assert!(e.contains(text), "{e}");
+            // The callers name the place.
+            assert!(
+                !e.contains("cpc.toml") && !e.contains("device-server"),
+                "{e}"
+            );
         }
         let cpc: Cpc = toml::from_str("name = \"X\"\nstorage = 1\n").unwrap();
         assert_eq!(cpc.device_server, None);

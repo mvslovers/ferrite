@@ -147,6 +147,8 @@ fn cpc_toml_as_json_and_as_toml_with_one_etag() {
         "{}",
         got.body
     );
+    // The pointer names the place, so that the text does not.
+    assert_eq!(got.body["errors"][0]["detail"], "device 054 is given twice");
 
     // The JSON write: the old file kept, its comments gone and said so,
     // and the reply's ETag the file's.

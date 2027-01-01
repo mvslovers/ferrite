@@ -345,8 +345,9 @@ fn a_wrong_list_of_served_drives_is_refused() {
         "cpc.toml".to_string(),
         format!("{CPC}\n[device-server]\ndevices = [\"USER00\"]\n"),
     )];
-    assert!(matches!(
-        check(&files),
-        Err(Refused::Invalid { file, why }) if file == "cpc.toml" && why.contains("USER00")
-    ));
+    // The file and the key once.
+    assert_eq!(
+        check(&files).err().unwrap().to_string(),
+        "cpc.toml: [device-server] devices: \"USER00\" is not 000 to FFF"
+    );
 }
