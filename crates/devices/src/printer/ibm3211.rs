@@ -38,9 +38,18 @@
 //!   432.
 //! - Skip to channel 0 (X'83', for error recovery) moves nothing; there is
 //!   no suppressed motion to complete.
-//! - The diagnostic commands Check Read (X'06'), Diagnostic Write (X'05'),
-//!   Raise Cover (X'6B') and Diagnostic Gate (X'0E') are not modelled and
-//!   get command reject.
+//! - Check Read (X'06') gives the check information of each position of
+//!   the PLB: bit 5, the character was found on the train or is a blank or
+//!   null code; bits 6 and 7, a print error or wrong parity, never (p. 16).
+//! - Diagnostic Gate (X'07') changes the next command alone, and of its five
+//!   uses only the one with Check Read is modelled, which then gives the
+//!   forms control address register (p. 16). The manual does not say how the
+//!   register counts. CP of VM/370 Release 6 does, which reads it before it
+//!   loads a FCB (DMKCSB) and gives it to virtual machines (DMKVSP): its
+//!   bit 0 is the 1 and its bit 7 the 128, and it is one more than the line,
+//!   so X'40' at line 1. Every byte of the 132 has it.
+//! - The diagnostic commands Diagnostic Write (X'05') and Raise Cover
+//!   (X'6B') are not modelled and get command reject.
 //! - Times (pp. 7, 8): the print cycle is 0.4427 ms per character of the
 //!   train's array (48 until a UCSB is loaded, else the number of distinct
 //!   characters), interlocked at 2,500 lines a minute; a space of one line
@@ -70,8 +79,8 @@
 //!   model 4, GA32-0039-2 for both).
 //!
 //! Model choices for the 3203: where the books are silent it does as the
-//! 3211 above, in what its buffers hold until they are loaded and in the
-//! diagnostic commands that are not modelled (X'06' and X'07'). The
+//! 3211 above, in what its buffers hold until they are loaded and in Check
+//! Read and Diagnostic Gate, which it has (GX20-0406-0 p. 39). The
 //! associative field is kept and read back, and not used: as on the 3211, a
 //! character is compared with the train alone. Load UCSB of the model 5
 //! takes 304 bytes, as "must be 304 bytes long" has it (SC24-5285-0 p. 195);
@@ -105,6 +114,10 @@ pub const CHANNEL_9: u8 = 0x01;
 pub const PRINT_CHECK: u8 = 0x40;
 /// Sense byte 1 bit 3: line position.
 pub const LINE_POSITION: u8 = 0x10;
+
+/// Check Read, bit 5 (p. 16): the character of the position was found on the
+/// train, or is a blank or null code.
+pub const PRINT_LINE_COMPLETE: u8 = 0x04;
 
 /// The positions of the FCB (p. 10).
 pub const FCB_LINES: usize = 180;
@@ -270,6 +283,10 @@ pub struct Ibm3211 {
     /// without data check.
     pub block_data_check: bool,
     plb: Vec<u8>,
+    /// The check information of the PLB's positions, for Check Read.
+    checks: Vec<u8>,
+    /// Diagnostic Gate came before: the next command is modified.
+    gate: bool,
     sense: [u8; 6],
     later: Option<(u64, u8)>,
     ready: bool,
@@ -289,6 +306,8 @@ impl Default for Ibm3211 {
             fold: false,
             block_data_check: false,
             plb: vec![0x40; LINE],
+            checks: vec![PRINT_LINE_COMPLETE; LINE],
+            gate: false,
             sense: [0; 6],
             later: None,
             ready: true,
@@ -321,6 +340,12 @@ impl Ibm3211 {
         self.sense
     }
 
+    /// The forms control address register, as Check Read gives it after
+    /// Diagnostic Gate: the line from 1, plus 1, its low-order bit first.
+    fn address_register(&self) -> u8 {
+        (self.line as u8 + 2).reverse_bits()
+    }
+
     /// The print cycle (p. 7): 0.4427 ms per character of the array, at
     /// least the 24 ms of 2,500 lines a minute with a space of one line.
     /// The 3203: 1,200 lines a minute with 48 characters or fewer.
@@ -345,6 +370,7 @@ impl Ibm3211 {
         let shift = usize::from(self.form.index.unwrap_or(1)) - 1;
         let mut line = vec![0x40; LINE];
         let mut missing = false;
+        self.checks = vec![PRINT_LINE_COMPLETE; LINE];
         for (i, &c) in self.plb.iter().enumerate() {
             let Some(at) = line.get_mut(i + shift) else {
                 break;
@@ -359,7 +385,10 @@ impl Ibm3211 {
             };
             match found {
                 Some(t) => *at = t,
-                None => missing = true,
+                None => {
+                    self.checks[i] = 0;
+                    missing = true;
+                }
             }
         }
         self.printed.push(Printed::Line(line));
@@ -472,8 +501,21 @@ impl Device for Ibm3211 {
             sense[byte] |= bits;
             END | unit::UNIT_CHECK
         };
+        let gate = std::mem::take(&mut self.gate);
         match (command, command & 0x07, motion(command)) {
             (0x03, ..) => END,
+            (0x07, ..) => {
+                self.gate = true;
+                END
+            }
+            (0x06, ..) if gate => {
+                data.store(&[self.address_register(); LINE]);
+                END
+            }
+            (0x06, ..) => {
+                data.store(&self.checks);
+                END
+            }
             (0x04, ..) => {
                 data.store(&self.sense);
                 END
@@ -589,6 +631,7 @@ impl Device for Ibm3211 {
     fn reset(&mut self) {
         self.later = None;
         self.became_ready = false;
+        self.gate = false;
         self.sense = [0; 6];
     }
 }
@@ -845,6 +888,60 @@ mod tests {
         let mut back = vec![0; UCSB_BYTES];
         mem.read(0x2000, &mut back).unwrap();
         assert_eq!(back, ucsb);
+    }
+
+    /// Check Read: the bytes stored.
+    fn check_read(p: &mut Ibm3211) -> Vec<u8> {
+        let (s, mem) = run(p, 0x06, 0, &[0xFF; LINE]);
+        let c = completed(s);
+        assert_eq!(
+            (c.unit, c.channel),
+            (unit::CHANNEL_END | unit::DEVICE_END, 0)
+        );
+        let mut bytes = vec![0; LINE];
+        mem.read(0x2000, &mut bytes).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn the_diagnostic_gate_and_check_read() {
+        for model in [Model::Ibm3211, Model::Ibm3203M4, Model::Ibm3203M5] {
+            let mut p = Ibm3211::new(model);
+            // The line plus 1, the low-order bit first: X'40' at line 1, as
+            // CP of VM/370 looks for it.
+            let mut register = |line: usize| {
+                p.line = line - 1;
+                control(&mut p, 0x07);
+                let bytes = check_read(&mut p);
+                assert!(bytes.iter().all(|&b| b == bytes[0]));
+                bytes[0]
+            };
+            let values = [1, 2, 3, 7, 66, 180].map(&mut register);
+            assert_eq!(values, [2u8, 3, 4, 8, 67, 181].map(u8::reverse_bits));
+            assert_eq!(values[0], 0x40);
+            // The gate is for the next command alone.
+            p.line = 0;
+            assert_eq!(check_read(&mut p), [PRINT_LINE_COMPLETE; LINE]);
+            control(&mut p, 0x07);
+            control(&mut p, 0x03);
+            assert_eq!(check_read(&mut p), [PRINT_LINE_COMPLETE; LINE]);
+            control(&mut p, 0x07);
+            p.reset();
+            assert_eq!(check_read(&mut p), [PRINT_LINE_COMPLETE; LINE]);
+        }
+    }
+
+    #[test]
+    fn check_read_tells_what_is_not_on_the_train() {
+        let mut p = Ibm3211::default();
+        let set = ferrite_media::ebcdic::encode("ABC");
+        let ucsb: Vec<u8> = set.iter().copied().cycle().take(UCSB_BYTES).collect();
+        completed(run(&mut p, 0xFB, 0, &ucsb).0);
+        write(&mut p, 0x09, "A B?C");
+        let checks = check_read(&mut p);
+        assert_eq!(checks[..6], [4, 4, 4, 0, 4, 4]);
+        write(&mut p, 0x09, "ABC");
+        assert_eq!(check_read(&mut p), [PRINT_LINE_COMPLETE; LINE]);
     }
 
     #[test]

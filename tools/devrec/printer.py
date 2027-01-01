@@ -104,6 +104,14 @@ def take(m, command, count, flags=0):
     return out
 
 
+def address_register(m):
+    """Diagnostic Gate and Check Read, chained as VM/370's CP does (DMKCSB)."""
+    m.alter(READ, b'\xEE')
+    out = checked(m, [(0x07, READ, CC | SLI, 1), (0x06, READ, SLI, 1)])
+    out['stored'] = m.read(READ, 1).hex()
+    return out
+
+
 def lines(path):
     """The print file, line by line: a form feed is a line of its own."""
     with open(path, encoding='latin-1', newline='') as f:
@@ -147,6 +155,7 @@ def run(backend, binary, workdir):
         res['write 133 no sli'] = give(m, 0x09, enc('Y' * 133))
         res['read plb'] = take(m, 0x02, 132)
         res['skip to 1'] = give(m, 0x8B, b'', SLI)
+        res['the line, by gate and check read'] = address_register(m)
         res['skip to a channel not in the form'] = give(m, 0xAB, b'', SLI)
         # The character set buffer.
         res['load ucsb: 239'] = give(m, 0xFB, TRAIN[:239])
@@ -157,6 +166,7 @@ def run(backend, binary, workdir):
         res['read ucsb'] = take(m, 0x0A, 304)
         res['unfold'] = give(m, 0x23, b'', SLI)
         res['a code not on the train'] = give(m, 0x09, enc('A.B'), SLI)
+        res['check read'] = take(m, 0x06, 132)
         res['block data check'] = give(m, 0x73, b'', SLI)
         res['a code not on the train, blocked'] = give(m, 0x09, enc('C.D'), SLI)
         res['allow data check'] = give(m, 0x7B, b'', SLI)

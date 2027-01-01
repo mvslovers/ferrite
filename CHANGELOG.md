@@ -62,6 +62,10 @@ What is new in each version of Ferrite, the latest first. Versions follow
   moment, as when Ferrite has no free file descriptor. Connections of the
   partner that waited then were reset, and the port could be closed for five
   seconds and more.
+- CP of VM/370 can load a form into a 3211 or a 3203 (`LOADBUF 00E FCB FCB1`).
+  It ended with `BUFFER LOAD FCB1 FAILED`, as the printers rejected the
+  commands Diagnostic Gate and Check Read, with which CP first asks for the
+  line.
 - The 3211 takes a load of its character set buffer with exactly the 432
   characters of the train, or any number up to 512, without incorrect
   length. Until now only 512 passed without the flag that suppresses it.

@@ -494,7 +494,15 @@ control unit's `UNIT=3811`; with print position indexing (GA24-3543-0;
 - Until a UCSB is loaded every code prints; until a FCB is loaded the form
   is 66 lines at 6 lines an inch, channel 1 on line 1, channel 12 on line
   60.
-- Not modelled: the diagnostic commands (command reject).
+- Check Read (X'06') gives a byte for each position of the last line: X'04'
+  for a character that was on the train, a blank or a null code, else zero.
+  After Diagnostic Gate (X'07') it gives the forms control address register
+  (GA24-3543-0 p. 16), which CP of VM/370 reads before it loads a form
+  (`LOADBUF`). The book does not say how the register counts. Ferrite does as
+  that CP expects it: the line plus 1, the low-order bit first, so X'40' at
+  line 1. The gate's other uses, all measurements, are not modelled: it
+  leaves the next command as it is.
+- Not modelled: Diagnostic Write and Raise Cover (command reject).
 
 ### 3203 printer, models 4 and 5 (`UNIT=3203`)
 
@@ -518,16 +526,16 @@ and SC24-5285-0 p. 195.
 - The universal character set buffer has 304 bytes, the 240 characters of
   the train, as the 1403's, and an associative field of 64 bytes. Ferrite
   keeps and reads back the field and does not use it, a choice of its own:
-  a character is compared with the train alone. Load UCSB with fewer than 304 bytes gets
-  load check and incorrect length, with more incorrect length alone. A
-  model 4 takes 240 to 304 bytes; the positions after a shorter load are
-  X'00'.
+  a character is compared with the train alone. Load UCSB with fewer than
+  304 bytes gets load check and incorrect length, with more incorrect length
+  alone. A model 4 takes 240 to 304 bytes; the positions after a shorter
+  load are X'00'.
 - 1,200 lines a minute with up to 48 different characters on the train.
 - Model choices, as for the 3211: until a UCSB is loaded every code prints;
   until a FCB is loaded the form is 66 lines at 6 lines an inch, channel 1
   on line 1, channel 12 on line 60.
-- Not modelled: the diagnostic commands Check Read and Diagnostic Gate
-  (command reject), and the models 1 to 3, which have other sense bytes.
+- Check Read and Diagnostic Gate as on the 3211.
+- Not modelled: the models 1 to 3, which have other sense bytes.
   A 3203 with another `MODEL`, or on a control unit of another type, is not
   attached (FE0103W).
 
