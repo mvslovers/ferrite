@@ -692,3 +692,63 @@ fn a_service_element_that_leaves_before_the_power_off_s_reply_does_not_hold_it()
     drop(idle);
     assert!(serving_ends(&served));
 }
+
+/// Whether `act` ends within 20 seconds, on a thread of its own.
+fn ends(act: impl FnOnce() + Send + 'static) -> bool {
+    let (done, ended) = mpsc::channel();
+    thread::spawn(move || {
+        act();
+        let _ = done.send(());
+    });
+    serving_ends(&ended)
+}
+
+/// A CPC process that hangs: it opened the connection, and then neither
+/// answers nor closes it. The service element closes its end all the same,
+/// on Windows too, where a shutdown does not end a read that waits.
+#[test]
+fn a_cpc_that_hangs_does_not_hold_the_service_element() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let cpc = thread::spawn(move || {
+        let (mut s, _) = listener.accept().unwrap();
+        read_frame(&mut s, MAX_OPENING).unwrap();
+        s.write_all(&frame(&FromCpc::Opened { lost: 0 }).unwrap())
+            .unwrap();
+        s
+    });
+    let (se, events) = Remote::connect(port, "token").unwrap();
+    let hangs = cpc.join().unwrap();
+    // Its reader waits.
+    thread::sleep(Duration::from_millis(100));
+    assert!(ends(move || drop(se)));
+    // The end is the service element's own: no message of a loss.
+    assert_eq!(ids(&rest(&events)), [""; 0]);
+    drop(hangs);
+}
+
+/// A service element that hangs: it neither sends nor closes. The serving
+/// ends all the same. So it does beside one that did not read either, with
+/// a write to it that waited, once another took the CPC over from it.
+#[test]
+fn a_service_element_that_hangs_does_not_hold_the_end() {
+    let (_fake, port, token, stopper, served) = served_stoppable();
+    let hangs = opened(port, token.as_str());
+    stopper.stop();
+    assert!(serving_ends(&served));
+    drop(hangs);
+
+    let (fake, port, token, stopper, served) = served_stoppable();
+    let hangs = opened(port, token.as_str());
+    let big = "x".repeat(1 << 20);
+    for i in 0..30 {
+        fake.events
+            .send(Event::Message(Message::info(1, format!("{i} {big}"))));
+    }
+    // Its writer waits for room.
+    thread::sleep(Duration::from_millis(100));
+    let (se, events) = Remote::connect(port, token.as_str()).unwrap();
+    stopper.stop();
+    assert!(serving_ends(&served));
+    drop((se, events, hangs));
+}

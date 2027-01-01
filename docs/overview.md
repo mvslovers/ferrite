@@ -69,7 +69,7 @@ Its operation:
 | `se-server` | The SE's process and its API |
 | `se-api` | The API's types and operations, shared by both of its ends |
 | `se-client` | A client of one SE |
-| `http` | HTTP and WebSocket, both ends |
+| `http` | HTTP and WebSocket, both ends; a TCP connection that ends although the other end hangs |
 | `hmc` | The CPCs that `ferritectl` knows, and how it reaches their SEs |
 
 `oracle` and `se-fake` are for the tests. The two
