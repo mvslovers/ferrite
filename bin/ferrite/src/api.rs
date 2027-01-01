@@ -9,10 +9,10 @@
 
 use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use ferrite_control::{Cpc, Event, Order, Refused, Reply, ReplyKind};
+use ferrite_control::{Cpc, Event, Order, OrderKind, Refused, Reply, ReplyKind};
 use ferrite_cpc::Input;
 use ferrite_se::config::CpcDirectory;
 use ferrite_se_server::{Config, Link, Running, Se, Server, StartError, Started, Starter, WITHIN};
@@ -30,31 +30,92 @@ pub struct PoweredOff {
     pub failed: bool,
 }
 
-/// Set once the SE has powered the CPC off; the run then ends.
-pub type Off = Arc<Mutex<Option<PoweredOff>>>;
+/// The SE's power-off of the CPC: the run ends once it is done.
+#[derive(Debug, Default)]
+pub struct Off {
+    state: Mutex<OffState>,
+    told: Condvar,
+}
+
+/// How far the SE's power-off is.
+#[derive(Debug, Default)]
+struct OffState {
+    /// The order is out at the CPC, or its reply not told yet.
+    out: bool,
+    /// What it reported, until the run takes it.
+    done: Option<PoweredOff>,
+}
+
+impl Off {
+    fn state(&self) -> MutexGuard<'_, OffState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The SE is about to give the order.
+    pub fn begins(&self) {
+        self.state().out = true;
+    }
+
+    /// The CPC has replied: what it reported, none if it refused.
+    pub fn ends(&self, done: Option<PoweredOff>) {
+        let mut state = self.state();
+        state.out = false;
+        if done.is_some() {
+            state.done = done;
+        }
+        self.told.notify_all();
+    }
+
+    /// Whether the SE has powered the CPC off.
+    pub fn is_done(&self) -> bool {
+        self.state().done.is_some()
+    }
+
+    /// What the power-off reported, if it is done, taken.
+    pub fn take(&self) -> Option<PoweredOff> {
+        self.state().done.take()
+    }
+
+    /// The same for a run whose own power-off the CPC refused, as it was
+    /// off already: the SE's order that did it has its reply, which may not
+    /// be told here yet.
+    pub fn take_told(&self) -> Option<PoweredOff> {
+        let state = self.state();
+        let mut state = self
+            .told
+            .wait_while(state, |s| s.out)
+            .unwrap_or_else(PoisonError::into_inner);
+        state.done.take()
+    }
+}
 
 /// The run's CPC as the SE has it: its orders go to the CPC within this
 /// process, whose connection is never lost; the reply to a power-off
 /// tells the run's loop, which then ends.
 struct Shared {
-    cpc: Arc<InProcess>,
-    off: Off,
+    cpc: Arc<dyn Cpc + Send + Sync>,
+    off: Arc<Off>,
     /// The run's inputs, which the power-off wakes.
     wake: Sender<Input>,
 }
 
 impl Cpc for Shared {
     fn order(&self, order: Order) -> Result<Reply, Refused> {
+        if !matches!(order.kind, OrderKind::PowerOff) {
+            return self.cpc.order(order);
+        }
+        self.off.begins();
         let reply = self.cpc.order(order);
-        if let Ok(Reply {
-            kind: ReplyKind::PoweredOff { messages, failed },
-            ..
-        }) = &reply
-        {
-            *self.off.lock().unwrap_or_else(PoisonError::into_inner) = Some(PoweredOff {
+        let done = match reply.as_ref().map(|r| &r.kind) {
+            Ok(ReplyKind::PoweredOff { messages, failed }) => Some(PoweredOff {
                 messages: messages.clone(),
                 failed: *failed,
-            });
+            }),
+            _ => None,
+        };
+        let off = done.is_some();
+        self.off.ends(done);
+        if off {
             // An input the loop passes over: it finds the CPC powered
             // off before it takes the input.
             let _ = self.wake.send(Input::Order);
@@ -107,7 +168,7 @@ pub struct Run {
     /// service element shares.
     pub orders: Arc<AtomicU64>,
     /// Set by the SE's power-off.
-    pub off: Off,
+    pub off: Arc<Off>,
     /// The run's inputs.
     pub wake: Sender<Input>,
 }
@@ -194,4 +255,62 @@ pub fn serve(server: Server) -> Result<Serving, String> {
         .spawn(move || server.serve())
         .map(|_| Serving(se, running))
         .map_err(|e| format!("the SE's thread: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::screen::Screen;
+    use std::sync::mpsc::channel;
+    use std::thread;
+
+    /// A CPC whose replies take their time to come to the SE.
+    struct Slow(Arc<InProcess>, Sender<()>);
+
+    impl Cpc for Slow {
+        fn order(&self, order: Order) -> Result<Reply, Refused> {
+            let reply = self.0.order(order);
+            let _ = self.1.send(());
+            thread::sleep(Duration::from_millis(500));
+            reply
+        }
+    }
+
+    /// The run ends while the SE has powered the CPC off and has not said so
+    /// yet: the run's own power-off is refused, and it is the SE's that
+    /// counts, not a failure.
+    #[test]
+    fn a_power_off_of_the_se_that_is_not_told_yet_counts() {
+        let d = std::env::temp_dir().join(format!("ferrite-off-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("iocds")).unwrap();
+        let add = |name: &str, text: &str| std::fs::write(d.join(name), text).unwrap();
+        add(
+            "cpc.toml",
+            "name = \"OFF\"\nmodel = \"3033\"\nstorage = 1\n\n[tn3270]\nport = 0\n",
+        );
+        add(
+            "iocds/A0.iocp",
+            " CHPID PATH=((00,0,0)),TYPE=BY\n \
+             CNTLUNIT CUNUMBR=00C,PATH=00,SHARED=N,UNIT=2821,UNITADD=((0C,1))\n \
+             IODEVICE ADDRESS=00C,UNIT=2540R,CUNUMBR=00C\n",
+        );
+        let dir = CpcDirectory::open(&d).unwrap();
+        let (cpc, _events) = InProcess::power_on(dir, "default").unwrap();
+        let cpc = Arc::new(cpc);
+        let (wake, inputs) = channel();
+        let mut se = crate::se::Se::new(Arc::clone(&cpc), 1, inputs, Screen::plain());
+        let (replied, reply) = channel();
+        let shared = Shared {
+            cpc: Arc::new(Slow(cpc, replied)),
+            off: se.off(),
+            wake,
+        };
+        let failed = thread::scope(|s| {
+            s.spawn(|| shared.order(Order::new(1, OrderKind::PowerOff)).unwrap());
+            reply.recv().unwrap();
+            se.power_off(Box::new(|_| ()))
+        });
+        std::fs::remove_dir_all(&d).unwrap();
+        assert!(!failed);
+    }
 }

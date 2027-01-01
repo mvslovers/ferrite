@@ -979,6 +979,6 @@ fn a_power_off_by_the_se_during_the_end_leaves_no_system_up() {
     assert!(cpc.order(Order::new(1, OrderKind::PowerOff)).is_ok());
     // Without a word of the SE's the system counts as up.
     assert!(se.still_up(|| {}).is_some());
-    let told = || *off.lock().unwrap() = Some(PoweredOff::default());
+    let told = || off.ends(Some(PoweredOff::default()));
     assert_eq!(se.still_up(told), None);
 }

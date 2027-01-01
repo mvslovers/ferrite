@@ -31,9 +31,9 @@
 //! for its own; a power-off through the API ends the run.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Arc, PoisonError};
 
 use ferrite_command::ended::reason;
 use ferrite_command::wait;
@@ -144,7 +144,7 @@ pub struct Se {
     /// The next order's id, shared with the SE of `ferrite run --api`.
     orders: Arc<AtomicU64>,
     /// Set once the SE of `ferrite run --api` has powered the CPC off.
-    off: Off,
+    off: Arc<Off>,
     /// Whether each CPU runs, by CPU address.
     running: Vec<bool>,
     /// The CPUs' states for the operator.
@@ -184,7 +184,7 @@ impl Se {
             during: Vec::new(),
             deferring: false,
             orders: Arc::new(AtomicU64::new(1)),
-            off: Off::default(),
+            off: Arc::default(),
             running: vec![false; n],
             states: vec!["stopped"; n],
             last: vec![None; n],
@@ -299,31 +299,22 @@ impl Se {
 
     /// What the SE of `ferrite run --api` sets when it has powered the CPC
     /// off (D229 step 3e).
-    pub fn off(&self) -> Off {
+    pub fn off(&self) -> Arc<Off> {
         Arc::clone(&self.off)
     }
 
     /// Whether the SE of `ferrite run --api` has powered the CPC off.
     fn powered_off(&self) -> bool {
-        self.off
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some()
+        self.off.is_done()
     }
 
-    /// What the SE of `ferrite run --api` reported of its power-off, if it
-    /// powered the CPC off: its messages shown, whether a medium could not
-    /// take its changes.
-    fn powered_off_by_se(&mut self) -> Option<bool> {
-        let off = self
-            .off
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()?;
+    /// Shows what the SE of `ferrite run --api` reported of its power-off:
+    /// whether a medium could not take its changes.
+    fn powered_off_by_se(&self, off: crate::api::PoweredOff) -> bool {
         for m in off.messages {
             self.screen.message(m);
         }
-        Some(off.failed)
+        off.failed
     }
 
     /// The next order's id.
@@ -683,8 +674,8 @@ impl Se {
     /// what that power-off reported.
     pub fn power_off(&mut self, closed: crate::inprocess::Closed) -> bool {
         self.waiting = None;
-        if let Some(failed) = self.powered_off_by_se() {
-            return failed;
+        if let Some(off) = self.off.take() {
+            return self.powered_off_by_se(off);
         }
         self.cpc.on_closed(closed);
         let id = self.next_id();
@@ -699,9 +690,9 @@ impl Se {
         }
         // The SE's power off came first.
         if reply.is_err()
-            && let Some(failed) = self.powered_off_by_se()
+            && let Some(off) = self.off.take_told()
         {
-            return failed;
+            return self.powered_off_by_se(off);
         }
         match reply {
             Ok(r) => match r.kind {
