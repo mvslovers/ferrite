@@ -714,8 +714,14 @@ fn a_halted_write_gives_way_to_the_next() {
     until(|| x.status() == Some(unit::ATTENTION));
     assert_eq!(x.execute(0x01, &mut Plain::new(b"NEW!", 4)), END);
     let partner = TcpListener::bind(("127.0.0.1", port)).unwrap();
-    let mut out = accept(&partner);
-    hello_of(&mut out);
+    // On Windows a call that began before the partner listened can come, and be
+    // given up in that moment.
+    let mut out = loop {
+        let mut s = accept(&partner);
+        if s.read_exact(&mut [0; HEADER]).is_ok() {
+            break s;
+        }
+    };
     let (h, d) = next(&mut out);
     assert_eq!(ctce::decode(&h, d), Some(Event::Data(b"NEW!".to_vec())));
 }

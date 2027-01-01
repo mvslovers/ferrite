@@ -1,0 +1,17 @@
+18:45:01 HHC00022W Option "-d" has been deprecated; use "-n" instead
+18:45:01 HHC00007I Previous message from function 'process_args' at impl.c(2085)
+18:45:01 HHC02342S Configuration file 'h.cnf' not found: No such file or directory
+18:45:01 HHC00007I Previous message from function 'process_args' at impl.c(2207)
+18:45:01 HHC01413I Hercules version 4.9.1.11619-SDL-g6c9007d5
+18:45:01 HHC01414I (C) Copyright 1999-2025 by Roger Bowler, Jan Jaeger, and others
+18:45:01 HHC01417I ** The SDL 4.x Hyperion version of Hercules **
+18:45:01 HHC01415I Build date: Jan  1 2027 at 16:07:12
+18:45:01 HHC01407S Usage: hercules [--help[=SHORT|LONG|VERSION|BUILD]] -f config-filename|"none" [-o logfile-name] [-r rcfile-name] [-n] [-b logo-filename] [-s sym=val] [-t [factor]] [-p dyn-load-dir] [[-l dynmod-to-load]...] [> logfile]
+18:45:01 HHC00007I Previous message from function 'arghelp' at impl.c(840)
+18:45:01 HHC02343S Terminating due to 1 argument errors
+18:45:01 HHC00007I Previous message from function 'impl' at impl.c(1376)
+18:45:01 HHC01420I Begin Hercules shutdown
+HHC01423I Calling termination routines
+HHC01424I All termination routines complete
+HHC01425I Hercules shutdown complete
+HHC01412I Hercules terminated

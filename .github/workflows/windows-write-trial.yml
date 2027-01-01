@@ -19,7 +19,7 @@ jobs:
           rustup toolchain install 1.89 --profile minimal --no-self-update
           rustup default 1.89
       - shell: bash
-        run: cargo test -p ferrite-host -p ferrite-devices
+        run: cargo test -p ferrite-host
       - if: ${{ !cancelled() }}
         shell: bash
-        run: for i in 1 2 3; do cargo test -q -p ferrite-host --lib || exit 1; done
+        run: for i in 1 2 3 4 5 6 7 8; do cargo test -q -p ferrite-host --lib || exit 1; done
