@@ -8,7 +8,7 @@
 mod free_port;
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
@@ -16,6 +16,7 @@ use std::thread;
 use std::time::Duration;
 
 use ferrite_devices::ctca::Ctca;
+use ferrite_devices::ctce::HEADER;
 use ferrite_devices::ibm2703::{Line, Pace};
 use ferrite_host::server::{self, Event, Registry};
 use ferrite_host::teletype::{self, Station, Terminal};
@@ -79,7 +80,9 @@ fn a_server_without_a_descriptor_waits() {
     // descriptor it has is made once no other is left.
     let port = free_port::free_port();
     let (_side, receiver) = Ctca::side(Arc::new(|| {}));
-    let to_link = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+    let socket = || socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None);
+    let to_link = socket().unwrap();
+    let waiting = socket().unwrap();
     let _link = ctce::link(
         ctce::Endpoint {
             bind: "127.0.0.1".parse().unwrap(),
@@ -93,9 +96,9 @@ fn a_server_without_a_descriptor_waits() {
     thread::sleep(Duration::from_millis(300));
     let mut files = Vec::new();
     fill(&mut files);
-    to_link
-        .connect(&SocketAddr::from(([127, 0, 0, 1], port)).into())
-        .unwrap();
+    let link_at = SocketAddr::from(([127, 0, 0, 1], port)).into();
+    to_link.connect(&link_at).unwrap();
+    waiting.connect(&link_at).unwrap();
     let mut took = vec![("a CTCE link", cpu_of_a_second())];
     fill(&mut files);
 
@@ -134,5 +137,14 @@ fn a_server_without_a_descriptor_waits() {
     // macOS closes a waiting connection that it cannot give to the server.
     if cfg!(not(target_os = "macos")) {
         served(displays.2, teletypes.2, bsc_line.2);
+        // The link kept its listener, and with it the connection that
+        // waited: it reads the hello, which is not the partner's, and ends
+        // the connection in order. One of a closed listener is reset.
+        let mut waiting = TcpStream::from(waiting);
+        waiting
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        waiting.write_all(&[0; HEADER]).unwrap();
+        assert_eq!(waiting.read(&mut [0]).unwrap(), 0);
     }
 }

@@ -23,6 +23,10 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - A multitrack read or search on a CE cylinder goes on to the next head. It
   ended with file protected at the second head, so that the drive test of
   ICKDSF's `ANALYZE` failed on a 3350.
+- A `ctce` device keeps its port when it cannot take a connection for a
+  moment, as when Ferrite has no free file descriptor. Connections of the
+  partner that waited then were reset, and the port could be closed for five
+  seconds and more.
 
 ## [1.2.2] - 2027-01-02
 

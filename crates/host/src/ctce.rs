@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 use ferrite_devices::ctca::{Event, Link, Receiver};
 use ferrite_devices::ctce::{self, HEADER, Hello, MAX_DATA};
 
-use crate::listen::PAUSE;
+use crate::listen::accept;
 use crate::outbound::Outbound;
 
 /// Where a side is and whom it talks to.
@@ -201,27 +201,26 @@ pub fn link(
 /// its own.
 fn listen(shared: &Arc<Shared>, tx: &Sender<Message>) {
     let mut told = false;
-    loop {
-        let listener = match TcpListener::bind(shared.endpoint.local()) {
-            Ok(l) => l,
+    let listener = loop {
+        match TcpListener::bind(shared.endpoint.local()) {
+            Ok(l) => break l,
             Err(e) => {
                 if !told {
                     (shared.tell)(Note::NoListen(e.to_string()));
                     told = true;
                 }
                 thread::sleep(RETRY);
-                continue;
             }
-        };
-        while let Ok((stream, from)) = listener.accept() {
-            let (shared, tx) = (Arc::clone(shared), tx.clone());
-            let _ = thread::Builder::new()
-                .name("ctce reader".into())
-                .spawn(move || accepted(&shared, &tx, stream, from));
         }
-        // An error that lasts, as without a free file descriptor, would come
-        // again at once from the next listener.
-        thread::sleep(PAUSE);
+    };
+    // Kept over an error: closing it would reset the partner's waiting
+    // connections, and another could take its descriptor or its port.
+    loop {
+        let (stream, from) = accept(&listener);
+        let (shared, tx) = (Arc::clone(shared), tx.clone());
+        let _ = thread::Builder::new()
+            .name("ctce reader".into())
+            .spawn(move || accepted(&shared, &tx, stream, from));
     }
 }
 
