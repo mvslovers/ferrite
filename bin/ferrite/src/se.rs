@@ -190,7 +190,8 @@ impl Se {
     /// The load `order` at power-on waits for a client on `device`, where
     /// the TN3270 server listens on `at`: [`Input::Arrived`] comes to
     /// `inputs` once one is connected. Gives the order back where one is
-    /// already; an error where none can come.
+    /// already; an error where none can come. An order of the SE API since
+    /// the power-on ends the wait too ([`InProcess::operated`]).
     pub fn wait_for_client(
         &mut self,
         device: u16,
@@ -218,23 +219,20 @@ impl Se {
             .name("load-waits".into())
             .spawn(move || {
                 while !ended.load(Ordering::SeqCst) {
-                    // So that the loop sees it at once, not with its next
-                    // input ([`Se::end_wait_if_overtaken`]).
-                    if cpc.operated(false).is_some() {
-                        let _ = inputs.send(Input::Arrived);
-                        return;
-                    }
-                    // No reply: the loop ends the wait ([`Se::arrived`]).
-                    let there = look(&cpc, &orders, device).and_then(|s| wait::arrived(&s));
-                    if there != Ok(false) {
-                        let _ = inputs.send(Input::Arrived);
+                    // The loop is told at once, not with its next input:
+                    // of an order ([`Se::end_wait_if_overtaken`]), and of
+                    // a client or no reply ([`Se::arrived`]).
+                    let tell = cpc.operated(false).is_some()
+                        || look(&cpc, &orders, device).and_then(|s| wait::arrived(&s)) != Ok(false);
+                    // It goes on until the loop has ended the wait: the
+                    // client may be gone before the loop looks.
+                    if tell && inputs.send(Input::Arrived).is_err() {
                         return;
                     }
                     std::thread::sleep(wait::LOOK);
                 }
             })
             .map_err(|e| format!("the thread that waits for a client: {e}"))?;
-        self.cpc.operated(true);
         self.waiting = Some(Waiting {
             device,
             order,
@@ -260,7 +258,9 @@ impl Se {
     pub fn arrived(&mut self) -> Option<LoadOrder> {
         let device = self.waiting.as_ref()?.device;
         match look(&self.cpc, &self.orders, device).and_then(|s| wait::arrived(&s)) {
-            Ok(_) => self.end_wait("one is connected, the load begins"),
+            Ok(true) => self.end_wait("one is connected, the load begins"),
+            // It has gone again: the next one is waited for.
+            Ok(false) => None,
             Err(why) => {
                 self.end_wait(&why);
                 None
