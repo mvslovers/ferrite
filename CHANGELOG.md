@@ -120,6 +120,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - A `ctce` device sends what the program writes while it makes a new
   connection to a partner that has just come. Such a block could be lost
   though the Write had ended well.
+- Blocks that a program writes back to back to a `ctce` device all arrive. If
+  the partner's Read and a Write crossed on the network, the next Write could
+  replace the block before the other program had it, though the first Write
+  had ended well. It concerns two Ferrites, and a Ferrite that reads from a
+  Hercules.
 - A deck for a `socket-reader` whose end comes just as its 10 minutes run out
   is taken.
 - On Windows an idle connection of a TN3270 client, a console by telnet or a

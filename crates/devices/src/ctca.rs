@@ -381,6 +381,9 @@ pub struct Side {
     /// `other`, which the other side's next command may set before the
     /// channel asks again.
     taken: Option<usize>,
+    /// That Read and the Write crossed: the Read waited before the data
+    /// came, which may not have arrived yet.
+    met: bool,
     /// Over a link, a command of the other side that does not fit came
     /// while this side's waited, and this side yields: its command ends
     /// with busy and attention, the other side's stays (D173).
@@ -465,9 +468,7 @@ impl Side {
     fn ended(&self) -> bool {
         self.disconnected
             || match self.waits {
-                Some(Waits::Read(_)) => {
-                    self.data.is_some() || self.offered.is_some() || self.end_of_file
-                }
+                Some(Waits::Read(_)) => self.data.is_some() || self.end_of_file,
                 Some(Waits::Write(_)) => {
                     self.taken.is_some() || matches!(self.other, Some((c, Some(_))) if is_read(c))
                 }
@@ -481,7 +482,18 @@ impl Side {
     /// that a Read has met and whose data may not have arrived.
     fn over(&self) -> bool {
         let write = matches!(self.waits, Some(Waits::Write(_)));
-        self.ended() && (!write || self.disconnected || self.taken.is_some())
+        self.ended() && (!write || self.disconnected || (self.taken.is_some() && !self.met))
+    }
+
+    /// The waiting command moved its data, and the channel has not yet asked:
+    /// it has ended on both sides, and a halt or reset of the other side that
+    /// comes after ends it no more.
+    fn done(&self) -> bool {
+        match self.waits {
+            Some(Waits::Read(_)) => self.data.is_some(),
+            Some(Waits::Write(_)) => self.taken.is_some() && !self.met,
+            _ => false,
+        }
     }
 
     /// This side has no command outstanding, to which the other side's
@@ -508,6 +520,18 @@ impl Side {
                     return false;
                 }
                 self.attention |= idle;
+                // The Read takes what this side's waiting Write shipped
+                // ahead: the Write has ended. Kept apart from `other`, as
+                // the next Read may come before the channel asks again.
+                if matches!(self.waits, Some(Waits::Write(_)))
+                    && self.shipped.is_some()
+                    && !self.ended()
+                    && let Some(count) = count
+                {
+                    self.taken = Some(count);
+                    self.met = true;
+                    return true;
+                }
                 self.other = Some((command, count));
             }
             // For the link that asked; nothing for the side.
@@ -517,6 +541,14 @@ impl Side {
                 if self.cross(command) {
                     return false;
                 }
+                // The Write and this side's waiting Read crossed: the Read
+                // has its data, and its frame has ended the Write. The next
+                // Write may come before the channel asks again.
+                if matches!(self.waits, Some(Waits::Read(_))) && !self.ended() {
+                    self.data = Some(data);
+                    self.other = None;
+                    return true;
+                }
                 self.attention |= idle;
                 self.other = Some((command, None));
                 self.offered = Some(data);
@@ -525,6 +557,7 @@ impl Side {
             Event::Taken { count, .. } => {
                 if matches!(self.waits, Some(Waits::Write(_))) {
                     self.taken = Some(count);
+                    self.met = false;
                 }
             }
             // Only for a Read that waits: one halted since (over a
@@ -545,7 +578,7 @@ impl Side {
             Event::Disconnect | Event::Reset => {
                 let reset = event == Event::Reset;
                 if self.waits.is_some() {
-                    self.disconnected = true;
+                    self.disconnected = !self.done();
                 } else if self.control == Control::Uncleared {
                     let check = if self.extended() { unit::UNIT_CHECK } else { 0 };
                     self.control = Control::Ended(unit::DEVICE_END | check);
@@ -713,7 +746,7 @@ impl Ctca {
     fn end(&self, event: Event, change: impl FnOnce(&mut Side)) {
         let mut s = self.state();
         let own = s.waits.is_some() || s.control == Control::Uncleared;
-        let theirs = s.other.is_some();
+        let theirs = s.other.is_some() || (s.taken.is_some() && s.met);
         change(&mut s);
         // Its place is among the events of the commands.
         if !self.link.answers() {
@@ -867,9 +900,7 @@ impl Device for Ctca {
             return false;
         }
         match s.waits {
-            Some(Waits::Read(_)) => {
-                s.data.is_none() && s.offered.is_none() && !s.end_of_file && !s.disconnected
-            }
+            Some(Waits::Read(_)) => s.data.is_none() && !s.end_of_file && !s.disconnected,
             Some(Waits::Write(_)) => {
                 !matches!(s.other, Some((_, Some(_)))) && s.taken.is_none() && !s.disconnected
             }
@@ -1042,26 +1073,23 @@ fn execute(
     }
     s.crossed = false;
     // The other side not ready: unit check, but for Sense Adapter State
-    // ([CTCA] p. 8).
-    if extended && s.other_not_ready && command != Command::SenseAdapterState {
+    // ([CTCA] p. 8). Not for a command that ended before the other side was
+    // halted or reset.
+    if extended && s.other_not_ready && s.waits.is_none() && command != Command::SenseAdapterState {
         s.sense |= INTERVENTION_REQUIRED;
         return unit::UNIT_CHECK;
     }
     match command {
         Command::Read => {
             if let Some(Waits::Read(_)) = s.waits {
-                // Taken up again: data or end-of-file; or data shipped
-                // ahead that crossed the Read on the wire. The Read's
-                // own frame ended the other side's Write, so it takes
-                // them without a word (CTCE: a Read sends one frame).
+                // Taken up again: data or end-of-file. Data shipped ahead
+                // that crossed the Read on the wire it takes without a
+                // word: its own frame ended the other side's Write (CTCE:
+                // a Read sends one frame).
                 if let Some(d) = s.data.take() {
                     s.waits = None;
                     data.store(&d);
                     return END;
-                }
-                if s.offered.is_some() {
-                    s.waits = None;
-                    return take_offered(s, code, data, events, false);
                 }
                 if s.end_of_file {
                     s.end_of_file = false;
@@ -1081,7 +1109,7 @@ fn execute(
             // The other side's Write waits and shipped its data ahead
             // (CTCE): the Read takes them at once.
             if s.offered.is_some() {
-                return take_offered(s, code, data, events, true);
+                return take_offered(s, code, data, events);
             }
             s.waits = Some(Waits::Read(code));
             s.count = Some(data.count().unwrap_or(usize::from(u16::MAX)));
@@ -1213,29 +1241,22 @@ fn execute(
 
 /// A Read takes the data the other side's Write shipped ahead (CTCE):
 /// the channel stores what the Read can take, with incorrect length if
-/// there is more or less, as from a Write ([CTCA] p. 13). A Read that
-/// finds them at its start (`tell`) lets the other side learn its count
-/// ([`Event::Taken`]), which ends its Write; one that waited has told its
-/// count already ([`Event::Outstanding`]), which ended that Write, so it
-/// sends nothing more: Hercules' Read sends one frame (the CTCE
-/// recording).
+/// there is more or less, as from a Write ([CTCA] p. 13). The other side
+/// learns its count ([`Event::Taken`]), which ends its Write.
 fn take_offered(
     s: &mut Side,
     code: u8,
     data: &mut dyn DataTransfer,
     events: &mut Vec<Event>,
-    tell: bool,
 ) -> u8 {
     let d = s.offered.take().unwrap_or_default();
     let count = data.count().unwrap_or(usize::from(u16::MAX));
     s.other = None;
     data.store(&d);
-    if tell {
-        events.push(Event::Taken {
-            command: code,
-            count,
-        });
-    }
+    events.push(Event::Taken {
+        command: code,
+        count,
+    });
     END
 }
 
@@ -3011,5 +3032,99 @@ mod tests {
                 count: usize::from(u16::MAX),
             }]
         );
+    }
+
+    /// Blocks back to back over CTCE: the next frame of the other side comes
+    /// before this side's channel has asked what became of its command.
+    #[test]
+    fn the_next_command_leaves_a_block_that_has_come() {
+        let written = |data: &[u8]| Event::Written {
+            command: 0x01,
+            data: data.to_vec(),
+        };
+        let read = |count| Event::Outstanding {
+            command: 0x02,
+            count: Some(count),
+        };
+        // The Read's block, then the next Write's.
+        let (mut x, wire, sent) = ahead(64);
+        let mut rx = Run::new();
+        assert!(waits(&rx.start(&mut x, 0x02, SLI, 3, &[0; 3])));
+        assert!(x.waiting());
+        wire.receive(written(b"ONE"));
+        wire.receive(written(b"TWO"));
+        // The Read has its block: it is not announced again.
+        assert_eq!(wire.greeting(), [Event::Extended(false)]);
+        assert_eq!(rx.resume(&mut x), Some((END, 0)));
+        assert_eq!(rx.bytes(3), b"ONE");
+        assert_eq!(x.status(), Some(unit::ATTENTION));
+        sent.lock().unwrap().clear();
+        assert_eq!(completed(rx.start(&mut x, 0x02, SLI, 3, &[0; 3])), (END, 0));
+        assert_eq!(rx.bytes(3), b"TWO");
+        assert_eq!(
+            *sent.lock().unwrap(),
+            [Event::Taken {
+                command: 0x02,
+                count: 3,
+            }]
+        );
+        // The Read that takes the Write, then the next Read.
+        let (mut x, wire, sent) = ahead(64);
+        let mut rx = Run::new();
+        assert!(waits(&rx.start(&mut x, 0x01, SLI, 3, b"ONE")));
+        assert!(x.waiting());
+        wire.receive(read(3));
+        wire.receive(read(4));
+        // A new connection carries the block again: it may not have arrived.
+        assert_eq!(wire.greeting(), [Event::Extended(false), written(b"ONE")]);
+        assert_eq!(rx.resume(&mut x), Some((END, 0)));
+        sent.lock().unwrap().clear();
+        assert_eq!(completed(rx.start(&mut x, 0x01, SLI, 3, b"TWO")), (END, 0));
+        assert_eq!(*sent.lock().unwrap(), [Event::Data(b"TWO".to_vec())]);
+    }
+
+    /// A Read or Write that has moved its data has ended on both sides: a
+    /// halt or reset of the other side after it leaves it so, and shows in
+    /// the sense byte of the next command.
+    #[test]
+    fn a_halt_after_the_data_leaves_the_command() {
+        for (extended, end) in [
+            (false, Event::Disconnect),
+            (true, Event::Disconnect),
+            (true, Event::Reset),
+        ] {
+            for write in [false, true] {
+                let (mut x, wire, _) = ahead(64);
+                let mut rx = Run::new();
+                if extended {
+                    assert_eq!(completed(rx.start(&mut x, 0xC3, SLI, 1, &[])), (END, 0));
+                }
+                if write {
+                    assert!(waits(&rx.start(&mut x, 0x01, SLI, 3, b"ONE")));
+                    assert!(x.waiting());
+                    wire.receive(Event::Taken {
+                        command: 0x02,
+                        count: 3,
+                    });
+                } else {
+                    assert!(waits(&rx.start(&mut x, 0x02, SLI, 3, &[0; 3])));
+                    assert!(x.waiting());
+                    wire.receive(Event::Written {
+                        command: 0x01,
+                        data: b"ONE".to_vec(),
+                    });
+                }
+                wire.receive(end.clone());
+                let what = format!("extended {extended}, write {write}, {end:?}");
+                assert_eq!(rx.resume(&mut x), Some((END, 0)), "{what}");
+                if !write {
+                    assert_eq!(rx.bytes(3), b"ONE", "{what}");
+                }
+                if extended {
+                    let next = completed(rx.start(&mut x, 0x02, SLI, 3, &[0; 3]));
+                    assert_eq!(next, (unit::UNIT_CHECK, 0), "{what}");
+                }
+            }
+        }
     }
 }
