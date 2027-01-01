@@ -393,3 +393,377 @@ fn the_notes() {
         assert_eq!(note.warning(), warning, "{note:?}");
     }
 }
+
+/// A connection to the side, whose listener may not be there yet.
+fn reach(lport: u16) -> TcpStream {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        match TcpStream::connect(("127.0.0.1", lport)) {
+            Ok(s) => return s,
+            Err(e) => assert!(Instant::now() < end, "{e}"),
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// The partner comes with a first hello and its Read, and this side writes at
+/// once: the block that ended the Write reaches the partner, though the side
+/// renews its own connection meanwhile.
+#[test]
+fn a_block_written_while_the_connection_is_renewed_arrives() {
+    for round in 0..50 {
+        let partner = TcpListener::bind("127.0.0.1:0").unwrap();
+        let lport = free_port();
+        let endpoint = Endpoint {
+            bind: "127.0.0.1".parse().unwrap(),
+            lport,
+            partner: partner.local_addr().unwrap(),
+            device: 0x500,
+        };
+        let (s, _) = signal();
+        let (side, receiver) = Ctca::side(s);
+        let mut x = Ctca::new(link(endpoint, receiver, |_| {}), side);
+        let mut first = accept(&partner);
+        hello_of(&mut first);
+        let hello = Hello {
+            flags: ctce::FIRST,
+            port: partner.local_addr().unwrap().port(),
+            address: [127, 0, 0, 1],
+            device: 0x500,
+        };
+        let mut bytes = hello.encode().to_vec();
+        bytes.extend(frame(&Event::Outstanding {
+            command: 0x02,
+            count: Some(8),
+        }));
+        let mut ours = reach(lport);
+        ours.write_all(&bytes).unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
+        while x.status() != Some(unit::ATTENTION) {
+            assert!(Instant::now() < end, "no attention");
+        }
+        assert_eq!(x.execute(0x01, &mut Plain::new(b"ABCD", 4)), END);
+        let mut out = accept(&partner);
+        assert_eq!(hello_of(&mut out).flags, ctce::RENEWED);
+        out.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let came = out.peek(&mut [0]).is_ok_and(|n| n > 0);
+        assert!(came, "round {round}: the block is lost");
+        let (h, d) = next(&mut out);
+        assert_eq!(ctce::decode(&h, d), Some(Event::Data(b"ABCD".to_vec())));
+    }
+}
+
+/// A Write waits, and the partner goes and comes again with a first hello
+/// and its Read: the Read ends the Write, and the new partner has the block.
+#[test]
+fn a_block_that_waits_reaches_the_partner_that_comes_again() {
+    let hello = |partner: &TcpListener| {
+        let h = Hello {
+            flags: ctce::FIRST,
+            port: partner.local_addr().unwrap().port(),
+            address: [127, 0, 0, 1],
+            device: 0x500,
+        };
+        h.encode().to_vec()
+    };
+    for round in 0..30 {
+        let partner = TcpListener::bind("127.0.0.1:0").unwrap();
+        let lport = free_port();
+        let endpoint = Endpoint {
+            bind: "127.0.0.1".parse().unwrap(),
+            lport,
+            partner: partner.local_addr().unwrap(),
+            device: 0x500,
+        };
+        let (s, _) = signal();
+        let (side, receiver) = Ctca::side(s);
+        let mut x = Ctca::new(link(endpoint, receiver, |_| {}), side);
+        let mut first = accept(&partner);
+        hello_of(&mut first);
+        let mut ours = reach(lport);
+        ours.write_all(&hello(&partner)).unwrap();
+        let mut old = accept(&partner);
+        hello_of(&mut old);
+        let mut write = Plain::new(b"ABCD", 4);
+        assert_eq!(x.execute(0x01, &mut write), 0);
+        next(&mut old);
+        // The partner comes again at once: the loss of its connections is
+        // seen before or after that.
+        let mut bytes = hello(&partner);
+        bytes.extend(frame(&Event::Outstanding {
+            command: 0x02,
+            count: Some(8),
+        }));
+        let mut again = reach(lport);
+        if round % 2 == 0 {
+            drop((ours, old, first));
+            again.write_all(&bytes).unwrap();
+        } else {
+            again.write_all(&bytes).unwrap();
+            drop((ours, old, first));
+        }
+        until(|| !x.waiting());
+        assert_eq!(x.execute(0x01, &mut write), END);
+        let mut blocks = 0;
+        let mut connections = Vec::new();
+        let end = Instant::now() + Duration::from_secs(5);
+        partner.set_nonblocking(true).unwrap();
+        while blocks == 0 {
+            assert!(Instant::now() < end, "round {round}: the block is lost");
+            if let Ok((mut c, _)) = partner.accept() {
+                c.set_nonblocking(false).unwrap();
+                hello_of(&mut c);
+                c.set_read_timeout(Some(Duration::from_millis(10))).unwrap();
+                connections.push(c);
+            }
+            for c in &mut connections {
+                if c.peek(&mut [0]).is_ok_and(|n| n > 0) {
+                    let (h, d) = next(c);
+                    assert_eq!(d, b"ABCD", "{h:02X?}");
+                    blocks += 1;
+                }
+            }
+        }
+    }
+}
+
+/// What the next connection begins with: each event once, in its order.
+#[test]
+fn a_connection_begins_with_what_the_partner_has_not() {
+    let written = |d: &[u8]| Event::Written {
+        command: 0x01,
+        data: d.to_vec(),
+    };
+    let read = Event::Outstanding {
+        command: 0x02,
+        count: Some(8),
+    };
+    let data = Event::Data(b"1".to_vec());
+    let latch = |on| Event::Extended(on);
+    let next = |greeting: Option<&[Event]>, events: &[Event]| Next {
+        renewed: true,
+        greeting: greeting.map(<[Event]>::to_vec),
+        events: events.to_vec(),
+    };
+    // No partner came: this side's state alone.
+    let now = vec![latch(true), read.clone()];
+    assert_eq!(Next::default().events(now.clone()), now);
+    // It had what was sent before it: the events since, and the command that
+    // waits now, once, as the last.
+    let sent = [data.clone(), written(b"2"), data.clone(), written(b"2")];
+    assert_eq!(
+        next(None, &sent).events(vec![latch(false), written(b"2")]),
+        [
+            latch(false),
+            data.clone(),
+            written(b"2"),
+            data.clone(),
+            written(b"2")
+        ]
+    );
+    // A Write that waited before it came, still waiting.
+    assert_eq!(
+        next(None, std::slice::from_ref(&data)).events(vec![latch(false), written(b"3")]),
+        [latch(false), data.clone(), written(b"3")]
+    );
+    // It had nothing: what waited when it came, though that has ended since.
+    assert_eq!(
+        next(Some(&[latch(false), written(b"1")]), &[written(b"2")])
+            .events(vec![latch(false), written(b"2")]),
+        [latch(false), written(b"1"), written(b"2")]
+    );
+}
+
+/// A halt or reset of this side while there is no connection: the command that
+/// it ended is not sent, a block whose Write had ended is, and the partner
+/// that knew nothing of it, and had no command, does not learn of the halt,
+/// which would end the command it began since.
+#[test]
+fn a_command_that_this_side_halted_is_not_sent() {
+    let latch = |on| Event::Extended(on);
+    let written = |d: &[u8]| Event::Written {
+        command: 0x01,
+        data: d.to_vec(),
+    };
+    let next = |greeting: Option<&[Event]>, events: &[Event]| Next {
+        renewed: true,
+        greeting: greeting.map(<[Event]>::to_vec),
+        events: events.to_vec(),
+    };
+    let none: &[Event] = &[];
+    let (halt, reset) = (Event::Disconnect, Event::Reset);
+    let waits = [latch(true), written(b"1")];
+    let cases = [
+        // It waited when the partner came.
+        (
+            Some(&waits[..]),
+            vec![],
+            &halt,
+            true,
+            false,
+            vec![latch(true)],
+            vec![],
+        ),
+        // It began since; the one before had ended.
+        (
+            Some(&waits[..]),
+            vec![written(b"2")],
+            &halt,
+            true,
+            false,
+            waits.to_vec(),
+            vec![],
+        ),
+        // The partner had a command, which the halt ends.
+        (
+            Some(&waits[..]),
+            vec![],
+            &halt,
+            true,
+            true,
+            vec![latch(true)],
+            vec![halt.clone()],
+        ),
+        // A reset takes the latch along.
+        (
+            Some(&waits[..]),
+            vec![latch(true)],
+            &reset,
+            true,
+            false,
+            vec![latch(false)],
+            vec![],
+        ),
+        // The partner has the command that waited: it learns of the halt.
+        (None, vec![], &halt, true, false, vec![], vec![halt.clone()]),
+        (
+            None,
+            vec![written(b"2")],
+            &halt,
+            true,
+            false,
+            vec![],
+            vec![],
+        ),
+        // No command was ended.
+        (
+            None,
+            vec![written(b"2")],
+            &halt,
+            false,
+            false,
+            vec![],
+            vec![written(b"2"), halt.clone()],
+        ),
+        (
+            Some(&waits[..]),
+            vec![],
+            &halt,
+            false,
+            false,
+            waits.to_vec(),
+            vec![],
+        ),
+    ];
+    for (i, (greeting, events, event, own, theirs, left, sent)) in cases.into_iter().enumerate() {
+        let mut n = next(greeting, &events);
+        n.end(event.clone(), own, theirs);
+        assert_eq!(n.greeting.as_deref().unwrap_or(none), left, "{i}");
+        assert_eq!(n.events, sent, "{i}");
+    }
+}
+
+/// The same on the wire: a Write is halted before the partner is reached,
+/// whose Read then gets the next one.
+#[test]
+fn a_halted_write_gives_way_to_the_next() {
+    let (lport, port) = (free_port(), free_port());
+    let endpoint = Endpoint {
+        bind: "127.0.0.1".parse().unwrap(),
+        lport,
+        partner: SocketAddr::new("127.0.0.1".parse().unwrap(), port),
+        device: 0x500,
+    };
+    let (s, _) = signal();
+    let (side, receiver) = Ctca::side(s);
+    let (tx, notes) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let tell = move |note| drop(tx.lock().unwrap().send(note));
+    let mut x = Ctca::new(link(endpoint, receiver, tell), side);
+    let hello = Hello {
+        flags: ctce::FIRST,
+        port,
+        address: [127, 0, 0, 1],
+        device: 0x500,
+    };
+    let mut ours = reach(lport);
+    ours.write_all(&hello.encode()).unwrap();
+    while !matches!(
+        notes.recv_timeout(Duration::from_secs(10)).unwrap(),
+        Note::Accepted(_)
+    ) {}
+    // The greeting is taken right after that.
+    thread::sleep(Duration::from_millis(50));
+    assert_eq!(x.execute(0x01, &mut Plain::new(b"OLD!", 4)), 0);
+    Device::halt(&mut x);
+    ours.write_all(&frame(&Event::Outstanding {
+        command: 0x02,
+        count: Some(4),
+    }))
+    .unwrap();
+    until(|| x.status() == Some(unit::ATTENTION));
+    assert_eq!(x.execute(0x01, &mut Plain::new(b"NEW!", 4)), END);
+    let partner = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    // On Windows a call that began before the partner listened can come, and be
+    // given up in that moment.
+    let mut out = loop {
+        let mut s = accept(&partner);
+        if s.read_exact(&mut [0; HEADER]).is_ok() {
+            break s;
+        }
+    };
+    let (h, d) = next(&mut out);
+    assert_eq!(ctce::decode(&h, d), Some(Event::Data(b"NEW!".to_vec())));
+}
+
+/// A partner that comes again is reset before the new connection to it is
+/// made: that ended the Write, and the partner does not get its block.
+#[test]
+fn a_write_that_the_partners_reset_ended_is_not_sent_again() {
+    let latch = |on| Event::Extended(on);
+    let written = |d: &[u8]| Event::Written {
+        command: 0x01,
+        data: d.to_vec(),
+    };
+    let (s, _) = signal();
+    let (_side, receiver) = Ctca::side(s);
+    let shared = Shared {
+        endpoint: Endpoint {
+            bind: "127.0.0.1".parse().unwrap(),
+            lport: 1,
+            partner: "127.0.0.1:2".parse().unwrap(),
+            device: 0x500,
+        },
+        receiver,
+        tell: Box::new(|_| {}),
+        inbound: AtomicU64::new(0),
+        accepted: AtomicU64::new(0),
+        kept: Arc::new(Room::new(1)),
+        outbound: Outbound::default(),
+    };
+    let mut next = Next::default();
+    for m in [
+        Message::Event(written(b"0"), 0),
+        Message::Renew(1, vec![latch(true), written(b"1")]),
+        Message::Event(latch(false), 0),
+        Message::Event(written(b"2"), 0),
+        Message::Void,
+        Message::Event(written(b"3"), 0),
+    ] {
+        next.take(&shared, m);
+    }
+    assert_eq!(
+        next.events(vec![latch(false), written(b"3")]),
+        [latch(true), latch(false), written(b"3")]
+    );
+}

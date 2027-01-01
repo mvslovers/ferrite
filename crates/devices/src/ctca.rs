@@ -276,10 +276,18 @@ pub trait Link: Send {
         None
     }
 
+    /// Delivers this side's halt or reset, `event`. It ended a command of
+    /// this side that waited (`own`), and one of the other side's
+    /// (`theirs`).
+    fn end(&self, event: Event, _own: bool, _theirs: bool) {
+        self.send(event);
+    }
+
     /// Whether this side answers the other side's asks (D176, the
     /// listening side of two Ferrites): its events are then sent while its
     /// state is locked, which the answer needs too, so that an answer
-    /// never overtakes this side's own command that it answers by. The
+    /// never overtakes this side's own command that it answers by. Also of a
+    /// link that puts its greeting between them ([`Receiver::greet`]). The
     /// link's [`Self::send`] must not wait.
     fn answers(&self) -> bool {
         false
@@ -468,6 +476,14 @@ impl Side {
             }
     }
 
+    /// The waiting command has ended ([`Self::ended`]) in a way that the
+    /// other side knows of: it is not to be told of it again. Not a Write
+    /// that a Read has met and whose data may not have arrived.
+    fn over(&self) -> bool {
+        let write = matches!(self.waits, Some(Waits::Write(_)));
+        self.ended() && (!write || self.disconnected || self.taken.is_some())
+    }
+
     /// This side has no command outstanding, to which the other side's
     /// command gives attention ([CTCA] pp. 5, 11): none waits, or the one
     /// that waits has had its ending, which on the one adapter comes with
@@ -590,7 +606,17 @@ pub struct Receiver {
 impl Receiver {
     /// Delivers an event of the other side and signals this side.
     pub fn receive(&self, event: Event) {
-        self.side.lock().unwrap().receive(event);
+        self.receive_then(event, || ());
+    }
+
+    /// [`Self::receive`], and calls `then` while this side's state is still
+    /// locked: of a link that [`Link::answers`], each event of a command is
+    /// sent before the event came, or after `then`.
+    pub fn receive_then(&self, event: Event, then: impl FnOnce()) {
+        let mut side = self.side.lock().unwrap();
+        side.receive(event);
+        then();
+        drop(side);
         (self.signal)();
     }
 
@@ -612,9 +638,17 @@ impl Receiver {
     /// What a new other side must learn of this one when a connection is
     /// made: this side's latch and the command it has outstanding.
     pub fn greeting(&self) -> Vec<Event> {
+        self.greet(|greeting| greeting)
+    }
+
+    /// Gives `take` the [`Self::greeting`] while this side's state is
+    /// locked: of a link that [`Link::answers`], each event of a command is
+    /// either sent before, and the greeting has what came of it, or after.
+    pub fn greet<T>(&self, take: impl FnOnce(Vec<Event>) -> T) -> T {
         let s = self.side.lock().unwrap();
         let mut v = vec![Event::Extended(s.latch)];
         match s.waits {
+            _ if s.over() => {}
             Some(Waits::Write(command)) => v.push(match &s.shipped {
                 Some(data) => Event::Written {
                     command,
@@ -639,7 +673,7 @@ impl Receiver {
             }),
             None => {}
         }
-        v
+        take(v)
     }
 }
 
@@ -673,6 +707,19 @@ impl Ctca {
 
     fn state(&self) -> MutexGuard<'_, Side> {
         self.side.lock().unwrap()
+    }
+
+    /// This side's halt or reset, `event`: `change` makes it of the state.
+    fn end(&self, event: Event, change: impl FnOnce(&mut Side)) {
+        let mut s = self.state();
+        let own = s.waits.is_some() || s.control == Control::Uncleared;
+        let theirs = s.other.is_some();
+        change(&mut s);
+        // Its place is among the events of the commands.
+        if !self.link.answers() {
+            drop(s);
+        }
+        self.link.end(event, own, theirs);
     }
 }
 
@@ -841,8 +888,7 @@ impl Device for Ctca {
     /// HALT I/O or HALT DEVICE: this side's command ends with channel end
     /// and device end, the other side's with unit check ([CTCA] p. 11).
     fn halt(&mut self) -> u8 {
-        {
-            let mut s = self.state();
+        self.end(Event::Disconnect, |s| {
             s.waits = None;
             s.shipped = None;
             s.taken = None;
@@ -851,8 +897,7 @@ impl Device for Ctca {
             s.terminate();
             // Not ready to the other side in extended mode (D165).
             s.reset = s.extended();
-        }
-        self.link.send(Event::Disconnect);
+        });
         END
     }
 
@@ -870,8 +915,7 @@ impl Device for Ctca {
     /// halted"; "the normal initial status for that command is sent";
     /// D174).
     fn halted(&mut self) {
-        {
-            let mut s = self.state();
+        self.end(Event::Disconnect, |s| {
             s.attention = false;
             // The attention presented, which this side's I/O address
             // keeps, is no longer held ([`Device::still_holds`]).
@@ -880,8 +924,7 @@ impl Device for Ctca {
             let extended = s.extended();
             s.reset = extended;
             s.halt_status = !extended || control;
-        }
-        self.link.send(Event::Disconnect);
+        });
     }
 
     /// Status this side presented and its I/O address keeps: an
@@ -937,8 +980,7 @@ impl Device for Ctca {
     /// this side is not ready to the other while the other's latch keeps
     /// extended mode ([CTCA] p. 11).
     fn reset(&mut self) {
-        {
-            let mut s = self.state();
+        self.end(Event::Reset, |s| {
             let still_extended = s.other_latch;
             // What the link is stays: how much a Write ships ahead, and
             // whether this side yields when commands cross (D173).
@@ -950,8 +992,7 @@ impl Device for Ctca {
                 ..Side::default()
             };
             s.reset = still_extended;
-        }
-        self.link.send(Event::Reset);
+        });
     }
 }
 
