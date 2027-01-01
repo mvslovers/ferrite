@@ -3033,4 +3033,98 @@ mod tests {
             }]
         );
     }
+
+    /// Blocks back to back over CTCE: the next frame of the other side comes
+    /// before this side's channel has asked what became of its command.
+    #[test]
+    fn the_next_command_leaves_a_block_that_has_come() {
+        let written = |data: &[u8]| Event::Written {
+            command: 0x01,
+            data: data.to_vec(),
+        };
+        let read = |count| Event::Outstanding {
+            command: 0x02,
+            count: Some(count),
+        };
+        // The Read's block, then the next Write's.
+        let (mut x, wire, sent) = ahead(64);
+        let mut rx = Run::new();
+        assert!(waits(&rx.start(&mut x, 0x02, SLI, 3, &[0; 3])));
+        assert!(x.waiting());
+        wire.receive(written(b"ONE"));
+        wire.receive(written(b"TWO"));
+        // The Read has its block: it is not announced again.
+        assert_eq!(wire.greeting(), [Event::Extended(false)]);
+        assert_eq!(rx.resume(&mut x), Some((END, 0)));
+        assert_eq!(rx.bytes(3), b"ONE");
+        assert_eq!(x.status(), Some(unit::ATTENTION));
+        sent.lock().unwrap().clear();
+        assert_eq!(completed(rx.start(&mut x, 0x02, SLI, 3, &[0; 3])), (END, 0));
+        assert_eq!(rx.bytes(3), b"TWO");
+        assert_eq!(
+            *sent.lock().unwrap(),
+            [Event::Taken {
+                command: 0x02,
+                count: 3,
+            }]
+        );
+        // The Read that takes the Write, then the next Read.
+        let (mut x, wire, sent) = ahead(64);
+        let mut rx = Run::new();
+        assert!(waits(&rx.start(&mut x, 0x01, SLI, 3, b"ONE")));
+        assert!(x.waiting());
+        wire.receive(read(3));
+        wire.receive(read(4));
+        // A new connection carries the block again: it may not have arrived.
+        assert_eq!(wire.greeting(), [Event::Extended(false), written(b"ONE")]);
+        assert_eq!(rx.resume(&mut x), Some((END, 0)));
+        sent.lock().unwrap().clear();
+        assert_eq!(completed(rx.start(&mut x, 0x01, SLI, 3, b"TWO")), (END, 0));
+        assert_eq!(*sent.lock().unwrap(), [Event::Data(b"TWO".to_vec())]);
+    }
+
+    /// A Read or Write that has moved its data has ended on both sides: a
+    /// halt or reset of the other side after it leaves it so, and shows in
+    /// the sense byte of the next command.
+    #[test]
+    fn a_halt_after_the_data_leaves_the_command() {
+        for (extended, end) in [
+            (false, Event::Disconnect),
+            (true, Event::Disconnect),
+            (true, Event::Reset),
+        ] {
+            for write in [false, true] {
+                let (mut x, wire, _) = ahead(64);
+                let mut rx = Run::new();
+                if extended {
+                    assert_eq!(completed(rx.start(&mut x, 0xC3, SLI, 1, &[])), (END, 0));
+                }
+                if write {
+                    assert!(waits(&rx.start(&mut x, 0x01, SLI, 3, b"ONE")));
+                    assert!(x.waiting());
+                    wire.receive(Event::Taken {
+                        command: 0x02,
+                        count: 3,
+                    });
+                } else {
+                    assert!(waits(&rx.start(&mut x, 0x02, SLI, 3, &[0; 3])));
+                    assert!(x.waiting());
+                    wire.receive(Event::Written {
+                        command: 0x01,
+                        data: b"ONE".to_vec(),
+                    });
+                }
+                wire.receive(end.clone());
+                let what = format!("extended {extended}, write {write}, {end:?}");
+                assert_eq!(rx.resume(&mut x), Some((END, 0)), "{what}");
+                if !write {
+                    assert_eq!(rx.bytes(3), b"ONE", "{what}");
+                }
+                if extended {
+                    let next = completed(rx.start(&mut x, 0x02, SLI, 3, &[0; 3]));
+                    assert_eq!(next, (unit::UNIT_CHECK, 0), "{what}");
+                }
+            }
+        }
+    }
 }

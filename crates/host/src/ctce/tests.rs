@@ -574,6 +574,152 @@ fn a_connection_begins_with_what_the_partner_has_not() {
     );
 }
 
+/// A halt or reset of this side while there is no connection: the command that
+/// it ended is not sent, a block whose Write had ended is, and the partner
+/// that knew nothing of it, and had no command, does not learn of the halt,
+/// which would end the command it began since.
+#[test]
+fn a_command_that_this_side_halted_is_not_sent() {
+    let latch = |on| Event::Extended(on);
+    let written = |d: &[u8]| Event::Written {
+        command: 0x01,
+        data: d.to_vec(),
+    };
+    let next = |greeting: Option<&[Event]>, events: &[Event]| Next {
+        renewed: true,
+        greeting: greeting.map(<[Event]>::to_vec),
+        events: events.to_vec(),
+    };
+    let none: &[Event] = &[];
+    let (halt, reset) = (Event::Disconnect, Event::Reset);
+    let waits = [latch(true), written(b"1")];
+    let cases = [
+        // It waited when the partner came.
+        (
+            Some(&waits[..]),
+            vec![],
+            &halt,
+            true,
+            false,
+            vec![latch(true)],
+            vec![],
+        ),
+        // It began since; the one before had ended.
+        (
+            Some(&waits[..]),
+            vec![written(b"2")],
+            &halt,
+            true,
+            false,
+            waits.to_vec(),
+            vec![],
+        ),
+        // The partner had a command, which the halt ends.
+        (
+            Some(&waits[..]),
+            vec![],
+            &halt,
+            true,
+            true,
+            vec![latch(true)],
+            vec![halt.clone()],
+        ),
+        // A reset takes the latch along.
+        (
+            Some(&waits[..]),
+            vec![latch(true)],
+            &reset,
+            true,
+            false,
+            vec![latch(false)],
+            vec![],
+        ),
+        // The partner has the command that waited: it learns of the halt.
+        (None, vec![], &halt, true, false, vec![], vec![halt.clone()]),
+        (
+            None,
+            vec![written(b"2")],
+            &halt,
+            true,
+            false,
+            vec![],
+            vec![],
+        ),
+        // No command was ended.
+        (
+            None,
+            vec![written(b"2")],
+            &halt,
+            false,
+            false,
+            vec![],
+            vec![written(b"2"), halt.clone()],
+        ),
+        (
+            Some(&waits[..]),
+            vec![],
+            &halt,
+            false,
+            false,
+            waits.to_vec(),
+            vec![],
+        ),
+    ];
+    for (i, (greeting, events, event, own, theirs, left, sent)) in cases.into_iter().enumerate() {
+        let mut n = next(greeting, &events);
+        n.end(event.clone(), own, theirs);
+        assert_eq!(n.greeting.as_deref().unwrap_or(none), left, "{i}");
+        assert_eq!(n.events, sent, "{i}");
+    }
+}
+
+/// The same on the wire: a Write is halted before the partner is reached,
+/// whose Read then gets the next one.
+#[test]
+fn a_halted_write_gives_way_to_the_next() {
+    let (lport, port) = (free_port(), free_port());
+    let endpoint = Endpoint {
+        bind: "127.0.0.1".parse().unwrap(),
+        lport,
+        partner: SocketAddr::new("127.0.0.1".parse().unwrap(), port),
+        device: 0x500,
+    };
+    let (s, _) = signal();
+    let (side, receiver) = Ctca::side(s);
+    let (tx, notes) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let tell = move |note| drop(tx.lock().unwrap().send(note));
+    let mut x = Ctca::new(link(endpoint, receiver, tell), side);
+    let hello = Hello {
+        flags: ctce::FIRST,
+        port,
+        address: [127, 0, 0, 1],
+        device: 0x500,
+    };
+    let mut ours = reach(lport);
+    ours.write_all(&hello.encode()).unwrap();
+    while !matches!(
+        notes.recv_timeout(Duration::from_secs(10)).unwrap(),
+        Note::Accepted(_)
+    ) {}
+    // The greeting is taken right after that.
+    thread::sleep(Duration::from_millis(50));
+    assert_eq!(x.execute(0x01, &mut Plain::new(b"OLD!", 4)), 0);
+    Device::halt(&mut x);
+    ours.write_all(&frame(&Event::Outstanding {
+        command: 0x02,
+        count: Some(4),
+    }))
+    .unwrap();
+    until(|| x.status() == Some(unit::ATTENTION));
+    assert_eq!(x.execute(0x01, &mut Plain::new(b"NEW!", 4)), END);
+    let partner = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let mut out = accept(&partner);
+    hello_of(&mut out);
+    let (h, d) = next(&mut out);
+    assert_eq!(ctce::decode(&h, d), Some(Event::Data(b"NEW!".to_vec())));
+}
+
 /// A partner that comes again is reset before the new connection to it is
 /// made: that ended the Write, and the partner does not get its block.
 #[test]
