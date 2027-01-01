@@ -82,14 +82,21 @@ fn receiver() -> (TcpListener, Endpoint) {
 
 /// The next connection of the punch.
 fn next(listener: &TcpListener) -> TcpStream {
+    accepted(listener).unwrap()
+}
+
+/// The next connection of the punch, or an error of a connection that was
+/// reset before it was accepted here: macOS takes no option for one then
+/// (EINVAL), while on Linux only its read fails.
+fn accepted(listener: &TcpListener) -> std::io::Result<TcpStream> {
     listener.set_nonblocking(true).unwrap();
     let end = Instant::now() + SOON;
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
-                stream.set_nonblocking(false).unwrap();
-                stream.set_read_timeout(Some(SOON)).unwrap();
-                return stream;
+                stream.set_nonblocking(false)?;
+                stream.set_read_timeout(Some(SOON))?;
+                return Ok(stream);
             }
             Err(_) => assert!(Instant::now() < end, "no connection"),
         }
@@ -548,7 +555,8 @@ fn a_reset_breaks_a_deck_off() {
     // The connection that was made for the first may serve the second, or
     // it was reset, without a card.
     let mut got = String::new();
-    if next(&listener).read_to_string(&mut got).is_err() {
+    let read = accepted(&listener).and_then(|mut s| s.read_to_string(&mut got));
+    if read.is_err() {
         assert_eq!(got, "");
         got = whole(next(&listener));
     }
