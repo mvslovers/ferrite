@@ -608,9 +608,9 @@ impl<N: Fn(Note)> Far<N> {
     }
 
     /// Whether a program drives the line ([`Station::driven`]), or is to
-    /// learn of a loss.
+    /// learn of a loss. Not after its signoff, whatever is still to come.
     fn driven(&self) -> bool {
-        self.broken.is_some() || self.station.driven(self.now())
+        (self.broken.is_some() && !self.station.signed_off()) || self.station.driven(self.now())
     }
 
     /// Listens on `lport` while a program drives the line

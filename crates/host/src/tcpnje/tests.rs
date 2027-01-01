@@ -2413,6 +2413,30 @@ fn a_partner_that_goes_leaves_its_records() {
     }
 }
 
+/// The partner goes, this side's write breaks, and the guest signs off with
+/// records unread: as after any signoff nothing is listened on.
+#[test]
+fn a_signoff_after_a_write_that_broke_ends_the_listening() {
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (l, mut d, lport, notes) = far_station(other.local_addr().unwrap());
+    let mut p = partner_signed_on(&other, &l, &mut d, &notes);
+    for k in 0..2 * WAITING {
+        p.send(&block(&[nje(0x80 | (k % 16) as u8, 0x9A, 0x80, &[1])]));
+    }
+    thread::sleep(Duration::from_millis(300));
+    drop(p);
+    let listens = || TcpStream::connect(("127.0.0.1", lport)).is_ok();
+    // The write after the partner's reset breaks.
+    until(|| {
+        transmit(&mut d, &i_record());
+        thread::sleep(Duration::from_millis(50));
+        matches!(notes.try_recv(), Ok(Note::Lost(_)))
+    });
+    assert!(listens());
+    transmit(&mut d, &SIGNOFF);
+    until(|| !listens());
+}
+
 /// Both sides write before they read, short and long records in turn: none
 /// waits for the other for good.
 #[test]

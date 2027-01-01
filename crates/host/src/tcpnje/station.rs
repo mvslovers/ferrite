@@ -465,6 +465,11 @@ impl Station {
                 || self.turned.is_some_and(|t| now < t + DRIVEN))
     }
 
+    /// Whether the guest has signed off, and sent no SOH ENQ since.
+    pub fn signed_off(&self) -> bool {
+        self.off
+    }
+
     /// Whether this side is connecting.
     pub fn connecting(&self) -> bool {
         self.link == Link::Connecting
