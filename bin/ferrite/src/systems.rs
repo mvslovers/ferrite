@@ -69,7 +69,7 @@ usage: ferrite cpc new <name> --template <template> [--dir <directory>] [<ports>
        ferrite cpc list
        ferrite cpc check <name|cpc-directory>
        ferrite cpc recipes   (ferrite systems)
-       ferrite cpc <cpc-directory> [--reset <profile>] [--iocds <slot>] [--as-built]
+       ferrite cpc <name|cpc-directory> [--reset <profile>] [--iocds <slot>] [--as-built]
                        (the CPC's process, which ferrite se starts)
 
 <hardware>: the machine, and each option for a device as often as needed:
@@ -664,7 +664,7 @@ fn cpcs(args: &[String]) -> Result<ExitCode, String> {
 }
 
 /// `ferrite cpc new ...`, `ferrite cpc list`, `ferrite cpc check ...` and
-/// `ferrite cpc recipes`; `None` for the CPC process's `ferrite cpc <cpc-directory>`.
+/// `ferrite cpc recipes`; `None` for the CPC process's `ferrite cpc <name|cpc-directory>`.
 pub fn command(args: &[String]) -> Option<Result<ExitCode, String>> {
     match args.first().map(String::as_str) {
         Some("new") => Some(new(&args[1..])),

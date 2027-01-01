@@ -64,7 +64,7 @@ fn a_directory_here_wins_over_a_name() {
     std::fs::write(cpcs.join("tk5/cpc.toml"), "there = 1\n").unwrap();
     let own = here.join("tk5/cpc.toml");
     std::fs::write(&own, "here = 1\n").unwrap();
-    for command in [&["run"][..], &["se"], &["cpc", "check"]] {
+    for command in [&["run"][..], &["se"], &["cpc"], &["cpc", "check"]] {
         let said = |name| refused(&here, &home, &[command, &[name]].concat());
         let text = said("tk5");
         assert!(text.contains("`here`"), "{command:?}: {text}");
@@ -75,7 +75,7 @@ fn a_directory_here_wins_over_a_name() {
         assert!(text.contains(&bare), "{command:?}: {text}");
         assert_eq!(
             text.contains("FE0845I CPC bare: "),
-            command == ["se"],
+            command == ["se"] || command == ["cpc"],
             "{command:?}: {text}"
         );
         // Neither here nor there; and a path is never a name.
@@ -98,7 +98,7 @@ fn a_directory_here_wins_over_a_name() {
 
     // The one here is no CPC directory: the other is named, not taken.
     std::fs::remove_file(&own).unwrap();
-    for command in [&["run"][..], &["se"], &["cpc", "check"]] {
+    for command in [&["run"][..], &["se"], &["cpc"], &["cpc", "check"]] {
         let text = refused(&here, &home, &[command, &["tk5"]].concat());
         assert!(
             text.contains(&format!(

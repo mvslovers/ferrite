@@ -38,6 +38,7 @@ What is new in each version of Ferrite, the latest first. Versions follow
 
 ### Changed
 
+- `ferrite cpc` takes a CPC by its name, as `ferrite run` and `ferrite se` do.
 - The SE API and `ferritectl devices` show a display as ready only once the
   program can write to it, no longer while its client still negotiates.
   `session` tells which displays are free.
