@@ -496,6 +496,7 @@ dependencies = [
  "ferrite-se",
  "ferrite-se-api",
  "ferrite-system",
+ "rustix",
  "serde",
  "serde_json",
  "socket2",

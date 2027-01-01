@@ -83,6 +83,8 @@ fn a_server_without_a_descriptor_waits() {
     let socket = || socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None);
     let to_link = socket().unwrap();
     let waiting = socket().unwrap();
+    let notes = Arc::new(Mutex::new(Vec::new()));
+    let to = Arc::clone(&notes);
     let _link = ctce::link(
         ctce::Endpoint {
             bind: "127.0.0.1".parse().unwrap(),
@@ -91,7 +93,7 @@ fn a_server_without_a_descriptor_waits() {
             device: 0x500,
         },
         receiver,
-        |_| {},
+        move |note| to.lock().unwrap().push(note),
     );
     thread::sleep(Duration::from_millis(300));
     let mut files = Vec::new();
@@ -104,12 +106,18 @@ fn a_server_without_a_descriptor_waits() {
 
     let mut registry = Registry::default();
     registry.add(0x240, None, None);
-    let (events, _received) = channel::<Event>();
+    let (events, received) = channel::<Event>();
+    let (tell, told) = channel::<String>();
+    let tells = || {
+        let tell = tell.clone();
+        move |text| tell.send(text).unwrap()
+    };
     server::serve(displays.0, Arc::new(Mutex::new(registry)), events);
     took.push(("the 3270 displays", cpu_of_a_second()));
     teletype::serve(
         teletypes.0,
         vec![(line(), Station::Teletype(Terminal::default()))],
+        tells(),
     );
     took.push(("the telnet lines", cpu_of_a_second()));
     bsc::serve(
@@ -118,11 +126,29 @@ fn a_server_without_a_descriptor_waits() {
             listen: vec![bsc_line.0],
             ..Default::default()
         },
+        tells(),
     );
     took.push(("a BSC line", cpu_of_a_second()));
     for (who, time) in &took {
         assert!(*time < Duration::from_millis(300), "{who}: {took:?}");
     }
+
+    // Each tells it, and once, however often it tries.
+    let ports = received.try_iter().map(|e| match e {
+        Event::Port { text } => text,
+        e => panic!("{e:?}"),
+    });
+    let texts: Vec<String> = ports.chain(told.try_iter()).collect();
+    assert_eq!(texts.len(), 3, "{texts:?}");
+    for text in &texts {
+        assert!(text.contains("connections cannot be accepted ("), "{text}");
+    }
+    let server = format!("the TN3270 server on {}: ", displays.1);
+    assert!(texts[0].starts_with(&server), "{texts:?}");
+    let notes = notes.lock().unwrap();
+    let of_link = |n: &&ctce::Note| matches!(n, ctce::Note::NotAccepted(_));
+    assert_eq!(notes.iter().filter(of_link).count(), 1, "{notes:?}");
+    drop(notes);
 
     drop(files);
     // The telnet negotiation, the lines' answer to a call that nobody takes.

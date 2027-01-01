@@ -1082,7 +1082,7 @@ impl Partner {
 }
 
 fn far_station(partner: SocketAddr) -> (Arc<Line>, Ibm2703, u16, std::sync::mpsc::Receiver<Note>) {
-    far_station_with(partner, SILENT, UNUSED, || false)
+    far_station_with(partner, Times::default(), || false)
 }
 
 /// [`far_station`], with the times after which a partner not heard has
@@ -1090,8 +1090,7 @@ fn far_station(partner: SocketAddr) -> (Arc<Line>, Ibm2703, u16, std::sync::mpsc
 /// whether every CPU is stopped.
 fn far_station_with(
     partner: SocketAddr,
-    silent: Duration,
-    unused: Duration,
+    times: Times,
     stopped: impl Fn() -> bool + Send + Sync + 'static,
 ) -> (Arc<Line>, Ibm2703, u16, std::sync::mpsc::Receiver<Note>) {
     let signal: Signal = Arc::new(|| {});
@@ -1112,8 +1111,7 @@ fn far_station_with(
         move |note| {
             let _ = tx.send(note);
         },
-        silent,
-        unused,
+        times,
     );
     (l, d, lport, rx)
 }
@@ -1714,7 +1712,11 @@ fn the_partner_opens_the_link() {
 fn a_partner_that_opens_the_link_anew() {
     let nobody = SocketAddr::from(([127, 0, 0, 1], free_port()));
     let silent = Duration::from_millis(600);
-    let (l, mut d, lport, notes) = far_station_with(nobody, silent, UNUSED, || false);
+    let times = Times {
+        silent,
+        ..Times::default()
+    };
+    let (l, mut d, lport, notes) = far_station_with(nobody, times, || false);
     until(|| l.connected());
     assert_eq!(command(&mut d, 0x27, &[], 1).0, END);
     assert_eq!(write(&mut d, &[SOH, ENQ]), END);
@@ -2063,8 +2065,12 @@ fn a_line_no_program_drives_gives_its_connection_up() {
     let other = TcpListener::bind("127.0.0.1:0").unwrap();
     let stopped = Arc::new(AtomicBool::new(false));
     let all = Arc::clone(&stopped);
+    let times = Times {
+        unused: LIMIT,
+        ..Times::default()
+    };
     let (l, mut d, lport, notes) =
-        far_station_with(other.local_addr().unwrap(), SILENT, LIMIT, move || {
+        far_station_with(other.local_addr().unwrap(), times, move || {
             all.load(Ordering::Acquire)
         });
     let next = || notes.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -2513,8 +2519,12 @@ fn a_dead_program_ends_a_write_to_a_partner_that_does_not_read() {
     let other = TcpListener::bind("127.0.0.1:0").unwrap();
     let stopped = Arc::new(AtomicBool::new(true));
     let all = Arc::clone(&stopped);
+    let times = Times {
+        unused: LIMIT,
+        ..Times::default()
+    };
     let (l, mut d, lport, notes) =
-        far_station_with(other.local_addr().unwrap(), SILENT, LIMIT, move || {
+        far_station_with(other.local_addr().unwrap(), times, move || {
             all.load(Ordering::Acquire)
         });
     let p = partner_signed_on(&other, &l, &mut d, &notes);
@@ -2531,6 +2541,130 @@ fn a_dead_program_ends_a_write_to_a_partner_that_does_not_read() {
         assert!(Instant::now() < end, "the station listens");
         thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// A write that stands while a program drives the line is given up, also if
+/// the partner sends nothing; the time does not run while every CPU is
+/// stopped.
+#[test]
+fn a_write_that_stands_is_given_up() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    const LIMIT: Duration = Duration::from_secs(2);
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let stopped = Arc::new(AtomicBool::new(true));
+    let all = Arc::clone(&stopped);
+    let times = Times {
+        standing: LIMIT,
+        ..Times::default()
+    };
+    let (l, mut d, _, notes) = far_station_with(other.local_addr().unwrap(), times, move || {
+        all.load(Ordering::Acquire)
+    });
+    let p = partner_signed_on(&other, &l, &mut d, &notes);
+    narrow(&p);
+    write_until_stuck(&l, &mut d);
+    // The guest writes on: a host may take the rest of a write late, and then
+    // the next one stands.
+    let record = nje(0x90, 0x9A, 0x80, &vec![0xC1; 60_000]);
+    let mut noted = |time| {
+        let end = Instant::now() + time;
+        loop {
+            transmit(&mut d, &record);
+            match notes.recv_timeout(Duration::from_millis(100)) {
+                Ok(note) => return Some(note),
+                Err(_) if Instant::now() >= end => return None,
+                Err(_) => {}
+            }
+        }
+    };
+    assert_eq!(noted(2 * LIMIT), None);
+    stopped.store(false, Ordering::Release);
+    let why = "the partner has not read for 2 s";
+    assert_eq!(
+        noted(LIMIT + Duration::from_secs(20)),
+        Some(Note::Lost(why.into()))
+    );
+}
+
+/// A partner that reads slowly but on keeps the link, however long this side
+/// has more to write.
+#[test]
+fn a_partner_that_reads_slowly_keeps_the_link() {
+    const LIMIT: Duration = Duration::from_secs(2);
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let times = Times {
+        standing: LIMIT,
+        ..Times::default()
+    };
+    let (l, mut d, _, notes) = far_station_with(other.local_addr().unwrap(), times, move || false);
+    let mut p = partner_signed_on(&other, &l, &mut d, &notes);
+    narrow(&p);
+    write_until_stuck(&l, &mut d);
+    let end = Instant::now() + 3 * LIMIT;
+    let reads = thread::spawn(move || {
+        p.s.set_read_timeout(Some(LIMIT)).unwrap();
+        let mut buf = vec![0; 1 << 15];
+        while Instant::now() < end {
+            p.s.read_exact(&mut buf).unwrap();
+            thread::sleep(Duration::from_millis(100));
+        }
+        p
+    });
+    let record = nje(0x90, 0x9A, 0x80, &vec![0xC1; 60_000]);
+    while Instant::now() < end {
+        transmit(&mut d, &record);
+        let _ = l.unacted(Instant::now() + Duration::from_millis(50));
+    }
+    let _p = reads.join().unwrap();
+    assert_eq!(notes.try_recv().ok(), None);
+}
+
+/// Connections that send no OPEN are closed for the ones that come, and the
+/// partner that sends one has the link.
+#[test]
+fn silent_connections_do_not_keep_the_partner_out() {
+    let nobody = "127.0.0.1:1".parse().unwrap();
+    let (l, mut d, lport, notes) = far_station(nobody);
+    until(|| l.connected());
+    assert_eq!(command(&mut d, 0x27, &[], 1).0, END);
+    assert_eq!(write(&mut d, &[SOH, ENQ]), END);
+    let next = || notes.recv_timeout(Duration::from_secs(5)).unwrap();
+    // Not while this side still calls: then an OPEN gets NAK.
+    let (mut listening, mut called) = (false, false);
+    while !listening || !called {
+        match next() {
+            Note::Listening => listening = true,
+            Note::Unreachable(_) => called = true,
+            _ => {}
+        }
+    }
+    let silent: Vec<TcpStream> = (0..=OPENINGS)
+        .map(|_| TcpStream::connect(("127.0.0.1", lport)).unwrap())
+        .collect();
+    let first = silent[0].local_addr().unwrap();
+    loop {
+        if let Note::Silent(from, _) = next() {
+            assert_eq!(from, first);
+            break;
+        }
+    }
+    let wait = Some(Duration::from_secs(5));
+    silent[0].set_read_timeout(wait).unwrap();
+    assert_eq!((&silent[0]).read(&mut [0]).unwrap(), 0);
+    let mut partner = TcpStream::connect(("127.0.0.1", lport)).unwrap();
+    let open = Control {
+        kind: Kind::Open,
+        rhost: n("THERE"),
+        rip: [127, 0, 0, 1],
+        ohost: n("HERE"),
+        oip: [127, 0, 0, 1],
+        reason: 0,
+    };
+    partner.write_all(&open.encode()).unwrap();
+    partner.set_read_timeout(wait).unwrap();
+    let mut answer = [0; CONTROL];
+    partner.read_exact(&mut answer).unwrap();
+    assert_eq!(Control::decode(&answer).unwrap().kind, Kind::Ack);
 }
 
 /// A connection that this side takes for lost is closed: its partner is not

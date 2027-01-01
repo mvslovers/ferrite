@@ -13,7 +13,7 @@
 //!   ([`ctce::RENEWED`]). This side's hello says so too while an accepted
 //!   connection is up. A renewed connection's predecessor is left open
 //!   until the partner closes it: Hercules keeps its own, and takes the
-//!   close of an old connection as a loss and initializes its device
+//!   close of one that it accepted as a loss and initializes its device
 //!   again ([REC]).
 //! - A new connection of this side announces its waiting command and
 //!   extended mode if its latch is set (the greeting of
@@ -38,8 +38,10 @@ use std::time::{Duration, Instant};
 use ferrite_devices::ctca::{Event, Link, Receiver};
 use ferrite_devices::ctce::{self, HEADER, Hello, MAX_DATA};
 
-use crate::listen::accept;
+use crate::listen::Door;
 use crate::outbound::Outbound;
+use crate::room::{Room, Stay};
+use crate::tcpnje::keepalive;
 
 /// Where a side is and whom it talks to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,8 +75,13 @@ pub enum Note {
     /// A connection from this address was closed: its hello gave this
     /// port, not the partner's.
     Refused(SocketAddr, u16),
+    /// A connection from this address, without its hello, was closed to
+    /// make room for another (why).
+    Silent(SocketAddr, String),
     /// A connection was lost (which, and why).
     Lost(String),
+    /// `lport` can take no connection (why).
+    NotAccepted(String),
     /// `lport` cannot be listened on (why); tried again every [`RETRY`].
     NoListen(String),
 }
@@ -83,7 +90,7 @@ impl Note {
     /// Whether the operator is warned (FE0218W) rather than told
     /// (FE0217I).
     pub fn warning(&self) -> bool {
-        matches!(self, Self::Refused(..) | Self::Lost(_) | Self::NoListen(_))
+        !matches!(self, Self::Listening | Self::Connected | Self::Accepted(_))
     }
 
     /// The text of the message about `at`.
@@ -97,6 +104,10 @@ impl Note {
                 "CTCE connection from {from} on {local} closed: its port is {port}, not {}",
                 partner.port()
             ),
+            Self::Silent(from, why) => {
+                format!("CTCE connection from {from} on {local}, without its hello, closed: {why}")
+            }
+            Self::NotAccepted(why) => format!("CTCE on {local}: {why}"),
             Self::Lost(why) => format!("CTCE connection with {partner} lost: {why}"),
             Self::NoListen(why) => format!(
                 "CTCE cannot listen on {local} ({why}); trying again every {} s",
@@ -114,6 +125,14 @@ const CALL_AGAIN: Duration = Duration::from_secs(1);
 
 /// How long an accepted connection may take for its hello.
 const HELLO_WAIT: Duration = Duration::from_secs(10);
+
+/// The connections without a hello there is room for.
+const HELLOS: usize = 16;
+
+/// The accepted connections with a hello at most. A Hercules leaves the ones
+/// it made before open and does not notice the close of one (tried with 24
+/// renewals); only the last is in use.
+const ACCEPTED: usize = 16;
 
 enum Message {
     /// An event of this side for the partner, and the bytes of its frame
@@ -134,6 +153,8 @@ struct Shared {
     inbound: AtomicU64,
     /// The number of the last accepted connection.
     accepted: AtomicU64,
+    /// The accepted connections, the one in use and the ones before it.
+    kept: Arc<Room>,
     /// What the sending thread has to write.
     outbound: Outbound,
 }
@@ -179,6 +200,7 @@ pub fn link(
         tell: Box::new(tell),
         inbound: AtomicU64::new(0),
         accepted: AtomicU64::new(0),
+        kept: Arc::new(Room::new(ACCEPTED)),
         outbound: Outbound::default(),
     });
     (shared.tell)(Note::Listening);
@@ -215,21 +237,42 @@ fn listen(shared: &Arc<Shared>, tx: &Sender<Message>) {
     };
     // Kept over an error: closing it would reset the partner's waiting
     // connections, and another could take its descriptor or its port.
+    let teller = Arc::clone(shared);
+    let mut door = Door::new(listener, move |why| (teller.tell)(Note::NotAccepted(why)));
+    let room = Arc::new(Room::new(HELLOS));
     loop {
-        let (stream, from) = accept(&listener);
+        let (stream, from) = door.accept();
+        let (stay, closed) = match room.enter(&stream, from) {
+            Ok(entered) => entered,
+            Err(e) => {
+                door.failed(&e);
+                continue;
+            }
+        };
+        if let Some(c) = closed {
+            (shared.tell)(Note::Silent(c.from, c.why()));
+        }
         let (shared, tx) = (Arc::clone(shared), tx.clone());
         let _ = thread::Builder::new()
             .name("ctce reader".into())
-            .spawn(move || accepted(&shared, &tx, stream, from));
+            .spawn(move || accepted(&shared, &tx, stream, from, stay));
     }
 }
 
 /// An accepted connection: its hello, then the partner's frames until it
 /// ends.
-fn accepted(shared: &Shared, tx: &Sender<Message>, mut stream: TcpStream, from: SocketAddr) {
+fn accepted(
+    shared: &Shared,
+    tx: &Sender<Message>,
+    stream: TcpStream,
+    from: SocketAddr,
+    stay: Stay,
+) {
     let mut h = [0u8; HEADER];
-    let _ = stream.set_read_timeout(Some(HELLO_WAIT));
-    if stream.read_exact(&mut h).is_err() {
+    let first = stay
+        .first(&stream, Instant::now() + HELLO_WAIT)
+        .read_exact(&mut h);
+    if first.is_err() {
         let _ = stream.shutdown(Shutdown::Both);
         return;
     }
@@ -239,14 +282,22 @@ fn accepted(shared: &Shared, tx: &Sender<Message>, mut stream: TcpStream, from: 
         (shared.tell)(Note::Refused(from, hello.port));
         return;
     }
-    let _ = stream.set_read_timeout(None);
+    drop(stay);
+    // The old ones of a partner that is gone without a word end so.
+    let _ = keepalive(&stream);
+    // With too many the oldest is closed, which is not the one in use: that
+    // is the last.
+    let Ok((kept, _)) = shared.kept.enter(&stream, from) else {
+        let _ = stream.shutdown(Shutdown::Both);
+        return;
+    };
     let number = shared.accepted.fetch_add(1, Ordering::SeqCst) + 1;
     shared.inbound.store(number, Ordering::SeqCst);
     (shared.tell)(Note::Accepted(from));
     if hello.first() {
         let _ = tx.send(Message::Renew);
     }
-    let why = match frames(shared, &mut stream) {
+    let why = match frames(shared, &mut kept.rest(&stream)) {
         Ok(()) => "closed by the partner".to_string(),
         Err(e) => e.to_string(),
     };
@@ -262,7 +313,7 @@ fn accepted(shared: &Shared, tx: &Sender<Message>, mut stream: TcpStream, from: 
 }
 
 /// Delivers the partner's frames until the connection ends (Ok: closed).
-fn frames(shared: &Shared, stream: &mut TcpStream) -> io::Result<()> {
+fn frames(shared: &Shared, stream: &mut impl Read) -> io::Result<()> {
     loop {
         let mut header = [0u8; HEADER];
         match stream.read_exact(&mut header) {

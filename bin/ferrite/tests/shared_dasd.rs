@@ -804,3 +804,66 @@ fn a_clients_unit_check_holds_the_servers_director() {
         assert_eq!(unit_of(on_a_io, 0x141, &noop), END, "{unit}");
     }
 }
+
+/// Why a lost device server gives no connection is told once, however often
+/// the client tries, and a connection that is refused is none that was lost.
+#[test]
+fn why_a_server_gives_no_connection_is_told_once() {
+    use ferrite_cpc::Input;
+    use ferrite_devices::shared::{Reply, Request};
+    use std::io::Write;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let calls = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&calls);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut s = stream.unwrap();
+            Request::read(&mut s).unwrap();
+            let reply = if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                Reply::Welcome {
+                    image_type: 0x50,
+                    cylinders: 3,
+                    heads: 30,
+                }
+            } else {
+                Reply::Refused("no room".into())
+            };
+            s.write_all(&reply.encode()).unwrap();
+        }
+    });
+    let b = Scratch::new("no-connection");
+    let remote = format!(
+        "[device.\"140\"]\nbackend = \"ckd-remote\"\nserver = \"127.0.0.1:{port}\"\n\
+         device = \"140\"\n"
+    );
+    cpc(&b, "TB", "", "3350", &remote);
+    let (reports, inputs) = std::sync::mpsc::channel();
+    let on = power_on_reset(&CpcDirectory::open(&b).unwrap(), "default", reports).unwrap();
+    let io = on.machine.io();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while calls.load(Ordering::SeqCst) < 4 {
+        assert!(Instant::now() < deadline);
+        io.with_device(0x140, |d| d.operational()).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let mut warnings: Vec<String> = inputs
+        .try_iter()
+        .filter_map(|i| match i {
+            Input::Connection {
+                text,
+                warning: true,
+                ..
+            } => Some(text),
+            _ => None,
+        })
+        .collect();
+    let server = format!("the device server 127.0.0.1:{port}");
+    let lost =
+        format!("the connection to {server} is lost; not operational until it connects again");
+    let why = format!("{server} gives no connection: no room");
+    // The loss is told by the thread that reads, beside the first try.
+    warnings.sort();
+    assert_eq!(warnings, [lost, why]);
+}

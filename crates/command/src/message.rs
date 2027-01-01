@@ -207,6 +207,9 @@ pub mod number {
     /// The load at power-on cannot wait for the device its reset profile
     /// names (E).
     pub const LOAD_CANNOT_WAIT: u16 = 243;
+    /// A TCP port of the CPC closed a connection to make room for another, or
+    /// can take none (W; D281).
+    pub const PORT: u16 = 244;
 
     /// A command that failed (E).
     pub const COMMAND: u16 = 300;
@@ -399,7 +402,7 @@ pub mod number {
     pub const NOT_ON_IPV6: u16 = 847;
 
     /// All numbers, for the test that they differ.
-    pub const ALL: [u16; 137] = [
+    pub const ALL: [u16; 138] = [
         FAILED,
         IOCP,
         NO_PATH,
@@ -466,6 +469,7 @@ pub mod number {
         LOAD_WAITS,
         LOAD_WAIT_ENDED,
         LOAD_CANNOT_WAIT,
+        PORT,
         COMMAND,
         CPU,
         LOAD,

@@ -48,9 +48,10 @@ use ferrite_devices::tape::{Tape, Unloads};
 use ferrite_host::bsc;
 use ferrite_host::ibm2741;
 use ferrite_host::linecon::{self, LineConsole};
-use ferrite_host::listen;
+use ferrite_host::listen::{self, Door};
 use ferrite_host::nat::{self, Nat};
 use ferrite_host::outbox::UNREAD;
+use ferrite_host::room::{self, Room};
 use ferrite_host::server::{Client, QUERY_TIME, Registry, Reply, Unattributed, Why};
 use ferrite_host::teletype::{self, Station, Terminal};
 use ferrite_media::ckd::{CkdImage, Fsync, SyncFile};
@@ -730,14 +731,15 @@ pub struct TelnetLines {
 }
 
 impl TelnetLines {
-    /// Serves the lines on `listener`.
-    pub fn serve(&self, listener: TcpListener) {
+    /// Serves the lines on `listener`; `tell` gets the text when the port can
+    /// take no connection.
+    pub fn serve(&self, listener: TcpListener, tell: impl Fn(String) + Send + 'static) {
         let lines = self
             .lines
             .iter()
             .map(|(_, line, terminal)| (Arc::clone(line), terminal.clone()))
             .collect();
-        teletype::serve(listener, lines);
+        teletype::serve(listener, lines, tell);
     }
 }
 
@@ -757,8 +759,13 @@ pub struct BscLine {
 }
 
 impl BscLine {
-    /// Serves the line, taking calls on `listeners`.
-    pub fn serve(&self, listeners: Vec<TcpListener>) {
+    /// Serves the line, taking calls on `listeners`; `tell` gets the text when
+    /// a port can take no connection.
+    pub fn serve(
+        &self,
+        listeners: Vec<TcpListener>,
+        tell: impl Fn(String) + Clone + Send + 'static,
+    ) {
         bsc::serve(
             Arc::clone(&self.line),
             bsc::Endpoints {
@@ -766,6 +773,7 @@ impl BscLine {
                 connect: self.connect.clone(),
                 dial: self.dial,
             },
+            tell,
         );
     }
 }
@@ -3124,21 +3132,62 @@ fn device_server(
             warning,
         });
     });
+    let port = port_teller(format!("the device server on {at}"), reports.clone());
     std::thread::Builder::new()
         .name("device-server".into())
         .spawn(move || {
+            let mut door = Door::new(listener, port.clone());
+            let room = Arc::new(Room::new(room::MOST));
             loop {
-                let (stream, _) = listen::accept(&listener);
-                let (drives, tell) = (Arc::clone(&drives), Arc::clone(&tell));
-                let _ = stream.set_nodelay(true);
-                let Ok(reader) = stream.try_clone() else {
-                    continue;
+                let (stream, from) = door.accept();
+                let (stay, closed) = match room.enter(&stream, from) {
+                    Ok(entered) => entered,
+                    Err(e) => {
+                        door.failed(&e);
+                        continue;
+                    }
                 };
-                std::thread::spawn(move || shared::accept(&drives, reader, stream, &tell));
+                if let Some(c) = closed {
+                    port(format!(
+                        "the connection from {}, without a request, is closed for a new one: {}",
+                        c.from,
+                        c.why()
+                    ));
+                }
+                let (drives, tell) = (Arc::clone(&drives), Arc::clone(&tell));
+                std::thread::spawn(move || {
+                    let _ = stream.set_nodelay(true);
+                    // A client that is gone gives its interface back, and with
+                    // it a reservation (D281).
+                    let _ = ferrite_host::tcpnje::keepalive(&stream);
+                    let until = std::time::Instant::now() + HELLO_WAIT;
+                    let Ok(first) = shared::first(&mut stay.first(&stream, until)) else {
+                        return;
+                    };
+                    drop(stay);
+                    let _ = stream.set_read_timeout(None);
+                    if let Ok(reader) = stream.try_clone() {
+                        shared::accept(&drives, first, reader, stream, &tell);
+                    }
+                });
             }
         })
         .map_err(|e| format!("device server: {e}"))?;
     Ok((text, served))
+}
+
+/// How long a client of the device server may take for its first request.
+const HELLO_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Tells the operator of a port as a whole (FE0244W): `what` with the text.
+pub(crate) fn port_teller(
+    what: String,
+    reports: Sender<Input>,
+) -> impl Fn(String) + Clone + Send + 'static {
+    move |text| {
+        let text = format!("{what}: {text}");
+        let _ = reports.send(Input::Port { text });
+    }
 }
 
 /// A drive of another CPC (D135): connected to `server`, told `Hello` for
@@ -3161,8 +3210,13 @@ fn remote_drive(
             let requests = shared::Requests::new(stream).map_err(|e| e.to_string())?;
             let link = Link::new(Box::new(requests));
             let (pumped, lost, at) = (Arc::clone(&link), to.clone(), server.clone());
+            // A connection that is refused was none.
+            let (welcome, welcomed) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 pumped.pump(reader);
+                if welcomed.recv().is_err() {
+                    return;
+                }
                 let _ = lost.send(Input::Connection {
                     device: number,
                     text: format!(
@@ -3173,6 +3227,7 @@ fn remote_drive(
                 });
             });
             let image = Remote::hello(&link, on)?;
+            let _ = welcome.send(());
             let size = match image {
                 shared::Image::Ckd { cylinders, .. } => format!("{cylinders} cylinders"),
                 shared::Image::Fba { blocks, .. } => format!("{blocks} blocks"),
@@ -3186,8 +3241,23 @@ fn remote_drive(
         }
     };
     let (link, image) = connect()?;
-    let remote = Remote::new(link, on, Arc::clone(signal))
-        .with_reconnect(Box::new(move || connect().map(|(link, _)| link)));
+    let (to, at) = (reports.clone(), server.to_owned());
+    let mut told_last: Option<String> = None;
+    let remote = Remote::new(link, on, Arc::clone(signal)).with_reconnect(Box::new(move || {
+        // Tried every second: why it fails is told once, until that
+        // changes.
+        let made = connect().map(|(link, _)| link);
+        let failed = made.as_ref().err();
+        if let Some(why) = failed.filter(|why| told_last.as_ref() != Some(why)) {
+            let _ = to.send(Input::Connection {
+                device: number,
+                text: format!("the device server {at} gives no connection: {why}"),
+                warning: true,
+            });
+        }
+        told_last = failed.cloned();
+        made
+    }));
     Ok((remote, image))
 }
 
@@ -4387,6 +4457,7 @@ pub fn device_message(request: Request) -> Result<Message, Request> {
         Request::DeckRefused { device, text } => {
             Message::warning(number::DECK_REFUSED, format!("{device:03X}: {text}"))
         }
+        Request::Port { text } => Message::warning(number::PORT, text),
         Request::Punched { device, text, fate } => punched(device, &text, fate),
         // Once per facility, from whichever CPU is first.
         Request::Medium { device, failure } => medium(device, failure.as_ref()),

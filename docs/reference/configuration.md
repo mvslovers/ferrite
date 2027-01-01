@@ -47,6 +47,27 @@ On Windows a host path may use `/` or `\`.
 | `connect_screen` | string | `connect-screen.txt` if the directory has one, else Ferrite's own | The connect screen file, or `none` for no screen (the format is below) |
 | `menu` | string | `MENU` | The LU name of the session menu, or `none` for no menu |
 
+#### Connections to a port
+
+A connection that has nothing yet takes a place at its port, and there are
+only so many. When all are taken and one more comes, the one from which
+nothing came for the longest time is closed, and a message names it. What is
+in use, such as a display's session, is never closed for this, and the new
+connection is always taken.
+
+| Port | Which connections | Places | Time | Message |
+|---|---|---|---|---|
+| TN3270 server | without a display or console yet | 64, or as many as the CPC has displays and consoles if these are more | 30 s for the negotiation | FE0244W |
+| TN3270 server | at the session menu | the same number | none | FE0244W |
+| device server | without a request yet | 64 | 10 s | FE0244W |
+| `tcpnje` | without an OPEN yet | 16 | 10 s | FE0218W |
+| `ctce` | without a hello yet | 16 | 10 s | FE0218W |
+| `ctca` with `listen` | without a hello, or waiting while another is in use | 16 | 10 s for the hello | FE0218W |
+
+At the session menu a terminal that is gone without closing its connection,
+as one that lost its network or whose computer sleeps, is found after two minutes and gives its place
+back. A display's session stays as long as its connection does.
+
 ### `[device-server]`
 
 The CPC serves its drives to other Ferrite CPCs, as Hercules' `SHRDPORT`

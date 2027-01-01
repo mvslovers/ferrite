@@ -579,13 +579,45 @@ fn on_its_thread(loopback: TcpListener) -> io::Result<mpsc::Sender<(Arc<Se>, Arc
 /// How long the SE waits when a listener gives no connection but an error.
 const ACCEPT_PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
 
+/// How often it says so at most.
+const TOLD_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// FE0848W: `listener` gives no connection, for the host's error `e`.
+fn not_accepted(listener: &TcpListener, e: &io::Error) -> Message {
+    let on = listener
+        .local_addr()
+        .map_or_else(|_| String::new(), |at| format!(" on {at}"));
+    Message::warning(
+        number::NOT_ACCEPTED,
+        format!("the SE{on}: connections cannot be accepted ({e}); tried again until they can"),
+    )
+}
+
 /// Serves each connection to `listener` on a thread of its own.
 fn accept(listener: &TcpListener, se: &Arc<Se>, http: &Arc<http::Http>) {
+    let mut told: Option<std::time::Instant> = None;
+    // It was told, and no connection came since.
+    let mut lasts = false;
     loop {
-        let Ok(stream) = listen::accept(listener) else {
-            // It can fail for long, as without a free file descriptor.
-            std::thread::sleep(ACCEPT_PAUSE);
-            continue;
+        let stream = match listen::accept(listener) {
+            Ok(stream) => {
+                lasts = false;
+                stream
+            }
+            Err(e) => {
+                // One client that went before it was accepted is no reason to
+                // wait; another error can last, as without a free file
+                // descriptor.
+                if !listen::of_one(&e) {
+                    if !lasts && told.is_none_or(|t| t.elapsed() >= TOLD_EVERY) {
+                        lasts = true;
+                        told = Some(std::time::Instant::now());
+                        se.say_hardware(cpc::message(&not_accepted(listener, &e)));
+                    }
+                    std::thread::sleep(ACCEPT_PAUSE);
+                }
+                continue;
+            }
         };
         let se = Arc::clone(se);
         let http = Arc::clone(http);

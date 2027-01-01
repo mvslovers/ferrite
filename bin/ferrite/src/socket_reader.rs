@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use ferrite_cpc::Input;
 use ferrite_devices::reader::{Card, CardReader};
+use ferrite_host::listen::{Failures, of_one};
 use ferrite_host::outbox;
 use ferrite_host::seldom::Seldom;
 use ferrite_host::waiting::{Place, Queue};
@@ -161,13 +162,19 @@ pub fn serve_reader_with(
     let (accepted, connections) = channel();
     for listener in listeners {
         let (places, accepted) = (Arc::clone(&places), accepted.clone());
+        let tell = crate::port_teller(
+            format!("card reader {:03X}{}", reader.device, on(&listener)),
+            inputs.clone(),
+        );
         thread::spawn(move || {
+            let mut failures = Failures::default();
             loop {
                 let Some(place) = places.place(LOOK) else {
                     continue;
                 };
                 match listener.accept() {
                     Ok((stream, from)) => {
+                        failures.over();
                         let connection = Connection {
                             stream,
                             from,
@@ -178,13 +185,25 @@ pub fn serve_reader_with(
                             return;
                         }
                     }
+                    Err(e) if of_one(&e) => {}
                     // It can fail for long, as without a file descriptor.
-                    Err(_) => thread::sleep(LOOK),
+                    Err(e) => {
+                        if let Some(text) = failures.text(&e) {
+                            tell(text);
+                        }
+                        thread::sleep(LOOK);
+                    }
                 }
             }
         });
     }
     thread::spawn(move || port.serve(&connections, &inputs));
+}
+
+/// Where a listener is, for the operator.
+fn on(listener: &TcpListener) -> String {
+    let at = listener.local_addr();
+    at.map_or_else(|_| String::new(), |at| format!(" on {at}"))
 }
 
 /// A connection to a reader's port.
@@ -330,6 +349,12 @@ impl Port {
     }
 }
 
+/// Whether the sender has closed the connection, and all it sent was read:
+/// without waiting, for a deck whose end came as its time ran out.
+fn ended(mut stream: &TcpStream) -> bool {
+    stream.set_nonblocking(true).is_ok() && matches!(stream.read(&mut [0]), Ok(0))
+}
+
 /// The deck that a connection sends; none for one without a byte.
 ///
 /// # Errors
@@ -355,7 +380,11 @@ fn receive(
         // Looked at after each read too, for a sender that is never silent.
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return Err(late());
+            return if ended(stream) {
+                Ok(deck.end())
+            } else {
+                Err(late())
+            };
         }
         let _ = stream.set_read_timeout(Some(limits.silence.min(left)));
         let n = match stream.read(&mut buf) {
@@ -391,6 +420,27 @@ fn receive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A deck that is whole when its time is over is taken, one that is not
+    /// is refused, without waiting.
+    #[test]
+    fn a_deck_whose_end_comes_with_its_time() {
+        let limits = Limits {
+            deck: Duration::ZERO,
+            ..Limits::default()
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let sender = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        let late = receive(&stream, DeckFormat::Binary, limits).unwrap_err();
+        assert!(late.starts_with("it was not complete after 0 s"), "{late}");
+        drop(sender);
+        // The end is there once the host has handed it over.
+        stream.set_nonblocking(false).unwrap();
+        assert_eq!(stream.peek(&mut [0]).unwrap(), 0);
+        let none = receive(&stream, DeckFormat::Binary, limits);
+        assert_eq!(none, Ok(Vec::new()));
+    }
 
     /// The cards of a deck are those of the deck file with the same bytes,
     /// however the bytes come.

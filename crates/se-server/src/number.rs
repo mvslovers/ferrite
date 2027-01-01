@@ -69,6 +69,8 @@ pub const UNRECORDED: u16 = 844;
 /// A CPC process that the SE took over did not end at its power-off; the
 /// SE cannot kill it.
 pub const NOT_ENDED: u16 = 846;
+/// The SE can take no connection (W; D281).
+pub const NOT_ACCEPTED: u16 = 848;
 
 /// A new media file's path is too long for Windows' programs bound by
 /// `MAX_PATH` (D231).
@@ -87,7 +89,7 @@ pub const DASD_FAILED: u16 = 824;
 pub const UPLOAD_SWEPT: u16 = 825;
 
 /// All numbers, for the test that they differ.
-pub const ALL: [u16; 30] = [
+pub const ALL: [u16; 31] = [
     LISTENS,
     LISTENS_OPEN,
     NOT_LISTENING,
@@ -118,6 +120,7 @@ pub const ALL: [u16; 30] = [
     RUNS_ALREADY,
     UNRECORDED,
     NOT_ENDED,
+    NOT_ACCEPTED,
 ];
 
 #[cfg(test)]

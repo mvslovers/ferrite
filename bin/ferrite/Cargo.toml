@@ -41,8 +41,8 @@ signal-hook = "0.3"
 ctrlc = "3.5"
 
 [target.'cfg(unix)'.dev-dependencies]
-# A terminal for a run's standard error.
-rustix = { workspace = true, features = ["pty"] }
+# A terminal for a run's standard error; a process without descriptors.
+rustix = { workspace = true, features = ["process", "pty"] }
 
 [dev-dependencies]
 # The control interface's suite (D224 Q9).

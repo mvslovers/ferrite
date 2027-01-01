@@ -30,7 +30,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, Ordering};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -380,10 +380,15 @@ fn invalid(what: &str) -> io::Error {
 const LARGEST: u32 = 1 << 20;
 
 fn read_frame(r: &mut impl Read) -> io::Result<(u8, Fields)> {
+    read_frame_of(r, LARGEST)
+}
+
+/// A frame of `largest` bytes at most.
+fn read_frame_of(r: &mut impl Read, largest: u32) -> io::Result<(u8, Fields)> {
     let mut len = [0u8; 4];
     r.read_exact(&mut len)?;
     let len = u32::from_be_bytes(len);
-    if len == 0 || len > LARGEST {
+    if len == 0 || len > largest {
         return Err(invalid(&format!("frame of {len} bytes")));
     }
     let mut body = vec![0u8; len as usize];
@@ -508,6 +513,14 @@ pub struct Served {
     next: AtomicU16,
 }
 
+/// The clients that a drive has at most (D281). A CPC has one connection for
+/// each drive it uses.
+pub const CLIENTS: usize = 16;
+
+/// A client's interface to the drive, and what wakes the thread that tells it
+/// of device ends.
+type Joined = (Interface, Receiver<()>);
+
 /// How often the server looks whether the writer has made a client's
 /// commit.
 const COMMIT_POLL: Duration = Duration::from_micros(200);
@@ -551,20 +564,16 @@ impl Served {
     /// takes its requests until the connection ends, which is a system
     /// reset of its interface. A second thread sends the device ends due.
     /// Whether the client held a reservation that its end released.
-    pub fn serve<S>(&self, reader: S, writer: impl Write + Send + 'static) -> bool
+    fn serve<S>(
+        &self,
+        (interface, rx): Joined,
+        reader: S,
+        writer: impl Write + Send + 'static,
+    ) -> bool
     where
         S: Read,
     {
-        // The clients are 1 to PATHS - 1, from 1 again after the last: the
-        // interfaces from PATHS up are this CPC's further channel paths
-        // (D211).
-        let interface = 1 + self.next.fetch_add(1, Ordering::Relaxed) % (PATHS - 1);
         let writer = Arc::new(Mutex::new(writer));
-        let (tx, rx) = channel();
-        self.clients
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(interface, tx);
         if send(&writer, &self.welcome).is_err() {
             return self.gone(interface);
         }
@@ -595,6 +604,26 @@ impl Served {
         let released = self.gone(interface);
         let _ = notifier.join();
         released
+    }
+
+    /// A new client's interface; none if the drive has [`CLIENTS`].
+    fn join(&self) -> Option<Joined> {
+        let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+        if clients.len() >= CLIENTS {
+            return None;
+        }
+        // The clients are 1 to PATHS - 1, from 1 again after the last: the
+        // interfaces from PATHS up are this CPC's further channel paths
+        // (D211).
+        let interface = loop {
+            let next = 1 + self.next.fetch_add(1, Ordering::Relaxed) % (PATHS - 1);
+            if !clients.contains_key(&next) {
+                break next;
+            }
+        };
+        let (tx, rx) = channel();
+        clients.insert(interface, tx);
+        Some((interface, rx))
     }
 
     /// A client's connection ended: the system reset of its interface
@@ -701,11 +730,25 @@ pub type Drives = BTreeMap<u16, Served>;
 /// whether it is a warning.
 pub type Tell = Arc<dyn Fn(u16, String, bool) + Send + Sync>;
 
+/// The bytes of a `Hello` frame at most.
+const HELLO: u32 = 64;
+
+/// A client's first request, which has to be a `Hello`.
+///
+/// # Errors
+///
+/// The host's, or it is no request, or too long for a `Hello`.
+pub fn first(r: &mut impl Read) -> io::Result<Request> {
+    let (kind, mut f) = read_frame_of(r, HELLO)?;
+    Request::decode(kind, &mut f)
+}
+
 /// Takes a client's first request, `Hello`, and serves the drive it asks
 /// for, or refuses it; `tell` learns when a client begins and ends.
 pub fn accept<S: Read>(
     drives: &Drives,
-    mut reader: S,
+    first: Request,
+    reader: S,
     mut writer: impl Write + Send + 'static,
     tell: &Tell,
 ) {
@@ -713,11 +756,17 @@ pub fn accept<S: Read>(
         let _ = w.write_all(&Reply::Refused(why).encode());
         let _ = w.flush();
     };
-    match Request::read(&mut reader) {
-        Ok(Request::Hello { version, device }) if version == VERSION => match drives.get(&device) {
+    match first {
+        Request::Hello { version, device } if version == VERSION => match drives.get(&device) {
             Some(drive) => {
+                let Some(joined) = drive.join() else {
+                    return refuse(
+                        &mut writer,
+                        format!("device {device:03X} has {CLIENTS} clients, the most it can have"),
+                    );
+                };
                 tell(device, "served to another CPC".into(), false);
-                let ended = if drive.serve(reader, writer) {
+                let ended = if drive.serve(joined, reader, writer) {
                     "another CPC's connection ended; its reservation released"
                 } else {
                     "another CPC's connection ended"
@@ -726,7 +775,7 @@ pub fn accept<S: Read>(
             }
             None => refuse(&mut writer, format!("device {device:03X} is not served")),
         },
-        Ok(Request::Hello { version, .. }) => refuse(
+        Request::Hello { version, .. } => refuse(
             &mut writer,
             format!("protocol version {version}, served is {VERSION}"),
         ),
@@ -1507,6 +1556,12 @@ mod tests {
     use super::*;
     use crate::dasd::{Dasd, IBM_3350};
 
+    /// Serves the client of `stream`, as the server does.
+    fn serve(drives: &Drives, mut stream: TcpStream, tell: &Tell) {
+        let first = first(&mut stream).unwrap();
+        accept(drives, first, stream.try_clone().unwrap(), stream, tell);
+    }
+
     /// A connected pair of TCP streams on the loopback, the server's end
     /// first: the device server's connections are TCP, and every host has
     /// them (a Unix socket pair Windows has not).
@@ -1623,7 +1678,7 @@ mod tests {
             ),
         );
         let (server, client) = pair();
-        std::thread::spawn(move || accept(&drives, server.try_clone().unwrap(), server, &tell));
+        std::thread::spawn(move || serve(&drives, server, &tell));
         let link = Link::new(Box::new(client.try_clone().unwrap()));
         let end = client.try_clone().unwrap();
         let pumped = Arc::clone(&link);
@@ -2024,7 +2079,7 @@ mod tests {
             ),
         );
         let (server, client) = pair();
-        std::thread::spawn(move || accept(&drives, server.try_clone().unwrap(), server, &quiet()));
+        std::thread::spawn(move || serve(&drives, server, &quiet()));
         let link = Link::new(Box::new(client.try_clone().unwrap()));
         let pumped = Arc::clone(&link);
         std::thread::spawn(move || pumped.pump(client));
@@ -2098,6 +2153,36 @@ mod tests {
         });
     }
 
+    /// A drive has a most of clients; one that goes makes room for another.
+    #[test]
+    fn a_drive_has_a_most_of_clients() {
+        use crate::fba::{FbaDrive, Model};
+        use ferrite_media::fba::FbaImage;
+        let fba = FbaImage::open(Cursor::new(vec![0u8; 512]), 0, None).unwrap();
+        let cu = ControlUnit::new(None);
+        let drive = FbaDrive::new(fba, Model::A1).with_channel_switch();
+        cu.attach(0, Box::new(drive));
+        let image = Image::Fba {
+            device_type: 0x3310,
+            blocks: 1,
+        };
+        let drive = Served::new(cu, 0, image, Arc::new(|| {}));
+        let mut joined: Vec<_> = (0..CLIENTS).map(|_| drive.join().unwrap()).collect();
+        assert!(drive.join().is_none());
+        let drives = Drives::from([(0x148, drive)]);
+        let (server, mut client) = pair();
+        let hello = Request::Hello {
+            version: VERSION,
+            device: 0x148,
+        };
+        accept(&drives, hello, io::empty(), server, &quiet());
+        let want = "device 148 has 16 clients, the most it can have";
+        assert!(matches!(Reply::read(&mut client), Ok(Reply::Refused(why)) if why == want));
+        let (first, _) = joined.remove(0);
+        drives[&0x148].gone(first);
+        assert!(drives[&0x148].join().is_some());
+    }
+
     /// A device the server does not serve is refused, and so is another
     /// version of the protocol.
     #[test]
@@ -2112,14 +2197,7 @@ mod tests {
             (3, "protocol version 3, served is 4"),
         ] {
             let (server, client) = pair();
-            std::thread::spawn(move || {
-                accept(
-                    &Drives::new(),
-                    server.try_clone().unwrap(),
-                    server,
-                    &quiet(),
-                )
-            });
+            std::thread::spawn(move || serve(&Drives::new(), server, &quiet()));
             let link = Link::new(Box::new(client.try_clone().unwrap()));
             let pumped = Arc::clone(&link);
             std::thread::spawn(move || pumped.pump(client));

@@ -11,7 +11,8 @@
 //!
 //! A partner that does not read keeps this side in its write, and with it
 //! the station's thread. [`Held::give_up`] ends that from outside: at a
-//! reset of the line, and when no program drives it any more.
+//! reset of the line, when no program drives it any more, and when one write
+//! has stood for [`STANDING`].
 
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
@@ -31,16 +32,41 @@ pub const MOST: usize = 16 << 20;
 /// than about 1 KB a second.
 pub const STUCK: Duration = Duration::from_secs(60);
 
+/// How long a write may stand without the host taking any of it: with a partner that neither reads
+/// nor sends nothing else ends it while a program drives the line, and the
+/// station does not come to the partner's next OPEN (D281). Some minutes, as
+/// a partner that its operator has stopped does not read either. One
+/// that reads slowly is not one that stands.
+pub const STANDING: Duration = Duration::from_secs(300);
+
+/// What is written at a time, whose time [`STUCK`] is.
+const BLOCK: usize = 1 << 16;
+
+/// How often a write that waits tries again. Linux wakes a writer only when a
+/// third of the connection's buffer is free, which with a slow partner can
+/// take minutes; a new write takes what is free. Not on Windows, where a
+/// connection cannot be used any more once a write ran out of time.
+#[cfg(unix)]
+const AGAIN: Duration = Duration::from_millis(500);
+
 /// What a record counts beside its bytes, about what it takes in storage.
 const RECORD: usize = 64;
+
+/// A write of a [`BLOCK`].
+#[derive(Clone, Copy, Debug)]
+struct Writing {
+    since: Instant,
+    /// When the host took some of it last.
+    taken: Instant,
+}
 
 #[derive(Debug, Default)]
 struct State {
     /// The records that wait for the guest, and their bytes.
     records: usize,
     bytes: usize,
-    /// This side is in a write, since then.
-    writing: Option<Instant>,
+    /// This side is in a write.
+    writing: Option<Writing>,
     /// Why the connection was given up in a write.
     why: Option<String>,
 }
@@ -89,6 +115,9 @@ impl Held {
     /// Of the connection with this handle; `most` is [`MOST`], `stuck`
     /// [`STUCK`].
     pub fn new(stream: TcpStream, most: usize, stuck: Duration) -> Arc<Self> {
+        // It holds for all handles of the connection.
+        #[cfg(unix)]
+        let _ = stream.set_write_timeout(Some(AGAIN));
         Arc::new(Self {
             state: Mutex::default(),
             changed: Condvar::new(),
@@ -106,7 +135,7 @@ impl Held {
         let bytes = length + RECORD;
         let mut s = self.state.lock().unwrap();
         while s.records >= WAITING {
-            let Some(since) = s.writing else {
+            let Some(Writing { since, .. }) = s.writing else {
                 s = self.changed.wait(s).unwrap();
                 continue;
             };
@@ -140,9 +169,15 @@ impl Held {
     /// Why the connection is lost: it was given up meanwhile, or the host's
     /// error.
     pub fn write(&self, stream: &mut TcpStream, bytes: &[u8]) -> Result<(), Failed> {
-        self.state.lock().unwrap().writing = Some(Instant::now());
-        self.changed.notify_all();
-        let written = stream.write_all(bytes);
+        let written = bytes.chunks(BLOCK).try_for_each(|block| {
+            let now = Instant::now();
+            self.state.lock().unwrap().writing = Some(Writing {
+                since: now,
+                taken: now,
+            });
+            self.changed.notify_all();
+            self.write_block(stream, block)
+        });
         let mut s = self.state.lock().unwrap();
         s.writing = None;
         match (s.why.take(), written) {
@@ -151,9 +186,29 @@ impl Held {
         }
     }
 
-    /// Whether this side is in a write.
-    pub fn writing(&self) -> bool {
-        self.state.lock().unwrap().writing.is_some()
+    fn write_block(&self, stream: &mut TcpStream, mut block: &[u8]) -> io::Result<()> {
+        while !block.is_empty() {
+            match stream.write(block) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(n) => {
+                    block = &block[n..];
+                    if let Some(w) = &mut self.state.lock().unwrap().writing {
+                        w.taken = Instant::now();
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                // Nothing of it in [`AGAIN`].
+                #[cfg(unix)]
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    /// When the host took something last of the write that this side is in.
+    pub fn writing(&self) -> Option<Instant> {
+        self.state.lock().unwrap().writing.map(|w| w.taken)
     }
 
     /// Gives the connection up if this side is in a write, which fails then
@@ -263,7 +318,11 @@ mod tests {
         let mut seen = 0;
         while seen < 5 {
             thread::sleep(Duration::from_millis(20));
-            seen = if held.writing() { seen + 1 } else { 0 };
+            seen = if held.writing().is_some() {
+                seen + 1
+            } else {
+                0
+            };
         }
         end
     }
@@ -299,7 +358,7 @@ mod tests {
             "the partner does not read, and 100 of its records wait"
         );
         // Not in a write any more: held back as before.
-        assert!(!held.writing());
+        assert!(held.writing().is_none());
     }
 
     /// With the most waiting, a partner that reads is held back and not given

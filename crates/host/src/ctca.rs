@@ -15,16 +15,23 @@
 //! as accepted, told once a connection (FE0218W). A Ferrite of version 1
 //! (`FERRITE CTCA 1`) answers nothing and is not asked: D173's yield then
 //! decides.
+//!
+//! The listening side reads the hello of each connection before it takes
+//! one for the other side, so that a silent one keeps nobody out (D281).
 
+use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver as Queue, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::listen::{self, Failures};
 use crate::outbound::Outbound;
+use crate::room::{Room, Stay};
+use crate::tcpnje::keepalive;
 
 use ferrite_devices::ctca::{Event, HELLO, HELLO_1, Link, Receiver};
 
@@ -179,10 +186,15 @@ fn frame(payload: &[u8]) -> Vec<u8> {
 }
 
 fn read_frame(r: &mut impl Read) -> io::Result<Vec<u8>> {
+    read_frame_of(r, MAX_FRAME)
+}
+
+/// A frame of `most` bytes at most.
+fn read_frame_of(r: &mut impl Read, most: usize) -> io::Result<Vec<u8>> {
     let mut n = [0u8; 4];
     r.read_exact(&mut n)?;
     let n = u32::from_be_bytes(n) as usize;
-    if n > MAX_FRAME {
+    if n > most {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "frame too long"));
     }
     let mut b = vec![0u8; n];
@@ -190,16 +202,155 @@ fn read_frame(r: &mut impl Read) -> io::Result<Vec<u8>> {
     Ok(b)
 }
 
-/// The connection to the other side, once made.
-fn connect(endpoint: &Endpoint) -> TcpStream {
-    loop {
-        let made = match endpoint {
-            Endpoint::Listen(l) => l.accept().map(|(s, _)| s),
-            Endpoint::Connect(a) => TcpStream::connect(a),
+/// How long a connection to the side that listens may take for its hello,
+/// which the other side sends at once.
+const HELLO_WAIT: Duration = Duration::from_secs(10);
+
+/// The connections there is room for beside the one in use: without their
+/// hello, or waiting for that one's end.
+const WAITING: usize = 16;
+
+/// How often the listener is looked at for a connection.
+const POLL: Duration = Duration::from_millis(50);
+
+/// A connection to the side that listens, its hello read.
+struct Called {
+    stream: TcpStream,
+    hello: Vec<u8>,
+    stay: Stay,
+}
+
+/// The connections whose hello was read, until one is taken.
+#[derive(Default)]
+struct Calls {
+    waiting: Mutex<VecDeque<Called>>,
+    came: Condvar,
+}
+
+impl Calls {
+    fn put(&self, call: Called) {
+        let mut waiting = self.waiting.lock().unwrap();
+        // Those closed meanwhile to make room are none.
+        waiting.retain(|c| !c.stay.ended().load(Ordering::SeqCst));
+        waiting.push_back(call);
+        self.came.notify_one();
+    }
+
+    fn take(&self) -> Called {
+        let mut waiting = self.waiting.lock().unwrap();
+        loop {
+            while let Some(c) = waiting.pop_front() {
+                // From here on it is not closed for another.
+                c.stay.seat().taken(true);
+                if !c.stay.ended().load(Ordering::SeqCst) {
+                    return c;
+                }
+            }
+            waiting = self.came.wait(waiting).unwrap();
+        }
+    }
+}
+
+/// Where the connections to the other side come from.
+enum Source {
+    Listen(Arc<Calls>),
+    Connect(String),
+}
+
+/// Takes the connections to `listener` until the link is gone, each on a
+/// thread of its own until its hello is there: one that is silent keeps the
+/// other side's out of nothing (D281).
+fn called(listener: TcpListener, tell: Tell) -> Arc<Calls> {
+    let calls = Arc::new(Calls::default());
+    let link = Arc::downgrade(&calls);
+    let _ = listener.set_nonblocking(true);
+    thread::spawn(move || {
+        let room = Arc::new(Room::new(WAITING));
+        let mut failures = Failures::default();
+        let not_accepted = |failures: &mut Failures, e: &io::Error| {
+            if let Some(text) = failures.text(e) {
+                tell(format!("ctca: {text}"), true);
+            }
         };
-        match made {
-            Ok(s) => return s,
-            Err(_) => thread::sleep(Duration::from_secs(1)),
+        while link.strong_count() > 0 {
+            let (stream, from) = match listener.accept() {
+                Ok(c) => c,
+                Err(e) if listen::of_one(&e) => continue,
+                Err(e) => {
+                    if e.kind() != io::ErrorKind::WouldBlock {
+                        not_accepted(&mut failures, &e);
+                    }
+                    thread::sleep(POLL);
+                    continue;
+                }
+            };
+            // Some systems give it the listener's mode.
+            if stream.set_nonblocking(false).is_err() {
+                continue;
+            }
+            let (stay, closed) = match room.enter(&stream, from) {
+                Ok(entered) => entered,
+                Err(e) => {
+                    not_accepted(&mut failures, &e);
+                    continue;
+                }
+            };
+            failures.over();
+            if let Some(c) = closed {
+                let text = format!(
+                    "ctca: the connection from {}, not in use, is closed for a new one: {}",
+                    c.from,
+                    c.why()
+                );
+                tell(text, true);
+            }
+            let link = Weak::clone(&link);
+            thread::spawn(move || {
+                let mut first = stay.first(&stream, Instant::now() + HELLO_WAIT);
+                let hello = read_frame_of(&mut first, HELLO.len().max(HELLO_1.len()));
+                if let Ok(hello) = hello
+                    && version(&hello).is_some()
+                    && stream.set_read_timeout(None).is_ok()
+                    && let Some(calls) = link.upgrade()
+                {
+                    stay.arrived();
+                    let _ = keepalive(&stream);
+                    calls.put(Called {
+                        stream,
+                        hello,
+                        stay,
+                    });
+                }
+            });
+        }
+    });
+    calls
+}
+
+/// The version of a Ferrite by its hello.
+fn version(hello: &[u8]) -> Option<u8> {
+    if hello == HELLO {
+        Some(2)
+    } else if hello == HELLO_1 {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+/// The connection to the other side, once made, and its hello if that was
+/// read.
+fn connect(source: &Source) -> (TcpStream, Option<Vec<u8>>) {
+    loop {
+        match source {
+            Source::Listen(calls) => {
+                let c = calls.take();
+                return (c.stream, Some(c.hello));
+            }
+            Source::Connect(a) => match TcpStream::connect(a) {
+                Ok(s) => return (s, None),
+                Err(_) => thread::sleep(Duration::from_secs(1)),
+            },
         }
     }
 }
@@ -216,9 +367,14 @@ fn run(
     tell: &Tell,
 ) {
     let connects = matches!(endpoint, Endpoint::Connect(_));
+    let source = match endpoint {
+        Endpoint::Listen(l) => Source::Listen(called(l, Arc::clone(tell))),
+        Endpoint::Connect(a) => Source::Connect(a),
+    };
     loop {
-        let mut stream = connect(&endpoint);
+        let (mut stream, hello) = connect(&source);
         let _ = stream.set_nodelay(true);
+        let _ = keepalive(&stream);
         let peer = stream
             .peer_addr()
             .map_or_else(|_| "the other side".to_owned(), |a| a.to_string());
@@ -243,12 +399,8 @@ fn run(
         let (asking, answered, tell) = (Arc::clone(asking), answered.clone(), Arc::clone(tell));
         let counted = Arc::clone(outbound);
         thread::spawn(move || {
-            let hello = read_frame(&mut reading).ok();
-            let version = match hello.as_deref() {
-                Some(h) if h == HELLO => Some(2),
-                Some(h) if h == HELLO_1 => Some(1),
-                _ => None,
-            };
+            let hello = hello.or_else(|| read_frame(&mut reading).ok());
+            let version = hello.as_deref().and_then(version);
             if let Some(version) = version {
                 asking.told.store(false, Ordering::Release);
                 asking.answers.store(version == 2, Ordering::Release);
@@ -322,6 +474,45 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Instant;
+
+    /// A connection that sends no hello, or a wrong one, keeps the other side
+    /// out of nothing; one that comes while another is in use waits.
+    #[test]
+    fn a_silent_connection_keeps_nobody_out() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (_, rx) = Ctca::side(signal().0);
+        let _link = link(Endpoint::Listen(listener), rx, quiet());
+        let call = |hello: &[u8]| {
+            let mut s = TcpStream::connect(address).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            s.write_all(hello).unwrap();
+            s
+        };
+        let _silent = call(&[]);
+        let mut wrong = call(&frame(b"HELLO"));
+        assert!(matches!(wrong.read(&mut [0]), Ok(0) | Err(_)));
+        let mut first = call(&frame(HELLO));
+        assert_eq!(read_frame(&mut first).unwrap(), HELLO);
+        let mut second = call(&frame(HELLO));
+        let some = Some(Duration::from_millis(300));
+        second.set_read_timeout(some).unwrap();
+        assert!(read_frame(&mut second).is_err());
+        drop(first);
+        second
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        assert_eq!(read_frame(&mut second).unwrap(), HELLO);
+    }
+
+    /// The listener goes with its link.
+    #[test]
+    fn a_link_that_is_gone_listens_no_more() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(called(listener, quiet()));
+        until(|| TcpStream::connect(address).is_err());
+    }
 
     /// Of two Ferrites the side that connects yields when commands cross,
     /// for the life of the link; the side that listens does not (D173).
@@ -634,6 +825,8 @@ mod tests {
         let mut peer = TcpStream::connect(address).unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
+        // The side that connects greets first.
+        peer.write_all(&frame(HELLO)).unwrap();
         assert_eq!(read_frame(&mut peer).unwrap(), HELLO);
         assert_eq!(next(&mut peer), Event::Extended(false));
         assert_eq!(
@@ -650,8 +843,7 @@ mod tests {
         peer.set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
         // The other side's Write: its data end X's Read.
-        let mut f = frame(HELLO);
-        f.extend(frame(&Event::Data(b"HI".to_vec()).encode()));
+        let f = frame(&Event::Data(b"HI".to_vec()).encode());
         peer.write_all(&f).unwrap();
         until(|| !x.waiting());
         assert_eq!(
@@ -683,11 +875,11 @@ mod tests {
             let mut peer = TcpStream::connect(address).unwrap();
             peer.set_read_timeout(Some(Duration::from_secs(10)))
                 .unwrap();
-            assert_eq!(read_frame(&mut peer).unwrap(), HELLO);
-            assert_eq!(next(&mut peer), Event::Extended(false));
             let mut f = frame(HELLO);
             f.extend_from_slice(&bad);
             peer.write_all(&f).unwrap();
+            assert_eq!(read_frame(&mut peer).unwrap(), HELLO);
+            assert_eq!(next(&mut peer), Event::Extended(false));
             let mut rest = Vec::new();
             assert_eq!(peer.read_to_end(&mut rest).unwrap(), 0);
         }

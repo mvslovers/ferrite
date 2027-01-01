@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use ferrite_devices::ibm2703::{Call, Line, twx};
 
-use crate::listen;
+use crate::listen::Door;
 use crate::telnet::{self, Event, Parser};
 
 /// The character that ends a line on the client's Enter.
@@ -222,11 +222,17 @@ pub enum Station {
 pub const BUSY: &[u8] = b"\r\nBUSY: no line answers\r\n";
 
 /// Serves the lines of a port: each connection is a call on the first
-/// line that answers, with that line's terminal.
-pub fn serve(listener: TcpListener, lines: Vec<(Arc<Line>, Station)>) {
+/// line that answers, with that line's terminal. `tell` gets the text when
+/// the port can take none.
+pub fn serve(
+    listener: TcpListener,
+    lines: Vec<(Arc<Line>, Station)>,
+    tell: impl Fn(String) + Send + 'static,
+) {
+    let mut door = Door::new(listener, tell);
     thread::spawn(move || {
         loop {
-            let (mut stream, _) = listen::accept(&listener);
+            let (mut stream, _) = door.accept();
             let answered = lines
                 .iter()
                 .find_map(|(line, t)| line.call().map(|call| (call, t.clone())));
@@ -546,6 +552,7 @@ mod tests {
         serve(
             listener,
             vec![(Arc::clone(&l), Station::Teletype(terminal))],
+            |_| {},
         );
         // No Enable waits: busy.
         let mut early = TcpStream::connect(("127.0.0.1", port)).unwrap();

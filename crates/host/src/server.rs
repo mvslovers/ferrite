@@ -6,10 +6,13 @@
 //! is no 3270's gets a 3215 or a 1052 with the telnet backend ([`crate::linecon`], D163); one that gives no
 //! terminal type is told so and closed. A 3278, a 3279 or an `IBM-DYNAMIC` client is asked its extended
 //! attributes, the last its size too, by a Read Partition Query before it gets a display (D167, D253).
+//! The port has room for a number of clients without a device; one more closes the one that sent nothing for the
+//! longest time. Those at the menu have a room of their own, so that connections which send nothing
+//! close no terminal that stands there (D281).
 
 use std::io::{self, Read, Write};
 use std::mem::{Discriminant, discriminant};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -21,10 +24,12 @@ use ferrite_devices::ds3270::{
 };
 
 use crate::linecon::{self, LineConsole};
-use crate::listen;
+use crate::listen::Door;
 use crate::menu::{self, Choice};
 use crate::outbox::{self, Unread, outbox};
+use crate::room::{MOST, Room, Stay};
 use crate::seldom::Told;
+use crate::tcpnje::keepalive;
 use crate::tn3270::{Connection, Inbound, Request, frame, is_structured};
 use crate::waiting::{Place, Queue};
 
@@ -93,6 +98,12 @@ pub enum Event {
     Disconnected {
         /// The device number.
         device: u16,
+    },
+    /// The port closed a client without a device to make room for another,
+    /// or can take no connection: for the operator.
+    Port {
+        /// Where, and what.
+        text: String,
     },
 }
 
@@ -249,9 +260,28 @@ struct Timed {
     /// The client went while its records waited: reads give the end. The
     /// host may still have much of what came before a reset.
     over: bool,
+    /// Its place among the clients without a device, while it is one.
+    stay: Option<Stay>,
 }
 
 impl Timed {
+    /// The client has no device: it has this place, until the next
+    /// [`Self::seated`].
+    fn unseated(&mut self, stay: Stay) {
+        // The menu has no time of its own, and its client may be gone.
+        let _ = keepalive(&self.stream);
+        self.ended = Arc::clone(stay.ended());
+        self.stay = Some(stay);
+    }
+
+    /// The client has a device; `ended` is set once its connection is ended.
+    fn seated(&mut self, ended: &Arc<AtomicBool>) {
+        self.ended = Arc::clone(ended);
+        self.stay = None;
+        // A session waits for a terminal that is cut off, as long as it takes.
+        let _ = socket2::SockRef::from(&self.stream).set_keepalive(false);
+    }
+
     /// Reads end `time` from now, all together.
     fn limit(&mut self, time: Duration) {
         self.until = Some(Instant::now() + time);
@@ -298,15 +328,15 @@ impl Read for Timed {
         if self.over {
             return Ok(0);
         }
-        if let Some(until) = self.until {
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            self.stream.set_read_timeout(Some(left))?;
-            return self.stream.read(buf);
+        let n = outbox::read_until(&self.stream, buf, &self.ended, self.until)?;
+        // At the menu a key counts ([`choose`]), and not each byte.
+        if n > 0
+            && self.until.is_some()
+            && let Some(stay) = &self.stay
+        {
+            stay.heard();
         }
-        outbox::read(&self.stream, buf, &self.ended)
+        Ok(n)
     }
 }
 
@@ -534,9 +564,39 @@ pub struct Registry {
     /// a dynamic client and [`ATTRIBUTES_TIME`] for another.
     pub query_time: Option<Duration>,
     told: Told<Same>,
+    /// The rooms of the port, once it is served.
+    rooms: Option<Rooms>,
+}
+
+/// The rooms of the port for clients without a device.
+#[derive(Clone, Debug)]
+struct Rooms {
+    /// Those that negotiate, are asked what they are, or get a notice.
+    new: Arc<Room>,
+    /// Those at the menu, where a terminal may stand for days.
+    menu: Arc<Room>,
+}
+
+impl Rooms {
+    fn new(new: usize, menu: usize) -> Self {
+        Self {
+            new: Arc::new(Room::new(new)),
+            menu: Arc::new(Room::new(menu)),
+        }
+    }
 }
 
 impl Registry {
+    /// The rooms, the same for all listeners of the port. Each has a place
+    /// for each device at least: a terminal for each may stand at the menu,
+    /// and all may come at once, as at the start of a CPC.
+    fn rooms(&mut self) -> Rooms {
+        let devices = self.entries.len() + self.consoles.len();
+        self.rooms
+            .get_or_insert_with(|| Rooms::new(MOST.max(devices), MOST.max(devices)))
+            .clone()
+    }
+
     /// Adds a device with its name (by default the device number in
     /// hexadecimal; a name of its own reserves it) and group.
     pub fn add(&mut self, device: u16, name: Option<&str>, group: Option<&str>) {
@@ -675,16 +735,61 @@ pub fn serve<T: From<Event> + Send + 'static>(
     registry: Arc<Mutex<Registry>>,
     events: Sender<T>,
 ) -> JoinHandle<()> {
+    let at = name(&listener);
+    let (to, server) = (events.clone(), at.clone());
+    let mut door = Door::new(listener, move |why| {
+        let text = format!("{server}: {why}");
+        let _ = to.send(Event::Port { text }.into());
+    });
+    let room = registry.lock().unwrap().rooms().new;
     thread::spawn(move || {
         loop {
-            let (stream, _) = listen::accept(&listener);
+            let (stream, from) = door.accept();
+            // Here, so that there are no more threads than places.
+            let stay = match enter(&room, &stream, from, &at, &events) {
+                Ok(stay) => stay,
+                Err(e) => {
+                    door.failed(&e);
+                    continue;
+                }
+            };
             let registry = Arc::clone(&registry);
-            let events = events.clone();
+            let (events, at) = (events.clone(), at.clone());
             thread::spawn(move || {
-                let _ = session(stream, &registry, &events);
+                let _ = session(stream, stay, &at, &registry, &events);
             });
         }
     })
+}
+
+/// The server of `listener` for the operator.
+fn name(listener: &TcpListener) -> String {
+    match listener.local_addr() {
+        Ok(at) => format!("the TN3270 server on {at}"),
+        Err(_) => "the TN3270 server".into(),
+    }
+}
+
+/// The place of a client without a device. A client closed for it is told,
+/// `at` the server.
+fn enter<T: From<Event>>(
+    room: &Arc<Room>,
+    stream: &TcpStream,
+    from: SocketAddr,
+    at: &str,
+    events: &Sender<T>,
+) -> io::Result<Stay> {
+    let (stay, closed) = room.enter(stream, from)?;
+    if let Some(c) = closed {
+        let text = format!(
+            "{at}: the connection from {}, without a display or console, is closed for a new \
+             one: {}",
+            c.from,
+            c.why()
+        );
+        let _ = events.send(Event::Port { text }.into());
+    }
+    Ok(stay)
 }
 
 /// The notice for a client without a device, as an Erase/Write record.
@@ -699,8 +804,12 @@ fn notice(request: &Request) -> Vec<u8> {
     record
 }
 
+/// The session of a client, which begins without a device and with this
+/// place, at the server `at`.
 fn session<T: From<Event>>(
     stream: TcpStream,
+    stay: Stay,
+    at: &str,
     registry: &Mutex<Registry>,
     events: &Sender<T>,
 ) -> io::Result<()> {
@@ -709,23 +818,31 @@ fn session<T: From<Event>>(
     let mut conn = Connection::new(Timed {
         stream: duplicate(&stream)?,
         until: None,
-        ended: Arc::default(),
+        ended: Arc::clone(stay.ended()),
+        stay: Some(stay),
         over: false,
     });
     conn.stream().limit(NEGOTIATION_TIME);
     let peer = stream.peer_addr().ok().map(|a| a.to_string());
     let menu = registry.lock().unwrap().menu.clone();
     let mut seated: Option<Seat<T>> = None;
+    let seat = conn.stream().stay.as_ref().map(Stay::seat);
+    let taken = |taken| seat.iter().for_each(|s| s.taken(taken));
     let negotiated = conn.negotiate(|r| {
         // A client that asks once more in one negotiation (TN3270E) gives
         // back what it got.
         seated = None;
+        taken(false);
         if menu.is_some() && menu == r.name {
             return menu.clone().map(|name| (MENU_DEVICE, name));
         }
+        // Before it has one, so that it is not closed once it has.
+        taken(true);
         seated = Seat::take(registry, events, peer.as_deref(), |registry| {
             registry.assign(r.name.as_deref())
         });
+        // Of these there are no more than devices.
+        taken(seated.is_some());
         seated.as_ref().map(|s| (s.device, s.name.clone()))
     });
     let negotiated = match negotiated {
@@ -750,6 +867,7 @@ fn session<T: From<Event>>(
             let r = registry.lock().unwrap();
             linecon::assign(&r.consoles, negotiated.request.name.as_deref())
         };
+        let stay = conn.stream().stay.take();
         let (_, parser, pending) = conn.into_parts();
         let Some(console) = console else {
             let mut s = stream;
@@ -758,9 +876,12 @@ fn session<T: From<Event>>(
                 None => "no free console printer-keyboard".to_string(),
             };
             let _ = s.write_all(format!("FERRITE: {what}\r\n").as_bytes());
-            thread::sleep(Duration::from_secs(1));
+            if let Some(stay) = stay {
+                stay.pause(Duration::from_secs(1));
+            }
             return s.shutdown(Shutdown::Both);
         };
+        drop(stay);
         let device = console.device;
         if linecon::session(console, stream, parser, pending, peer.clone()) {
             let client = peer;
@@ -774,7 +895,9 @@ fn session<T: From<Event>>(
         None => {
             let mut s = stream;
             s.write_all(&frame(extended, &notice(&negotiated.request)))?;
-            thread::sleep(Duration::from_secs(3));
+            if let Some(stay) = &conn.stream().stay {
+                stay.pause(Duration::from_secs(3));
+            }
             return s.shutdown(Shutdown::Both);
         }
     };
@@ -815,6 +938,12 @@ fn session<T: From<Event>>(
         let mut seat = match seated.take() {
             Some(s) => s,
             None => {
+                let room = registry.lock().unwrap().rooms().menu;
+                let from = stream.peer_addr()?;
+                let Ok(stay) = enter(&room, &stream, from, at, events) else {
+                    break;
+                };
+                conn.stream().unseated(stay);
                 let peer = peer.as_deref();
                 match choose(
                     &mut conn, &stream, extended, registry, events, peer, &mut known,
@@ -828,7 +957,7 @@ fn session<T: From<Event>>(
         let (outbound, records) = outbox();
         let outbound = outbox::Client::new(outbound, duplicate(&stream)?);
         let unread = outbound.ended();
-        conn.stream().ended = Arc::clone(&unread);
+        conn.stream().seated(&unread);
         let detached = Arc::new(AtomicBool::new(false));
         let writer = writer(
             duplicate(&stream)?,
@@ -929,12 +1058,19 @@ fn choose<'a, T: From<Event>>(
                 Some(Inbound::Record(r)) => break Some(r),
             }
         };
+        if let Some(stay) = &conn.stream().stay {
+            stay.heard();
+        }
         let Some(record) = record else { continue };
         message.clear();
         match menu::choice(&record) {
             Choice::End => return Ok(None),
             Choice::Again => {}
             Choice::Display(text) => {
+                let place = conn.stream().stay.as_ref().map(Stay::seat);
+                let taken = |taken| place.iter().for_each(|s| s.taken(taken));
+                // Before it has one, so that it is not closed once it has.
+                taken(true);
                 let seat = Seat::take(registry, events, peer, |r| {
                     let number = u16::from_str_radix(&text, 16).ok();
                     let by_number = number.and_then(|n| r.assign_device(n));
@@ -943,6 +1079,7 @@ fn choose<'a, T: From<Event>>(
                 if seat.is_some() {
                     return Ok(seat);
                 }
+                taken(false);
                 message = format!("No free display named {text}");
             }
         }
@@ -1024,7 +1161,9 @@ mod tests {
     ) -> bool {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let (stream, _) = listener.accept().unwrap();
+        let (stream, from) = listener.accept().unwrap();
+        let room = registry.lock().unwrap().rooms().new;
+        let stay = enter(&room, &stream, from, "", events).unwrap();
         client.write_all(&steps.concat()).unwrap();
         let client = match end {
             End::Quiet => {
@@ -1036,7 +1175,9 @@ mod tests {
                 None
             }
         };
-        let ended = catch_unwind(AssertUnwindSafe(|| session(stream, registry, events)));
+        let ended = catch_unwind(AssertUnwindSafe(|| {
+            session(stream, stay, "", registry, events)
+        }));
         drop(client);
         ended.is_err()
     }
@@ -1156,6 +1297,7 @@ mod tests {
                         !matches!(client.why, Why::Closed | Why::Ended(_))
                     ),
                     Event::Unread { device, .. } => panic!("{device:03X} is read"),
+                    Event::Port { text } => panic!("{text}"),
                     Event::Disconnected { device } => {
                         assert!(connected.remove(&device).is_some());
                     }
@@ -1527,6 +1669,85 @@ mod tests {
         assert_eq!(r.assign(None), Some((0x401, "401".into())));
         assert_eq!(r.assign(None), None);
         assert_eq!(r.assign(Some("CONSOLE")), Some((0x010, "CONSOLE".into())));
+    }
+
+    /// As many clients as there are devices come at once, as at the start of
+    /// a CPC: none is closed for another.
+    #[test]
+    fn the_clients_of_all_devices_have_room() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut registry = Registry::default();
+        let devices = MOST as u16 + 6;
+        for i in 0..devices {
+            registry.add(0x400 + i, None, None);
+        }
+        let (events, received) = channel::<Event>();
+        serve(listener, Arc::new(Mutex::new(registry)), events);
+        let clients: Vec<_> = (0..devices)
+            .map(|_| TcpStream::connect(addr).unwrap())
+            .collect();
+        let told = || received.recv_timeout(Duration::from_secs(1)).ok();
+        assert!(told().is_none());
+        let _one_more = TcpStream::connect(addr).unwrap();
+        assert!(matches!(told(), Some(Event::Port { .. })));
+        drop(clients);
+    }
+
+    /// Clients that send nothing are closed for the ones that come; a
+    /// terminal at the menu stands in a room of its own, and the one there
+    /// without a key for the longest time goes when that is full.
+    #[test]
+    fn clients_without_a_device_make_room() {
+        use crate::client::Client;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut registry = Registry::default();
+        registry.add(0x400, None, None);
+        registry.menu = Some("MENU".into());
+        registry.rooms = Some(Rooms::new(2, 2));
+        let (events, received) = channel();
+        serve(listener, Arc::new(Mutex::new(registry)), events);
+        let told = || loop {
+            let event = received.recv_timeout(Duration::from_secs(10)).unwrap();
+            if let Event::Port { text } = event {
+                break text;
+            }
+        };
+        let at_menu = || {
+            let mut c = Client::connect(addr, "MENU");
+            c.record();
+            c
+        };
+        let mut first = at_menu();
+        let second = at_menu();
+        let mut silent: Vec<TcpStream> = (0..3)
+            .map(|_| {
+                let s = TcpStream::connect(addr).unwrap();
+                s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+                s
+            })
+            .collect();
+        let from = silent[0].local_addr().unwrap();
+        let start = format!(
+            "the TN3270 server on {addr}: the connection from {from}, without a display or \
+             console, is closed for a new one: "
+        );
+        let text = told();
+        assert!(text.starts_with(&start), "{text}");
+        // What the server asked, then the end.
+        let mut asked = Vec::new();
+        silent[0].read_to_end(&mut asked).unwrap();
+        // A key at the menu, which is shown again; then the other terminal
+        // there is the one to go.
+        first.send(&[aid::ENTER, 0x40, 0x40]);
+        first.record();
+        let _third = at_menu();
+        let text = told();
+        assert!(text.contains("the most there can be, 2 of them from 127.0.0.1"));
+        first.send(&[aid::ENTER, 0x40, 0x40]);
+        first.record();
+        drop(second);
     }
 
     /// A client of the session menu chooses a display, and comes back to

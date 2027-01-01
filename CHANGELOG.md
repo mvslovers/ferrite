@@ -55,6 +55,25 @@ What is new in each version of Ferrite, the latest first. Versions follow
   process", as with every image that a run writes. **If a second CPC reads your
   image this way**, serve the 3370 to it by `[device-server]`, or give it a copy
   of the image. CPCs that only read an image share it as before.
+- Each port has places for a number of connections that have nothing yet, such
+  as a TN3270 client without a display. One more closes the one that has been
+  silent the longest, and a message names it. A session in use is never closed
+  for this.
+  ([The numbers](docs/reference/configuration.md#connections-to-a-port))
+- A terminal at the session menu whose computer sleeps, or whose network is
+  down, for more than two minutes is disconnected. One that has a display is
+  not.
+- A disk of `[device-server]` takes 16 other CPCs at a time.
+- A CPC that uses a disk of another CPC **loses its reservation** when its
+  host sleeps, or its network is down, for more than two minutes. Before, the
+  disk stayed reserved until that host came back. It connects again by itself.
+- A `tcpnje` link whose partner takes nothing of a write for 5 minutes is
+  given up (FE0218W). Before, it stood until the partner read again or the
+  line was reset. A partner that reads slowly keeps the link.
+- FE0244W, and FE0848W for the Support Element, say when a port cannot take a
+  connection, as when Ferrite has no free file descriptor.
+- A drive of another CPC that cannot connect says why, when it connects
+  again too.
 
 ### Fixed
 
@@ -92,6 +111,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - On Windows several FBA devices can have one plain image, each with its part
   by `origin` and `blocks`, also when they write it. The power-on reset ended
   with FE0001E and error 33.
+- A `ctca` over TCP finds out within two minutes that the other side's host is
+  gone. The side with `listen` then takes its next connection, which it did
+  not while it waited for the one before.
+- A deck for a `socket-reader` whose end comes just as its 10 minutes run out
+  is taken.
 
 ## [1.2.2] - 2027-01-02
 

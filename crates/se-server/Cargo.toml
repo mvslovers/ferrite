@@ -23,5 +23,8 @@ socket2.workspace = true
 sysinfo.workspace = true
 toml.workspace = true
 
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { workspace = true, features = ["process"] }
+
 [lints]
 workspace = true
