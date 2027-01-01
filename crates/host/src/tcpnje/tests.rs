@@ -2592,13 +2592,16 @@ fn a_write_that_stands_is_given_up() {
 fn a_partner_that_reads_slowly_keeps_the_link() {
     const LIMIT: Duration = Duration::from_secs(2);
     let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    // From the start: one made small later takes nothing more, which a slow
+    // reader is long about, until it has read what the large one holds.
+    let buffer = socket2::SockRef::from(&other);
+    buffer.set_recv_buffer_size(1 << 17).unwrap();
     let times = Times {
         standing: LIMIT,
         ..Times::default()
     };
     let (l, mut d, _, notes) = far_station_with(other.local_addr().unwrap(), times, move || false);
     let mut p = partner_signed_on(&other, &l, &mut d, &notes);
-    narrow(&p);
     write_until_stuck(&l, &mut d);
     let end = Instant::now() + 3 * LIMIT;
     let reads = thread::spawn(move || {

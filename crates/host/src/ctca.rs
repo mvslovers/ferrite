@@ -309,7 +309,6 @@ fn called(listener: TcpListener, tell: Tell) -> Arc<Calls> {
                 let hello = read_frame_of(&mut first, HELLO.len().max(HELLO_1.len()));
                 if let Ok(hello) = hello
                     && version(&hello).is_some()
-                    && stream.set_read_timeout(None).is_ok()
                     && let Some(calls) = link.upgrade()
                 {
                     stay.arrived();

@@ -8,12 +8,15 @@
 //! ([`Client`]), as its output cannot be left out; a device whose output
 //! must not be lost keeps it and is not ready.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
+
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::Errno;
 
 /// The bytes that wait for a client at most, looked at before the next
 /// output, so that a long one alone ends no session. A 3215 here has no
@@ -119,9 +122,59 @@ impl Unread {
 /// How often a read looks whether its connection was ended.
 const LOOK: Duration = Duration::from_millis(250);
 
+/// What Windows takes of a write at once when it has any room.
+const AT_ONCE: usize = 64 << 10;
+
+/// Ends the connection of `stream`, and with it a read and a write of it that
+/// wait on other threads and look at `ended`.
+pub fn end(stream: &TcpStream, ended: &AtomicBool) {
+    ended.store(true, Ordering::SeqCst);
+    let _ = stream.shutdown(Shutdown::Both);
+}
+
+/// Writes `bytes` to `stream`, until `ended` is set ([`write_some`]).
+///
+/// # Errors
+///
+/// The host's.
+pub fn write(stream: &TcpStream, mut bytes: &[u8], ended: &AtomicBool) -> io::Result<()> {
+    while !bytes.is_empty() {
+        match write_some(stream, bytes, ended) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(n) => bytes = &bytes[n..],
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// Writes what the host takes of `bytes`; an error once `ended` is set. A
+/// shutdown of another handle ends a write that waits, but not on Windows,
+/// where it stood until the partner read or went (tried). There it waits in a
+/// poll, and writes no more than the host takes at once when it has room.
+///
+/// # Errors
+///
+/// The host's.
+pub fn write_some(mut stream: &TcpStream, bytes: &[u8], ended: &AtomicBool) -> io::Result<usize> {
+    if cfg!(not(windows)) {
+        return stream.write(bytes);
+    }
+    loop {
+        if ended.load(Ordering::SeqCst) {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        if wait(stream, PollFlags::OUT, LOOK)? {
+            return stream.write(&bytes[..bytes.len().min(AT_ONCE)]);
+        }
+    }
+}
+
 /// Reads from `stream`, until there is something or `ended` is set: then the
 /// end. A shutdown of another handle does it alone on Linux; on Windows the
-/// thread that reads stayed in its read (seen in CI).
+/// thread that reads stayed in its read (seen in CI), so whoever ends the
+/// connection does it by [`end`].
 ///
 /// # Errors
 ///
@@ -132,41 +185,55 @@ pub fn read(stream: &TcpStream, buf: &mut [u8], ended: &AtomicBool) -> io::Resul
 
 /// [`read`], that waits until `until` at most.
 ///
+/// The wait is a poll and no time limit of the read itself: Windows cancels a
+/// read that runs out of time, and its documentation of `SO_RCVTIMEO` warns of
+/// data lost when that meets their arrival. So the connection's own error at
+/// the end of its keepalive is told from a wait that is over, too.
+///
 /// # Errors
 ///
-/// The host's; [`io::ErrorKind::TimedOut`] when the time is over.
+/// The host's; [`io::ErrorKind::TimedOut`] when the time is over, or when the
+/// other end's host gives no answer.
 pub fn read_until(
     mut stream: &TcpStream,
     buf: &mut [u8],
     ended: &AtomicBool,
     until: Option<Instant>,
 ) -> io::Result<usize> {
-    let mut set = None;
     loop {
         let left = until.map_or(LOOK, |u| u.saturating_duration_since(Instant::now()));
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        let wait = left.min(LOOK);
-        if set != Some(wait) {
-            // macOS refuses it on a connection that is reset: the read tells
-            // why.
-            let _ = stream.set_read_timeout(Some(wait));
-            set = Some(wait);
+        if ready(stream, left.min(LOOK))? {
+            return stream.read(buf);
         }
-        match stream.read(buf) {
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) =>
-            {
-                if ended.load(Ordering::SeqCst) {
-                    return Ok(0);
-                }
-            }
-            read => return read,
+        if ended.load(Ordering::SeqCst) {
+            return Ok(0);
         }
+    }
+}
+
+/// Whether a read of `stream` has something to give within `time`: data, the
+/// end, or an error.
+///
+/// # Errors
+///
+/// The host's.
+pub fn ready(stream: &TcpStream, time: Duration) -> io::Result<bool> {
+    wait(stream, PollFlags::IN, time)
+}
+
+/// Waits for `what` of `stream`, at most `time`: whether it is there.
+fn wait(stream: &TcpStream, what: PollFlags, time: Duration) -> io::Result<bool> {
+    // Whole milliseconds, which is what Windows waits in, rounded up so that
+    // the last piece is not spent in waits of none.
+    let wait = Duration::from_millis(time.as_micros().div_ceil(1000) as u64);
+    let wait = Timespec::try_from(wait).expect("a short time");
+    match poll(&mut [PollFd::new(stream, what)], Some(&wait)) {
+        Ok(n) => Ok(n > 0),
+        Err(Errno::INTR) => Ok(false),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -184,6 +251,7 @@ pub struct Client {
     outbox: Outbox,
     stream: TcpStream,
     ended: Arc<AtomicBool>,
+    unread: Arc<AtomicBool>,
 }
 
 impl Client {
@@ -193,10 +261,16 @@ impl Client {
             outbox,
             stream,
             ended: Arc::default(),
+            unread: Arc::default(),
         }
     }
 
     /// Set once its connection was ended because it does not read.
+    pub fn unread(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.unread)
+    }
+
+    /// For [`end`]: set once this side has ended its connection.
     pub fn ended(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.ended)
     }
@@ -212,10 +286,8 @@ impl Client {
             Ok(()) => true,
             Err(Refused::Gone) => false,
             Err(Refused::Full(_)) => {
-                self.ended.store(true, Ordering::SeqCst);
-                // It wakes the session's writer in its write; its reader,
-                // see [`read`].
-                let _ = self.stream.shutdown(Shutdown::Both);
+                self.unread.store(true, Ordering::SeqCst);
+                end(&self.stream, &self.ended);
                 false
             }
         }
@@ -225,7 +297,6 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
     use std::net::TcpListener;
     use std::sync::mpsc::channel;
     use std::thread;
@@ -279,9 +350,9 @@ mod tests {
         let device = Client::new(outbox, stream.try_clone().unwrap());
         let ended = device.ended();
         let (done, writer) = channel();
+        let writing = Arc::clone(&ended);
         thread::spawn(move || {
-            let mut stream = stream;
-            unread.write_all(|b| stream.write_all(&b));
+            unread.write_all(|b| write(&stream, &b, &writing));
             done.send(()).unwrap();
         });
         // More than the two sockets hold, slowly enough that the writer is
@@ -295,6 +366,73 @@ mod tests {
         assert!(ended.load(Ordering::SeqCst));
         writer.recv_timeout(Duration::from_secs(10)).unwrap();
         assert!(!device.send(vec![1]));
+        drop(client);
+    }
+
+    /// A read gives what comes, the end when it is ended, and an error when
+    /// its time is over, and sets the connection no time limit, which on
+    /// Windows can lose data.
+    #[test]
+    fn a_read_waits_without_a_time_limit_of_the_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        let ended = AtomicBool::new(false);
+        let mut buf = [0; 8];
+        let late = Instant::now() + LOOK + Duration::from_millis(50);
+        let e = read_until(&stream, &mut buf, &ended, Some(late)).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::TimedOut);
+        assert!(Instant::now() >= late);
+        assert_eq!(stream.read_timeout().unwrap(), None);
+        let sender = thread::spawn(move || {
+            thread::sleep(LOOK + Duration::from_millis(50));
+            client.write_all(&[1, 2, 3]).unwrap();
+            client
+        });
+        assert_eq!(read(&stream, &mut buf, &ended).unwrap(), 3);
+        assert_eq!(buf[..3], [1, 2, 3]);
+        let client = sender.join().unwrap();
+        ended.store(true, Ordering::SeqCst);
+        assert_eq!(read(&stream, &mut buf, &ended).unwrap(), 0);
+        ended.store(false, Ordering::SeqCst);
+        drop(client);
+        assert_eq!(read(&stream, &mut buf, &ended).unwrap(), 0);
+    }
+
+    /// A write that stands for long ends with the connection, whose other end
+    /// neither reads nor goes. For long: Windows takes more some seconds
+    /// after a write began to stand.
+    #[test]
+    fn the_end_ends_a_write_that_stands() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        let (ended, taken) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicUsize::new(0)),
+        );
+        let (done, writer) = channel();
+        let (own, flag, count) = (
+            stream.try_clone().unwrap(),
+            Arc::clone(&ended),
+            Arc::clone(&taken),
+        );
+        thread::spawn(move || {
+            while let Ok(n) = write_some(&own, &[0x40; 1 << 16], &flag) {
+                count.fetch_add(n, Ordering::SeqCst);
+            }
+            done.send(()).unwrap();
+        });
+        let (mut last, mut since) = (0, Instant::now());
+        while since.elapsed() < Duration::from_secs(4) {
+            let now = taken.load(Ordering::SeqCst);
+            if now != last {
+                (last, since) = (now, Instant::now());
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        end(&stream, &ended);
+        writer.recv_timeout(Duration::from_secs(5)).unwrap();
         drop(client);
     }
 }

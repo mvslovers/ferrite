@@ -119,6 +119,17 @@ What is new in each version of Ferrite, the latest first. Versions follow
   not while it waited for the one before.
 - A deck for a `socket-reader` whose end comes just as its 10 minutes run out
   is taken.
+- On Windows an idle connection of a TN3270 client, a console by telnet or a
+  `tcpnje` link no longer risks the loss of bytes that come just as Ferrite
+  looks whether it has ended the connection itself. No such loss was seen; the
+  documentation of Windows warns of it.
+- On Windows Ferrite ends a connection whose other end takes nothing of what
+  it writes, as elsewhere: a `tcpnje` link after a reset of the line or without
+  a program that drives it, and the session of a TN3270 client or of a console
+  by telnet that does not read. The write went on waiting until the other end
+  read again or went, and the link or the display stayed taken.
+- FE0218W says that the connection of a `tcpnje` link timed out when the
+  partner's host is gone, and no longer that the partner closed it.
 
 ## [1.2.2] - 2027-01-02
 

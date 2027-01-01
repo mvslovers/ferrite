@@ -14,9 +14,9 @@
 //! reset of the line, when no program drives it any more, and when one write
 //! has stood for [`STANDING`].
 
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::net::{Shutdown, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -188,7 +188,7 @@ impl Held {
 
     fn write_block(&self, stream: &mut TcpStream, mut block: &[u8]) -> io::Result<()> {
         while !block.is_empty() {
-            match stream.write(block) {
+            match outbox::write_some(stream, block, &self.ended) {
                 Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
                 Ok(n) => {
                     block = &block[n..];
@@ -222,8 +222,7 @@ impl Held {
 
     fn end(&self, s: &mut State, why: &str) {
         s.why.get_or_insert_with(|| why.to_string());
-        self.ended.store(true, Ordering::SeqCst);
-        let _ = self.stream.shutdown(Shutdown::Both);
+        outbox::end(&self.stream, &self.ended);
     }
 }
 
@@ -255,6 +254,14 @@ impl Shared {
     /// The link has this connection now; none if it cannot be held.
     pub fn connected(&self, held: Option<Arc<Held>>) {
         *self.held.lock().unwrap() = held;
+    }
+
+    /// Ends the link's latest connection, `stream`, and its reader with it.
+    pub fn close(&self, stream: &TcpStream) {
+        match self.held() {
+            Some(held) => outbox::end(stream, &held.ended),
+            None => drop(stream.shutdown(Shutdown::Both)),
+        }
     }
 
     /// The link's latest connection.

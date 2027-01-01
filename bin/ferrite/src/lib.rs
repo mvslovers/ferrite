@@ -3166,7 +3166,6 @@ fn device_server(
                         return;
                     };
                     drop(stay);
-                    let _ = stream.set_read_timeout(None);
                     if let Ok(reader) = stream.try_clone() {
                         shared::accept(&drives, first, reader, stream, &tell);
                     }
