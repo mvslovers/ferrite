@@ -715,6 +715,8 @@ impl Serving {
             }
             kind => {
                 let wait = Wait::within(id, self.reports.clone());
+                // A load is the run's alone, which ends its wait itself: the
+                // SE of `ferrite run --api` refuses one (`WITHIN_LOAD`).
                 let operates = match kind {
                     OrderKind::Start { .. } | OrderKind::Restart { .. } => {
                         Some("a CPU was started")
