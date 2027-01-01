@@ -494,7 +494,8 @@ fn the_usage() {
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success(), "{args:?}");
         assert!(
-            err.contains(" usage: ferrite run ") && err.contains("ferrite cpc <cpc-directory>"),
+            err.contains(" usage: ferrite run ")
+                && err.contains("ferrite cpc <name|cpc-directory>"),
             "{args:?}: {err}"
         );
     }
