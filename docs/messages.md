@@ -134,6 +134,7 @@ standard output. The numbers are defined in
 | FE0321I | For tests only: `FERRITE_TEST_HOLD` holds a CPU for the milliseconds it gives from the start of the loop of the commands |
 | FE0322I | A stopped CPU's registers altered (`alter psw\|gpr\|cr\|fpr\|prefix\|timer\|ckc`): the CPU and the registers altered, each with what it holds after the alter, as the display shows it (the prefix masked, the timers without their low bits); the SE says it for `alterRegisters` |
 | FE0323I | Storage keys altered (`alter key`): for each 2K block its absolute address and its key after the alter, as `display key` shows it; the SE says it for `alterKeys`, once for each block |
+| FE0324I | The highest rates since the power-on reset, of the instructions of all CPUs and of the I/O operations, each over one second and with the time it was reached (`maxrates`) |
 
 ## 04: the media
 

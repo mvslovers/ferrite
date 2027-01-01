@@ -30,6 +30,10 @@ use ferrite_host::server::{Client, Event, Unattributed};
 use ferrite_host::waiting::Place;
 use ferrite_mem::MainStorage;
 
+mod highest;
+
+pub use highest::INTERVAL as RATE_INTERVAL;
+
 /// TOD-clock units (bit 63) per microsecond: bit 51 is one microsecond.
 const TOD_MICROSECOND: u64 = 1 << 12;
 
@@ -729,6 +733,8 @@ pub struct Machine {
     busy: Arc<Vec<AtomicU64>>,
     /// When the machine was made: the power-on reset, the CPUs' epoch.
     epoch: Instant,
+    /// The highest rates since the power-on reset (D277).
+    rates: highest::Rates,
     /// The looks of the CPUs in the wait state for what they wait for.
     looks: Arc<AtomicU64>,
     /// The longest sleep one of them chose that goes more than half the
@@ -926,6 +932,7 @@ impl Machine {
                 }
             })
             .collect();
+        let rates = highest::Rates::start(epoch, Arc::clone(&progress), config.io().clone());
         Self {
             mem,
             config,
@@ -934,6 +941,7 @@ impl Machine {
             executed,
             busy,
             epoch,
+            rates,
             looks,
             past_half,
             console_open: true,
@@ -1042,6 +1050,15 @@ impl Machine {
     /// measured against.
     pub fn host_ns(&self) -> u64 {
         nanos(self.epoch.elapsed())
+    }
+
+    /// The highest rates since the power-on reset (D277), each over an
+    /// interval of [`RATE_INTERVAL`] that is over: the instructions that
+    /// [`steps`](Self::steps) counts, and the devices' starts
+    /// ([`Io::io_starts`]). A load and a system reset keep them, as they
+    /// keep the counts.
+    pub fn highest(&self) -> ferrite_control::Highest {
+        self.rates.highest()
     }
 
     /// The looks of the CPUs in the wait state for what they wait for,
@@ -1573,6 +1590,7 @@ impl Machine {
     /// then nothing changes the media any more. A drop does it as well.
     pub fn stop(&mut self) {
         self.quit.store(true, Ordering::Release);
+        self.rates.stop();
         for (address, c) in self.cpus.iter_mut().enumerate() {
             self.config.io().wake(address as u16);
             if let Some(t) = c.thread.take() {

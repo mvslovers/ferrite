@@ -259,6 +259,8 @@ pub mod number {
     pub const ALTER_REGISTERS: u16 = 322;
     /// Storage keys altered (I; D268).
     pub const ALTER_KEY: u16 = 323;
+    /// `maxrates`: the highest rates since the power-on reset (I; D277).
+    pub const MAX_RATES: u16 = 324;
 
     /// A deck placed in a card reader (I).
     pub const DECK: u16 = 401;
@@ -397,7 +399,7 @@ pub mod number {
     pub const NOT_ON_IPV6: u16 = 847;
 
     /// All numbers, for the test that they differ.
-    pub const ALL: [u16; 136] = [
+    pub const ALL: [u16; 137] = [
         FAILED,
         IOCP,
         NO_PATH,
@@ -488,6 +490,7 @@ pub mod number {
         TEST_HOLD,
         ALTER_REGISTERS,
         ALTER_KEY,
+        MAX_RATES,
         DECK,
         TAPE,
         DECK_FAILED,

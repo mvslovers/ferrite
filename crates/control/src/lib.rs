@@ -47,7 +47,8 @@ pub use serve::{Events, Server, Stopper};
 /// [`OrderKind::AlterKeys`] (D268). A service element speaks its
 /// version and the previous one, a CPC its own. Members that only grow a
 /// struct or a reply, left out where none, need no new version (D249 Q2's
-/// `busy_ns`, `host_ns`, `io_starts` and `starts`; D263's `step`).
+/// `busy_ns`, `host_ns`, `io_starts` and `starts`; D263's `step`;
+/// D277's `highest`).
 pub const VERSION: u32 = 6;
 
 /// How long an order waits for a CPU (D220 A2, D224 Q8): a CPU order
@@ -707,6 +708,11 @@ pub enum ReplyKind {
         /// [`DeviceState::starts`]. A member that only grows the reply.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         io_starts: Option<u64>,
+        /// The highest rates since the power-on reset (D277). A member
+        /// that only grows the reply: a CPC that does not keep them leaves
+        /// it out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        highest: Option<Highest>,
     },
     /// Done: the messages for the operator, and the CPUs whose part was
     /// not done within [`BOUND`]; it is done later, and
@@ -749,6 +755,46 @@ pub enum ReplyKind {
         /// A medium failed.
         failed: bool,
     },
+}
+
+/// The highest rates since the power-on reset (D277), each of an interval
+/// of one second; none before the first interval in which something was
+/// counted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Highest {
+    /// The instructions of all CPUs together ([`ReplyKind::Status`]'s
+    /// `steps`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<Peak>,
+    /// The starts of the devices' channel programs ([`ReplyKind::Status`]'s
+    /// `io_starts`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub io_starts: Option<Peak>,
+}
+
+/// The interval with the highest rate of something counted (D277).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Peak {
+    /// What was counted in the interval.
+    pub count: u64,
+    /// Its length in nanoseconds: a second, and what the host let the
+    /// thread that measures run late.
+    pub interval_ns: u64,
+    /// When it ended, by the host's clock, in seconds since 1970.
+    pub at: u64,
+}
+
+impl Peak {
+    /// The rate a second.
+    pub fn per_second(&self) -> f64 {
+        self.count as f64 / (self.interval_ns.max(1) as f64 / 1e9)
+    }
+
+    /// Whether the rate is higher than `other`'s.
+    pub fn exceeds(&self, other: &Self) -> bool {
+        u128::from(self.count) * u128::from(other.interval_ns)
+            > u128::from(other.count) * u128::from(self.interval_ns)
+    }
 }
 
 /// Where a console's operator is (D241 Q3).

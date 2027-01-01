@@ -529,6 +529,7 @@ fn every_schema_goes_through_serde_and_back() {
     round_trip::<api::HostProcessors>(&doc, schema("HostProcessors"), "HostProcessors");
     round_trip::<api::HostMemory>(&doc, schema("HostMemory"), "HostMemory");
     round_trip::<api::HostLoad>(&doc, schema("HostLoad"), "HostLoad");
+    round_trip::<api::HighestRates>(&doc, schema("HighestRates"), "HighestRates");
     round_trip::<api::HostFileSystem>(&doc, schema("HostFileSystem"), "HostFileSystem");
     round_trip::<api::CpcSummary>(&doc, schema("CpcSummary"), "CpcSummary");
     round_trip::<api::CpcStateName>(&doc, schema("CpcStateName"), "CpcStateName");

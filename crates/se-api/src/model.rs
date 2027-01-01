@@ -752,6 +752,10 @@ pub struct Image {
     /// for three sample seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub io_rate: Option<f64>,
+    /// The highest rates since the power-on reset (D277); none from a CPC
+    /// process that does not keep them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub highest_rates: Option<HighestRates>,
     /// The system put on the CPC as the image; none for the CPC's own
     /// image (D247 Q6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -765,6 +769,26 @@ pub struct Image {
     pub unavailable: Option<String>,
     /// Its CPUs.
     pub cpus: Vec<CpuState>,
+}
+
+/// The highest rates of an image since the power-on reset (`maxrates`,
+/// D277), each over a second and with the time at its end; a rate and its
+/// time are none until something was counted.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HighestRates {
+    /// Millions of instructions a second, of all CPUs together, to three
+    /// places.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mips: Option<f64>,
+    /// When it was reached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mips_at: Option<String>,
+    /// Device starts a second, to one decimal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub io_rate: Option<f64>,
+    /// When it was reached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub io_rate_at: Option<String>,
 }
 
 /// A CPU's state.
