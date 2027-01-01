@@ -702,3 +702,45 @@ fn authorization_10_leaves_a_cylinder_sought_before_alone() {
     assert_eq!(csw(s), (0x128, END, 0));
     assert_eq!(bytes(&mem, 0x2108, 5), [0, 5, 0, 1, 1]);
 }
+
+/// With feature 3005 the device support authorization ('01', and '11' as
+/// it) reaches every cylinder of the image ([3880] Fig. 4-2; D203): on one
+/// beyond normal access that is no CE or SA cylinder, a multitrack read
+/// switches heads and ends with end of cylinder after the last. Normal
+/// access does not reach it, by a seek or, sought before, by the switch.
+#[test]
+fn device_support_authorization_switches_heads_on_every_cylinder_of_the_image() {
+    for (id, cylinders, c) in [("D", 890, 888), ("K", 2665, 2656)] {
+        let g = attached(id, Attachment3380::Feature3005);
+        let last = g.heads - 1;
+        let mut d = drive(g, cylinders);
+        assert!(!d.chart_cylinder(c), "{id}");
+        for h in [0, 1, last] {
+            assert_eq!(write_r0_r1(&mut d, 0xC2, (c, h)).1, END, "{id} {h}");
+        }
+        for mask in [0x02, 0x06] {
+            let (ending, counts) = counts_over(&mut d, mask, c, 3);
+            assert_eq!(ending, (0x130, END, 0), "{id} {mask:02X}");
+            for (count, h) in counts.iter().zip([0, 1, last]) {
+                assert_eq!(count[..], record(c, h, 1, b"PRESERVED")[..8], "{id}");
+            }
+            let (ending, _) = counts_over(&mut d, mask, c, 4);
+            assert_eq!((ending.0, ending.1), (0x138, END | UC), "{id} {mask:02X}");
+            assert_eq!(sense(&mut d)[..2], [0, END_OF_CYLINDER], "{id} {mask:02X}");
+        }
+        assert!(!seeks(&mut d, 0x00, c), "{id}");
+        assert!(seeks(&mut d, 0x02, c), "{id}");
+        let (s, _) = run(
+            &mut d,
+            &[
+                ccw(0x16, 0x2000, CC, 16),
+                ccw(0x92, 0x2100, CC, 8),
+                ccw(0x92, 0x2108, 0, 8),
+            ],
+            &[],
+        );
+        let (at, status, _) = csw(s);
+        assert_eq!((at, status), (0x118, END | UC), "{id}");
+        assert_eq!(sense(&mut d)[..2], [0, FILE_PROTECTED], "{id}");
+    }
+}
