@@ -3018,6 +3018,13 @@ other end is Hercules', from a black-box recording of Hercules' TCPNJE.
   does not read either, and one write has waited for 60 seconds, the
   connection is given up (FE0218W, "the partner does not read"). The limits
   are Ferrite's own.
+- A partner that closes the connection, or is gone: the program reads what
+  the partner sent before, and its next turn has the loss (DLE NAK, then the
+  signoff), as with Hercules' TCPNJE. What the program sends meanwhile goes
+  nowhere. FE0218W comes when the station notices the end: while 16 records
+  wait it reads no more, so that is only once the program has read on. Records
+  that the program has not read are lost if the partner opens the link again
+  before, as on Hercules, or the line is reset.
 - The wire: one TCP connection; the side that connects sends OPEN (33
   bytes: kind, its node, its address, the other node, the other's
   address, a reason byte), the other answers ACK or NAK with the nodes
@@ -3047,7 +3054,8 @@ other end is Hercules', from a black-box recording of Hercules' TCPNJE.
   up after 2 seconds. After a connection that the partner
   lost or closed the station listens at once, as the program may still
   wait for it. Hercules keeps the connection in both cases. FE0217I tells
-  when the station begins to listen. The station connects to `rhost:rport`
+  when the station begins to listen, but not while the link has a
+  connection. The station connects to `rhost:rport`
   at the program's SOH ENQ while it has no connection (2 seconds at most;
   a partner not there gets the turn DLE NAK). After a connect that failed
   the next one waits 5 seconds, twice as long after each further failure

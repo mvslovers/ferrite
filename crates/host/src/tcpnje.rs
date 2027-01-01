@@ -66,6 +66,12 @@
 //!   both of the last two (black box), and the partner sends into it
 //!   without an answer.
 //!
+//! - What the partner sent before it went is given to the program first,
+//!   and then the loss ([`station::Station::left`]), as on Hercules; the
+//!   operator is told when the side notices it. While
+//!   [`WAITING`](crate::server::WAITING) records wait nothing more is read,
+//!   so that is once the program has read on.
+//!
 //! What happens to the connections is told to the operator through a
 //! [`Note`]; a partner that cannot be reached is told once until it is
 //! reached.
@@ -85,7 +91,7 @@ use std::time::{Duration, Instant};
 use ferrite_devices::ibm2703::{Call, Line, Wrote};
 
 use crate::seldom::Seldom;
-use held::{Held, MOST, Place, Reading, STUCK, Shared};
+use held::{Failed, Held, MOST, Place, Reading, STUCK, Shared};
 use station::{Action, Parser, Station};
 use wire::{CONTROL, Control, HEADER, Kind};
 
@@ -477,6 +483,9 @@ struct Far<N> {
     call: Option<Arc<Call>>,
     /// The connection, and its number.
     connection: Option<(u64, TcpStream)>,
+    /// The number of a connection that broke in a write, as its partner is
+    /// gone: what the partner sent before is still read.
+    broken: Option<u64>,
     /// What the station's thread has with those of the line and of the
     /// connection: the records that wait, and its writes.
     shared: Arc<Shared>,
@@ -523,6 +532,7 @@ impl<N: Fn(Note)> Far<N> {
             parser: Parser::default(),
             call: None,
             connection: None,
+            broken: None,
             shared: Arc::default(),
             heard: Instant::now(),
             silent,
@@ -542,13 +552,22 @@ impl<N: Fn(Note)> Far<N> {
         self.start.elapsed().as_millis() as u64
     }
 
+    /// Whether a program drives the line ([`Station::driven`]), or is to
+    /// learn of a loss.
+    fn driven(&self) -> bool {
+        self.broken.is_some() || self.station.driven(self.now())
+    }
+
     /// Listens on `lport` while a program drives the line
     /// ([`Station::driven`]), and takes the connections that came; not
     /// otherwise, so that a partner that opens the link then is refused
     /// by this host and tries again. A port that cannot be listened on
-    /// is tried again every [`RETRY`], and told once.
+    /// is tried again every [`RETRY`], and told once. That it listens is not
+    /// told while the link has its connection, unless it could not before:
+    /// the program of an idle link drives the line now and then, so that the
+    /// port opens again and again.
     fn listen(&mut self) {
-        if !self.station.driven(self.now()) {
+        if !self.driven() {
             self.listener = None;
             return;
         }
@@ -564,8 +583,10 @@ impl<N: Fn(Note)> Far<N> {
                 Ok(l) => {
                     self.listener = Some(l);
                     self.tried = None;
-                    self.cannot = false;
-                    (self.note)(Note::Listening);
+                    let could_not = std::mem::take(&mut self.cannot);
+                    if could_not || self.connection.is_none() {
+                        (self.note)(Note::Listening);
+                    }
                 }
                 Err(e) => {
                     self.tried = Some(Instant::now());
@@ -645,7 +666,8 @@ impl<N: Fn(Note)> Far<N> {
                 self.act(actions);
             }
             Message::Record(n, record, place) => {
-                if self.connection.as_ref().is_some_and(|(c, _)| *c == n) {
+                let there = self.connection.as_ref().is_some_and(|(c, _)| *c == n);
+                if there || self.broken == Some(n) {
                     self.heard = Instant::now();
                     let actions = self.station.placed_record(record, Some(place));
                     self.act(actions);
@@ -657,9 +679,11 @@ impl<N: Fn(Note)> Far<N> {
                     // stay open.
                     let _ = stream.shutdown(Shutdown::Both);
                     self.tell_lost(why);
-                    let actions = self.station.lost();
-                    self.act(actions);
+                } else if self.broken.take_if(|c| *c == n).is_none() {
+                    return;
                 }
+                let actions = self.station.left();
+                self.act(actions);
             }
         }
     }
@@ -725,7 +749,7 @@ impl<N: Fn(Note)> Far<N> {
         }
         // The program stopped driving the line since the connection
         // came: no answer, as when nothing listens.
-        if !self.station.driven(self.now()) {
+        if !self.driven() {
             let _ = stream.shutdown(Shutdown::Both);
             (self.note)(Note::Refused(
                 from,
@@ -768,6 +792,9 @@ impl<N: Fn(Note)> Far<N> {
         if let Some((_, old)) = self.connection.take() {
             let _ = old.shutdown(Shutdown::Both);
             self.tell_lost("the partner opens the link anew".to_string());
+            let actions = self.station.lost();
+            self.act(actions);
+        } else if self.broken.take().is_some() {
             let actions = self.station.lost();
             self.act(actions);
         }
@@ -846,18 +873,29 @@ impl<N: Fn(Note)> Far<N> {
                     let bytes = wire::blocks(&records);
                     let written = match self.shared.held() {
                         Some(held) => held.write(stream, &bytes),
-                        None => stream.write_all(&bytes).map_err(|e| e.to_string()),
+                        None => stream
+                            .write_all(&bytes)
+                            .map_err(|e| Failed::Broken(e.to_string())),
                     };
-                    if let Err(why) = written {
+                    if let Err(failed) = written {
                         let _ = stream.shutdown(Shutdown::Both);
-                        self.connection = None;
-                        let undriven = why == UNDRIVEN;
-                        self.tell_lost(why);
-                        queue.extend(if undriven {
-                            self.station.abandoned()
-                        } else {
-                            self.station.lost()
-                        });
+                        let connection = self.connection.take();
+                        match failed {
+                            // Its reader tells when it has read the rest.
+                            Failed::Broken(why) => {
+                                self.broken = connection.map(|(n, _)| n);
+                                self.tell_lost(why);
+                            }
+                            Failed::GivenUp(why) => {
+                                let undriven = why == UNDRIVEN;
+                                self.tell_lost(why);
+                                queue.extend(if undriven {
+                                    self.station.abandoned()
+                                } else {
+                                    self.station.lost()
+                                });
+                            }
+                        }
                     }
                 }
                 Action::Connect => {
@@ -872,6 +910,7 @@ impl<N: Fn(Note)> Far<N> {
                     });
                 }
                 Action::Close => {
+                    self.broken = None;
                     if let Some((_, stream)) = self.connection.take() {
                         let _ = stream.shutdown(Shutdown::Both);
                     }

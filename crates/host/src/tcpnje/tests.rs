@@ -2,6 +2,7 @@ use super::station::*;
 use super::wire::*;
 use super::*;
 use crate::free_port::free_port;
+use crate::server::WAITING;
 use ferrite_ccw::{DataTransfer, Device, unit};
 use ferrite_devices::ibm2703::bsc::ebcdic::*;
 use ferrite_devices::ibm2703::{FLOOR, Ibm2703, Pace, Signal, TerminalControl, Turned, Wrote};
@@ -1399,6 +1400,30 @@ fn partner_signed_on(
     p
 }
 
+/// The port is closed while an open link idles, and opened again at the
+/// program's next turn: the operator is not told of it each time.
+#[test]
+fn an_open_link_does_not_tell_again_that_it_listens() {
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (l, mut d, lport, notes) = far_station(other.local_addr().unwrap());
+    let p = partner_signed_on(&other, &l, &mut d, &notes);
+    let listens = || TcpStream::connect(("127.0.0.1", lport)).is_ok();
+    let within = |f: &dyn Fn() -> bool| {
+        let end = Instant::now() + Duration::from_millis(DRIVEN + 5_000);
+        while !f() {
+            assert!(Instant::now() < end);
+            thread::sleep(Duration::from_millis(20));
+        }
+    };
+    within(&|| !listens());
+    assert_eq!(write(&mut d, &DLE_ACK0), END);
+    within(&listens);
+    // The next message is the next thing that happens to the link.
+    drop(p);
+    let next = notes.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(matches!(next, Note::Lost(_)), "{next:?}");
+}
+
 /// A record one byte too long for the program's Read, as NJE38 had them:
 /// its NAK is told, with the record's length, and the records after it go
 /// on.
@@ -2241,6 +2266,145 @@ fn a_partner_that_sends_faster_is_held_back() {
     assert_eq!(read_records(&mut d, sent.len()), sent);
     let _p = all.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(notes.try_recv().ok(), None);
+}
+
+/// The partner goes while its records wait: the guest reads them, each once
+/// and in their order, and then the loss, whether its turns send a block
+/// (which goes nowhere) or not. The side listens all the time. What the
+/// guest has not read is gone with the partner's new connection, with its
+/// own SOH ENQ and with a reset.
+#[test]
+fn records_that_wait_come_before_the_loss() {
+    let record = |k: u8| nje(0x80 | k, 0x9A, 0x80, &[k]);
+    let gone = || {
+        let mut s = signed_on();
+        for k in 1..4 {
+            assert_eq!(s.record(record(k)), []);
+        }
+        assert_eq!(s.left(), []);
+        assert!(s.driven(1_000_000));
+        s
+    };
+    let signoff = line(&SIGNOFF);
+    for sends in [false, true] {
+        let mut s = gone();
+        for k in 1..4 {
+            let now = 1_000_000 + u64::from(k);
+            let (turn, mut want) = if sends {
+                let b = i_record();
+                (Turn::Block(b.clone()), vec![Action::Send(vec![b])])
+            } else {
+                (Turn::Ack0, vec![])
+            };
+            want.push(line(&record(k)));
+            assert_eq!(s.turn(turn, now), want);
+            s.placed(u64::from(k) * 100..u64::from(k) * 100 + 50);
+        }
+        // The guest wrote before it read the third: it comes again.
+        s.became(std::slice::from_ref(&(300..350)), read_to(200));
+        assert_eq!(s.turn(Turn::Ack0, 1_000_010), [line(&record(3))]);
+        s.placed(400..450);
+        s.became(&[], read_to(450));
+        // A NAK to the last one is told all the same.
+        assert_eq!(
+            s.turn(Turn::Nak, 1_000_020),
+            [Action::Refused(record(3).len()), Action::Line(NO.to_vec())]
+        );
+        assert_eq!(
+            s.turn(Turn::Ack0, 1_000_030),
+            std::slice::from_ref(&signoff)
+        );
+        assert_eq!(
+            s.turn(Turn::Ack0, 1_000_040),
+            std::slice::from_ref(&signoff)
+        );
+        assert!(s.driven(2_000_000));
+    }
+    // A turn waits: the loss is its answer.
+    let mut s = signed_on();
+    assert_eq!(s.turn(Turn::Ack0, 1_000), []);
+    assert_eq!(s.left(), [Action::Line(NO.to_vec())]);
+    // The partner is back.
+    let mut s = gone();
+    assert_eq!(s.turn(Turn::Ack0, 1_000_000), [line(&record(1))]);
+    assert_eq!(s.opened(false, 1_000_001), []);
+    assert_eq!(s.record(SYN_NAK.to_vec()), []);
+    assert_eq!(
+        s.turn(Turn::Block(null(0x81)), 1_000_002),
+        [Action::Line(NO.to_vec())]
+    );
+    assert_eq!(s.turn(Turn::Block(null(0x82)), 1_000_003), [signoff]);
+    assert_eq!(s.turn(Turn::SohEnq, 1_000_004), [line(&NO)]);
+    // The guest begins again.
+    let mut s = gone();
+    assert_eq!(
+        s.turn(Turn::SohEnq, 1_000_000),
+        [Action::Close, Action::Connect]
+    );
+    assert_eq!(s.opened(true, 1_000_001).len(), 1);
+    assert_eq!(s.deadline(), Some(1_000_001 + IDLE));
+    let mut s = gone();
+    assert_eq!(s.reset(), [Action::Close]);
+    assert!(!s.driven(1_000_000));
+}
+
+/// The same over the connection, closed in order or reset. Of no more than
+/// [`WAITING`] records the operator is told at once; with more, once the
+/// guest has read on, as no more is read from the connection before.
+#[test]
+fn a_partner_that_goes_leaves_its_records() {
+    let more = u8::try_from(WAITING).unwrap() + 4;
+    // Another host may drop what it has of a connection that broke and was
+    // not read.
+    let broken = if cfg!(target_os = "linux") { more } else { 3 };
+    let ways = [
+        (3, false, false),
+        (3, true, false),
+        (more, false, false),
+        (broken, false, true),
+    ];
+    for (count, reset, sends) in ways {
+        let other = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (l, mut d, _, notes) = far_station(other.local_addr().unwrap());
+        let mut p = partner_signed_on(&other, &l, &mut d, &notes);
+        let sent: Vec<_> = (0..count)
+            .map(|k| nje(0x80 | (k % 16), 0x9A, 0x80, &[k]))
+            .collect();
+        for r in &sent {
+            p.send(&block(std::slice::from_ref(r)));
+        }
+        thread::sleep(Duration::from_millis(300));
+        if reset {
+            let s = socket2::SockRef::from(&p.s);
+            s.set_linger(Some(Duration::ZERO)).unwrap();
+        }
+        drop(p);
+        let lost = |wait| match notes.recv_timeout(wait) {
+            Ok(Note::Lost(_)) => true,
+            Ok(n) => panic!("{n:?}"),
+            Err(_) => false,
+        };
+        let way = format!("{count} {reset} {sends}");
+        let now = lost(Duration::from_millis(300));
+        assert_eq!(now, usize::from(count) <= WAITING, "{way}");
+        for r in &sent {
+            if sends {
+                transmit(&mut d, &i_record());
+            } else {
+                assert_eq!(write(&mut d, &DLE_ACK0), END);
+            }
+            let (status, mut got) = command(&mut d, 0x02, &[], 1012);
+            assert_eq!((status, got.pop()), (END, Some(ETB)), "{way}");
+            assert_eq!(got, *r, "{way}");
+        }
+        assert!(now || lost(Duration::from_secs(5)), "{way}");
+        assert_eq!(write(&mut d, &DLE_ACK0), END);
+        assert_eq!(read(&mut d), (END, NO.to_vec()), "{way}");
+        assert_eq!(write(&mut d, &DLE_ACK0), END);
+        let signoff = vec![DLE, STX, 0x90, 0x8F, 0xCF, 0xF0, 0xC2, 0, ETB];
+        assert_eq!(read(&mut d), (END, signoff), "{way}");
+        assert!(notes.try_recv().is_err(), "{way}: told once");
+    }
 }
 
 /// Both sides write before they read, short and long records in turn: none

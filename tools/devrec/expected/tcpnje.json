@@ -493,6 +493,62 @@
    "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
   },
   {
+   "case": "loss: the partner closes while its records wait",
+   "path": "a read after.ints[0].residual",
+   "ferrite": 1003,
+   "kind": "ferrite",
+   "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
+  },
+  {
+   "case": "loss: the partner closes while its records wait",
+   "path": "a read after.stored[0]",
+   "ferrite": "1002908fcff0c20026",
+   "kind": "ferrite",
+   "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
+  },
+  {
+   "case": "loss: the partner closes while its records wait",
+   "path": "block 81.ints[0].residual",
+   "ferrite": 995,
+   "kind": "ferrite",
+   "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
+  },
+  {
+   "case": "loss: the partner closes while its records wait",
+   "path": "block 81.stored[0]",
+   "ferrite": "1002828fcf9a80d9c5c3f1404040400026",
+   "kind": "ferrite",
+   "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
+  },
+  {
+   "case": "loss: the partner closes while its records wait",
+   "path": "first read.ints[0].residual",
+   "ferrite": 995,
+   "kind": "ferrite",
+   "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
+  },
+  {
+   "case": "loss: the partner closes while its records wait",
+   "path": "first read.stored[0]",
+   "ferrite": "1002818fcf9a80d9c5c3f0404040400026",
+   "kind": "ferrite",
+   "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
+  },
+  {
+   "case": "loss: the partner closes while its records wait",
+   "path": "third read.ints[0].residual",
+   "ferrite": 995,
+   "kind": "ferrite",
+   "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
+  },
+  {
+   "case": "loss: the partner closes while its records wait",
+   "path": "third read.stored[0]",
+   "ferrite": "1002838fcf9a80d9c5c3f2404040400026",
+   "kind": "ferrite",
+   "why": "The 2703 stores the far station's DLE ETB as ETB alone (GA27-2703-2 Fig. 15), so a Read stores one byte less and its residual is one more; Hercules' TCPNJE gives its guest DLE ETB"
+  },
+  {
    "case": "loss: the partner closes while no turn runs",
    "path": "null 81.ints[0].residual",
    "ferrite": 1005,

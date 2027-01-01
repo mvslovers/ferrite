@@ -60,6 +60,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - The 3211 takes a load of its character set buffer with exactly the 432
   characters of the train, or any number up to 512, without incorrect
   length. Until now only 512 passed without the flag that suppresses it.
+- On a line with `backend = "tcpnje"` the program gets the records that the
+  partner sent before it closed the connection, and then learns of the loss, as
+  on Hercules. Up to 16 records that it had not read yet were lost.
+- FE0217I no longer tells that a TCPNJE link listens while the link has its
+  connection. It came again when the program of an idle link went on.
 - The last input of a TN3270 client that goes while 16 of its records wait for
   the CPC reaches the program, as those before it do.
 

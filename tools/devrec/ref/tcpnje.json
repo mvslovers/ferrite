@@ -812,6 +812,78 @@
     }
    ]
   },
+  "loss: the partner closes while its records wait": {
+   "a read after": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1002,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002908fcff0c2001026"
+    ]
+   },
+   "block 81": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 994,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002828fcf9a80d9c5c3f140404040001026"
+    ]
+   },
+   "first read": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 994,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002818fcf9a80d9c5c3f040404040001026"
+    ]
+   },
+   "next read": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 1010,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "103d"
+    ]
+   },
+   "third read": {
+    "cc": 0,
+    "ints": [
+     {
+      "residual": 994,
+      "status": "0c00",
+      "when": "at once"
+     }
+    ],
+    "partner": [],
+    "stored": [
+     "1002838fcf9a80d9c5c3f240404040001026"
+    ]
+   }
+  },
   "loss: the partner closes while no turn runs": {
    "null 81": {
     "cc": 0,
@@ -1340,10 +1412,10 @@
  "device": "tcpnje",
  "provenance": {
   "binary": "hercules",
-  "date": "2026-12-04",
+  "date": "2027-01-01",
   "host": "Linux x86_64",
   "interface": "TCP",
   "masked": "An interruption's time is given as when it came after its program began:\n`at once` (within 1.2 s), `after a wait` (1.2 to 4.5 s: the far station's\nown answer, about 3 s on Hercules, 2.5 s on Ferrite) or `later`; no\ninterruption within the case's wait is `none`. The partner's received\ncontrol records and blocks are compared whole, the addresses in them as\nwhether they are 127.0.0.1.",
-  "version": "4.9.1.1-SDL-g6c9007d"
+  "version": "4.9.1.11619-SDL-g6c9007d5"
  }
 }

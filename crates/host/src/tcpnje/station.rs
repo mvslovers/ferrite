@@ -390,6 +390,10 @@ pub struct Station {
     /// The connection was lost and the guest has not signed off nor
     /// begun again: the side listens, driven or not (D181).
     lost: bool,
+    /// The partner is gone, and what it sent before is given first: the
+    /// guest learns of the loss at its first turn for which no record is
+    /// left.
+    left: bool,
     /// The guest has read a record of the partner on this connection.
     heard: bool,
     /// This side connects again not before this time, and the wait after
@@ -429,6 +433,7 @@ impl Station {
             soh_enq: false,
             after_loss: 0,
             lost: false,
+            left: false,
             heard: false,
             redial: (0, REDIAL),
             turned: None,
@@ -455,6 +460,7 @@ impl Station {
     pub fn driven(&self, now: u64) -> bool {
         !self.off
             && (self.lost
+                || self.left
                 || self.waiting.is_some()
                 || self.turned.is_some_and(|t| now < t + DRIVEN))
     }
@@ -472,6 +478,19 @@ impl Station {
     /// A turn of the guest, at `now`.
     pub fn turn(&mut self, turn: Turn, now: u64) -> Vec<Action> {
         let mut out = Vec::new();
+        // A NAK is the guest's answer to what it read last. One to a
+        // control sequence refuses no transmission, and a NAK that repeats
+        // another none again.
+        if let Some(record) = self.read.take()
+            && turn == Turn::Nak
+            && is_block(&record)
+        {
+            out.push(Action::Refused(record.len()));
+        }
+        self.waiting = None;
+        if self.left && self.incoming.is_empty() {
+            out.extend(self.lost());
+        }
         let phase = self.phase;
         let up = self.connected();
         // A turn while a connection is there and the signon is not
@@ -486,22 +505,12 @@ impl Station {
                 idle,
             })
         };
-        self.waiting = None;
         self.turned = Some(now);
         // A record of the partner that waits to be read is the answer to
         // this turn: no SOH ENQ crosses before the guest has read it.
         // Hercules sends the SOH ENQ ([REC] 3), and RSCS, with a SOH ENQ
         // where it expects the signon record, deactivates its link.
         let unread = !self.incoming.is_empty();
-        // A NAK is the guest's answer to what it read last. One to a
-        // control sequence refuses no transmission, and a NAK that repeats
-        // another none again.
-        if let Some(record) = self.read.take()
-            && turn == Turn::Nak
-            && is_block(&record)
-        {
-            out.push(Action::Refused(record.len()));
-        }
         match turn {
             Turn::SohEnq => {
                 self.off = false;
@@ -615,6 +624,11 @@ impl Station {
     /// this side answered the partner's OPEN with ACK.
     pub fn opened(&mut self, active: bool, now: u64) -> Vec<Action> {
         let mut out = Vec::new();
+        // The partner is back before the guest has read all it sent on the
+        // old connection: the rest of that is lost.
+        if self.left {
+            out.extend(self.lost());
+        }
         // What the loss still owes the guest comes before the new
         // connection's records (D182).
         let owed = if self.after_loss > 1 {
@@ -733,7 +747,20 @@ impl Station {
         }
     }
 
-    /// The connection is lost (the partner closed it, or it broke).
+    /// The partner closed the connection, or it broke: no more records come.
+    /// Those that came are given first, as Hercules does (black box), and as
+    /// on a real line, where the partner ends the call after its
+    /// transmissions; then the connection is lost ([`Self::lost`]). What the
+    /// guest sends meanwhile goes nowhere.
+    pub fn left(&mut self) -> Vec<Action> {
+        if self.waiting.is_some() || !self.connected() {
+            return self.lost();
+        }
+        self.left = true;
+        Vec::new()
+    }
+
+    /// The connection is lost, and what came on it with it.
     pub fn lost(&mut self) -> Vec<Action> {
         self.restart();
         self.link = Link::Down;
@@ -787,6 +814,7 @@ impl Station {
     /// The signon and what was queued begin again.
     fn restart(&mut self) {
         self.phase = Phase::Signon;
+        self.left = false;
         self.incoming.clear();
         self.given = None;
         self.placed.clear();

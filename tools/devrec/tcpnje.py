@@ -663,6 +663,24 @@ def case_loss_idle(c, res):
     res['loss: the partner closes while no turn runs'] = out
 
 
+def case_loss_records(c, res):
+    """The partner sends three records and closes before the machine reads
+    the first: the machine's turns after it, a block of its own among them."""
+    c.signon()
+    c.p.take(0.1)
+    for k in range(3):
+        c.p.block(nmr(0x81 + k, 'REC%d' % k))
+    time.sleep(0.3)
+    c.p.close()
+    time.sleep(0.5)
+    c.p = Partner(c.rport)
+    out = {'first read': c.idle(4),
+           'block 81': _block(c, nmr(0x81, 'OUT'))}
+    for name in ('third read', 'next read', 'a read after'):
+        out[name] = c.idle(4)
+    res['loss: the partner closes while its records wait'] = out
+
+
 def case_loss_open_early(c, res):
     """The partner closes while no turn of the machine runs and opens again
     3 s later, before the machine's next turn."""
@@ -721,7 +739,7 @@ CASES = [case_connect, case_refused, case_signon_timeout, case_signon, case_idle
          case_passive, case_syn_nak, case_silent, case_no_program, case_start_over, case_wrong_nodes,
          case_commands, case_halt, case_disable, case_busy, case_null_blocks,
          case_loss_reopen, case_loss_signoff, case_null_before_signon, case_loss_idle,
-         case_loss_open_early, case_loss_syn_nak, case_loss_signoff_syn_nak]
+         case_loss_records, case_loss_open_early, case_loss_syn_nak, case_loss_signoff_syn_nak]
 
 # The cases whose partner does not listen: the machine's connect is refused.
 REFUSED = {case_refused, case_passive, case_syn_nak, case_silent, case_no_program, case_wrong_nodes}

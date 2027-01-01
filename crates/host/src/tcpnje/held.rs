@@ -45,6 +45,16 @@ struct State {
     why: Option<String>,
 }
 
+/// Why a write failed, and with it the connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failed {
+    /// It was given up meanwhile: why.
+    GivenUp(String),
+    /// The host's error: the partner is gone, and what it sent before can
+    /// still be read.
+    Broken(String),
+}
+
 /// A connection's records that wait, and its write.
 #[derive(Debug)]
 pub struct Held {
@@ -129,15 +139,15 @@ impl Held {
     ///
     /// Why the connection is lost: it was given up meanwhile, or the host's
     /// error.
-    pub fn write(&self, stream: &mut TcpStream, bytes: &[u8]) -> Result<(), String> {
+    pub fn write(&self, stream: &mut TcpStream, bytes: &[u8]) -> Result<(), Failed> {
         self.state.lock().unwrap().writing = Some(Instant::now());
         self.changed.notify_all();
         let written = stream.write_all(bytes);
         let mut s = self.state.lock().unwrap();
         s.writing = None;
         match (s.why.take(), written) {
-            (Some(why), _) => Err(why),
-            (None, written) => written.map_err(|e: io::Error| e.to_string()),
+            (Some(why), _) => Err(Failed::GivenUp(why)),
+            (None, written) => written.map_err(|e: io::Error| Failed::Broken(e.to_string())),
         }
     }
 
@@ -244,7 +254,10 @@ mod tests {
                     break e;
                 }
             };
-            done.send(e).unwrap();
+            let Failed::GivenUp(why) = e else {
+                panic!("{e:?}");
+            };
+            done.send(why).unwrap();
         });
         // In the write that does not come back.
         let mut seen = 0;
