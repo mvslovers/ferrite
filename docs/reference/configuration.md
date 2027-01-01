@@ -71,15 +71,16 @@ channel-switch feature or the 3990. One that cannot be served is told with
 the reason (FE0122W), and the CPC starts without serving it, as one list
 may be for several IOCDSs. If none of the list can be served, none is. An
 entry that is not 000 to FFF, or a number given twice (`54` and `054` are
-one number), is refused at the power-on reset. A disk on several channels
-is listed by its device number, not by another of its addresses. Another
-CPC that asks for a drive left out gets the same answer as for one that
-does not exist.
+one number), is refused at the power-on reset, and before that where a CPC
+is created and where `cpc.toml` is written through the Support Element. A
+disk on several channels is listed by its device number, not by another of
+its addresses. Another CPC that asks for a drive left out gets the same
+answer as for one that does not exist.
 
 There is no authentication: whoever reaches the port reads and writes
 every drive served. So name the drives in `devices`: a disk added to the
-CPC later is then not served until you add it there. With the default address only the host's own
-processes reach it. An address beyond the host gives that access to
+CPC later is then not served until you add it there. With the default
+address only the host's own processes reach it. An address beyond the host gives that access to
 everyone who reaches the address, so bind it only on a network you
 trust.
 
