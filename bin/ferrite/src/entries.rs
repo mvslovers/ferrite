@@ -117,7 +117,9 @@ pub fn without_file(iocds: &Iocds, backends: &BTreeMap<u16, Backend>) -> Vec<Mes
             {
                 ("punch-file or socket-punch", "punches")
             }
-            "1403" | "3211" | "3287" if !matches!(backend, Some(Backend::PrintFile { .. })) => {
+            "1403" | "3203" | "3211" | "3287"
+                if !matches!(backend, Some(Backend::PrintFile { .. })) =>
+            {
                 ("print-file", "prints")
             }
             _ => continue,
@@ -158,7 +160,10 @@ pub fn no_deck(
             continue;
         };
         let reader = matches!(d.unit.as_str(), "3505" | "2540R" | "2540" | "2501");
-        let told = matches!(d.unit.as_str(), "2540P" | "3525" | "1403" | "3211" | "3287");
+        let told = matches!(
+            d.unit.as_str(),
+            "2540P" | "3525" | "1403" | "3203" | "3211" | "3287"
+        );
         let of = match backend {
             Backend::SocketReader { .. } if !reader && !told => "card reader",
             Backend::SocketPunch { .. } if !told => "card punch",

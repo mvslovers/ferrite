@@ -3,6 +3,20 @@
 What is new in each version of Ferrite, the latest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The 3203 printer, models 4 and 5: `UNIT=3203` for the device and for its
+  control unit, with a `print-file`. `ferrite import hercules` attaches it;
+  until now it was in the IOCDS and not attached (FE0604W, FE0103W).
+
+### Fixed
+
+- The 3211 takes a load of its character set buffer with exactly the 432
+  characters of the train, or any number up to 512, without incorrect
+  length. Until now only 512 passed without the flag that suppresses it.
+
 ## [1.2.2] - 2027-01-02
 
 A repair for VM. It concerns you if your CPC has the facility `cp-assist` under

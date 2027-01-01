@@ -37,7 +37,10 @@ use ferrite_devices::fba::{self, FbaDrive};
 use ferrite_devices::ibm2703::{self, Ibm2703, Line, Pace};
 use ferrite_devices::ibm3480::Ibm3480;
 use ferrite_devices::printer::ibm3287::{self, Ibm3287};
-use ferrite_devices::printer::{Output, Printer, ibm3211::Ibm3211};
+use ferrite_devices::printer::{
+    Output, Printer,
+    ibm3211::{self, Ibm3211},
+};
 use ferrite_devices::punch::{CardPunch, Model as PunchModel};
 use ferrite_devices::reader::{Card, CardReader};
 use ferrite_devices::shared::{self, Alternate, Link, Remote, Served};
@@ -5858,6 +5861,31 @@ pub fn power_on_reset_with(
                     ));
                 }
             },
+            // The 3203 models 4 and 5, its control unit in it: a 3203 in the
+            // IOCP (GC28-1027-5 p. D-6); the model 5 without MODEL=.
+            "3203" => {
+                let model = match d.model.as_deref() {
+                    Some("4") => ibm3211::Model::Ibm3203M4,
+                    None | Some("" | "5") => ibm3211::Model::Ibm3203M5,
+                    Some(model) => {
+                        return Err(format!(
+                            "device {:03X}: MODEL={model} of the 3203 is not modelled, only 4 \
+                             and 5",
+                            d.number
+                        ));
+                    }
+                };
+                match control(d) {
+                    Some("3203") => Some(printer(Ibm3211::new(model), backend, dir)?),
+                    cu => {
+                        return Err(format!(
+                            "device {:03X}: the 3203 attaches to a control unit 3203, not to a {}",
+                            d.number,
+                            cu.unwrap_or("control unit of no type")
+                        ));
+                    }
+                }
+            }
             unit => {
                 let why = format!("UNIT={unit} is not modelled yet");
                 notes.push(Message::warning(

@@ -124,7 +124,7 @@ class Expected(unittest.TestCase):
                     self.assertIn('ferrite', e)
                     if e['kind'] == 'hercules':
                         # The manual by its form number, and the page or figure.
-                        self.assertRegex(e['why'], r'G[AC]\d\d-\d{4}(-\d+)? (pp?\. |Fig\. )\d')
+                        self.assertRegex(e['why'], r'G[ACX]\d\d-\d{4}(-\d+)? (pp?\. |Fig\. )\d')
 
 
 class Child:

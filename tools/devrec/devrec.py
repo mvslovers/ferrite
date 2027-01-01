@@ -9,7 +9,7 @@ usage:
   devrec.py check all FERRITE               the checks of all devices, side by side
 
 DEVICE is a module of this directory with run(backend, binary, workdir):
-ctci, ctct, ctce, tcpnje or console. The reference ref/DEVICE.json carries its provenance; the
+ctci, ctct, ctce, tcpnje, console or printer. The reference ref/DEVICE.json carries its provenance; the
 known differences are expected/DEVICE.json. Exit code 0 when every
 difference is a known one."""
 import datetime
@@ -27,7 +27,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-DEVICES = ('ctci', 'ctct', 'ctce', 'tcpnje', 'console')
+DEVICES = ('ctci', 'ctct', 'ctce', 'tcpnje', 'console', 'printer')
 
 # Not compared: times, and keys that begin with `_` (kept for reading).
 IGNORED = {'t', 'tod', 'delay_ms'}

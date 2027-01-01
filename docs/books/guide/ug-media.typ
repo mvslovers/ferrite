@@ -661,8 +661,8 @@ then goes to the reader of the user on the card.
 What a printer prints is added to a text file. A new page begins with a form feed character, so
 a printer or a viewer that knows it shows the pages as they were.
 
-There are two line printers to choose from. A 1403 is on a control unit 2821, a 3211 needs a
-control unit 3811.
+There are three line printers to choose from. A 1403 is on a control unit 2821, a 3211 needs a
+control unit 3811, and a 3203 is its own control unit, so that both have #cmd("UNIT=3203").
 
 *Example.* This adds a 1403 at 01E:
 

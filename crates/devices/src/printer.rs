@@ -52,7 +52,7 @@
 //! only power-off is named (p. 50), and ends the chain; a UCS parity error
 //! (sense bit 5) does not occur.
 //!
-//! The 3211 on the 3811 is in [`ibm3211`]; both give their output as
+//! The 3211 on the 3811 and the 3203 are in [`ibm3211`]; all give their output as
 //! [`Printed`] records and as text for a print file ([`Output`]).
 
 use ferrite_ccw::{DataTransfer, Device, unit};

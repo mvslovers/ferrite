@@ -47,6 +47,39 @@
 //!   takes 8.75 ms, of n > 10 lines 45.6 + 1.86 (n - 10) ms at 6 lines per
 //!   inch and 34 + 1.39 (n - 10) ms at 8, between linearly; an immediate
 //!   carriage command adds the 11.5 ms of successive ones.
+//!
+//! # The IBM 3203 printer, models 4 and 5
+//!
+//! [`Ibm3211::new`] with [`Model::Ibm3203M4`] or [`Model::Ibm3203M5`] is a
+//! 3203, which programs drive as a 3211. Its own manuals (GA33-1515,
+//! GA33-1529) are not at hand; what other books say of it:
+//!
+//! - Its commands are the 3211's, without Skip to Channel 0 (X'83') and
+//!   Diagnostic Write (X'05'); Raise Cover (X'6B') is taken and does
+//!   nothing (GX20-0406-0 p. 39). Its sense bytes are the 3211's
+//!   (SC33-6329-00, B.2).
+//! - The FCB is the 3211's (GC20-1807-7 p. 223). The printer has no
+//!   indexing: it accepts an index byte and discards it (SC26-4567-02,
+//!   11.2.1; GC28-3830-4 p. 140). The command reject of GC20-1807-7 p. 223
+//!   is CP's answer to an operand of its own commands, in later editions a
+//!   message of CP (SC24-5285-0 p. 199).
+//! - The UCSB has 304 bytes: the 240 characters of the 1416 train, the
+//!   1403's, and an associative field of 64 bytes (GC26-4056-1 pp. 172,
+//!   173; SC24-5285-0 p. 195).
+//! - It prints 1,200 alphameric lines a minute (GA22-7001-6 p. 7-43 for the
+//!   model 4, GA32-0039-2 for both).
+//!
+//! Model choices for the 3203: where the books are silent it does as the
+//! 3211 above, in what its buffers hold until they are loaded and in the
+//! diagnostic commands that are not modelled (X'06' and X'07'). As on the
+//! 3211, a character is compared with the train, not with the associative
+//! field. Load UCSB of the model 5 takes 304 bytes, as "must be 304 bytes
+//! long" has it (SC24-5285-0 p. 195); fewer get load check, more incorrect
+//! length. The model 4 may be given fewer (same page), and no book at hand
+//! says what comes of it: it takes the train alone too, the positions after
+//! the load being X'00'. Times: the carriage is the 3211's; the
+//! print cycle makes a line with a space of one take the 50 ms of 1,200
+//! lines a minute for up to 48 characters, and grows with the array beyond.
 
 use ferrite_ccw::{DataTransfer, Device, unit};
 
@@ -77,6 +110,11 @@ pub const UCSB_BYTES: usize = 432;
 /// images for the 3211 carry 512, the train and 80 bytes after it, and
 /// JES3 loads them with that count and no SLI (N83, D175).
 pub const UCSB_LOAD: usize = 512;
+/// The characters of the 3203's train (GC26-4056-1 p. 172).
+pub const TRAIN_3203: usize = 240;
+/// The bytes of the 3203's UCSB: the train and the associative field
+/// (GC26-4056-1 p. 172).
+pub const UCSB_3203: usize = 304;
 /// The flag bit of a FCB byte.
 const FLAG: u8 = 0x10;
 
@@ -157,9 +195,62 @@ fn carriage_time(lines: usize, eight_lpi: bool) -> u64 {
     us * MICROSECOND
 }
 
+/// Which printer it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Model {
+    /// The 3211 on the 3811.
+    #[default]
+    Ibm3211,
+    /// The 3203 model 4.
+    Ibm3203M4,
+    /// The 3203 model 5.
+    Ibm3203M5,
+}
+
+impl Model {
+    /// A 3203.
+    fn is_3203(self) -> bool {
+        self != Model::Ibm3211
+    }
+
+    /// The fewest bytes Load UCSB takes without load check.
+    fn ucsb_least(self) -> usize {
+        match self {
+            Model::Ibm3203M4 => TRAIN_3203,
+            _ => self.ucsb(),
+        }
+    }
+
+    /// The characters of the train, the first bytes of the UCSB.
+    fn train(self) -> usize {
+        match self {
+            Model::Ibm3211 => UCSB_BYTES,
+            Model::Ibm3203M4 | Model::Ibm3203M5 => TRAIN_3203,
+        }
+    }
+
+    /// The bytes of the UCSB.
+    fn ucsb(self) -> usize {
+        match self {
+            Model::Ibm3211 => UCSB_BYTES,
+            Model::Ibm3203M4 | Model::Ibm3203M5 => UCSB_3203,
+        }
+    }
+
+    /// The most bytes Load UCSB takes before incorrect length.
+    fn ucsb_load(self) -> usize {
+        match self {
+            Model::Ibm3211 => UCSB_LOAD,
+            Model::Ibm3203M4 | Model::Ibm3203M5 => UCSB_3203,
+        }
+    }
+}
+
 /// The printer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ibm3211 {
+    /// The 3211, or the 3203 that works as one.
+    pub model: Model,
     /// The output.
     pub printed: Vec<Printed>,
     /// The form in the FCB.
@@ -186,6 +277,7 @@ pub struct Ibm3211 {
 impl Default for Ibm3211 {
     fn default() -> Self {
         Self {
+            model: Model::default(),
             printed: Vec::new(),
             form: Form::default(),
             line: 0,
@@ -202,6 +294,19 @@ impl Default for Ibm3211 {
 }
 
 impl Ibm3211 {
+    /// A printer of this model.
+    pub fn new(model: Model) -> Self {
+        Self {
+            model,
+            ..Self::default()
+        }
+    }
+
+    /// The characters of the train, once loaded.
+    fn train(&self) -> Option<&[u8]> {
+        self.ucsb.as_deref().map(|u| &u[..self.model.train()])
+    }
+
     /// The output as text (see [`Output::take_text`]).
     pub fn text(&self) -> String {
         text(&self.printed)
@@ -214,8 +319,9 @@ impl Ibm3211 {
 
     /// The print cycle (p. 7): 0.4427 ms per character of the array, at
     /// least the 24 ms of 2,500 lines a minute with a space of one line.
+    /// The 3203: 1,200 lines a minute with 48 characters or fewer.
     fn print_time(&self) -> u64 {
-        let array = match &self.ucsb {
+        let array = match self.train() {
             None => 48,
             Some(u) => {
                 let mut seen = [false; 256];
@@ -223,7 +329,11 @@ impl Ibm3211 {
                 seen.iter().filter(|&&s| s).count() as u64
             }
         };
-        (array * 4427 / 10).max(24_000 - 8_750) * MICROSECOND
+        let us = match self.model {
+            Model::Ibm3211 => (array * 4427 / 10).max(24_000 - 8_750),
+            _ => (50_000 - 8_750) * array.max(48) / 48,
+        };
+        us * MICROSECOND
     }
 
     /// Prints the PLB; whether a character was not on the train.
@@ -238,7 +348,7 @@ impl Ibm3211 {
             if c == 0x00 || c == 0x40 {
                 continue;
             }
-            let found = match &self.ucsb {
+            let found = match self.train() {
                 None => Some(c),
                 Some(u) if self.fold => u.iter().copied().find(|t| t & 0x3F == c & 0x3F),
                 Some(u) => u.contains(&c).then_some(c),
@@ -304,13 +414,14 @@ impl Ibm3211 {
     }
 
     /// Load FCB (p. 14): the bytes up to the flag of the last line, after
-    /// an index byte if one comes first.
+    /// an index byte if one comes first. The 3203 discards that byte.
     fn load_fcb(&mut self, data: &mut dyn DataTransfer) -> Option<Form> {
         let mut form = Form {
             channels: Vec::new(),
             eight_lpi: false,
             index: None,
         };
+        let mut indexed = false;
         loop {
             let mut b = [0u8];
             if data.fetch(&mut b) == 0 {
@@ -318,11 +429,13 @@ impl Ibm3211 {
             }
             let b = b[0];
             let first = form.channels.is_empty();
-            if first && form.index.is_none() && b & 0x80 != 0 {
-                match b & 0x7F {
-                    n @ 1..=32 => form.index = Some(n),
+            if first && !indexed && b & 0x80 != 0 {
+                match (self.model, b & 0x7F) {
+                    (Model::Ibm3203M4 | Model::Ibm3203M5, _) => {}
+                    (Model::Ibm3211, n @ 1..=32) => form.index = Some(n),
                     _ => return None,
                 }
+                indexed = true;
                 continue;
             }
             let channel = b & 0x0F;
@@ -370,15 +483,18 @@ impl Device for Ibm3211 {
                 None => check(&mut self.sense, 0, LOAD_CHECK),
             },
             (0xFB, ..) => {
-                // The train, then up to 80 bytes taken and not used (N83).
-                let mut ucsb = vec![0; UCSB_LOAD];
-                if data.fetch(&mut ucsb) < UCSB_BYTES {
+                // The train, on the 3211 then up to 80 bytes taken and not
+                // used (N83), on the 3203 the associative field.
+                let mut ucsb = vec![0; self.model.ucsb_load()];
+                if data.fetch_up_to(&mut ucsb) < self.model.ucsb_least() {
                     return check(&mut self.sense, 0, LOAD_CHECK);
                 }
-                ucsb.truncate(UCSB_BYTES);
+                ucsb.truncate(self.model.ucsb());
                 self.ucsb = Some(ucsb);
                 END
             }
+            // Raise Cover: no action occurs on the 3203 (GX20-0406-0 p. 39).
+            (0x6B, ..) if self.model.is_3203() => END,
             (0x73, ..) => {
                 self.block_data_check = true;
                 END
@@ -400,7 +516,10 @@ impl Device for Ibm3211 {
                 END
             }
             (0x0A, ..) => {
-                data.store(self.ucsb.as_deref().unwrap_or(&[0; UCSB_BYTES]));
+                match &self.ucsb {
+                    Some(ucsb) => data.store(ucsb),
+                    None => data.store(&vec![0; self.model.ucsb()]),
+                };
                 END
             }
             (0x12, ..) => {
@@ -425,8 +544,9 @@ impl Device for Ibm3211 {
                 self.later = Some((time, unit::DEVICE_END | status | moved));
                 unit::CHANNEL_END
             }
-            // Immediate carriage.
-            (_, 0x03, Some(m)) => {
+            // Immediate carriage. The 3203 has no skip to channel 0
+            // (GX20-0406-0 p. 39).
+            (_, 0x03, Some(m)) if !self.model.is_3203() || m != Motion::Skip(0) => {
                 let (status, lines) = self.move_form(m);
                 let time = carriage_time(lines, self.form.eight_lpi) + 11_500 * MICROSECOND;
                 self.later = Some((time, unit::DEVICE_END | status));
@@ -689,7 +809,12 @@ mod tests {
         assert_eq!(p.ucsb.as_deref(), Some(&ucsb[..]));
         let c = completed(run(&mut p, 0xFB, 0, &[image.clone(), vec![0]].concat()).0);
         assert_eq!(c.channel, channel::INCORRECT_LENGTH);
-        completed(run(&mut p, 0xFB, 0, &ucsb).0);
+        // The train alone: no incorrect length (p. 14).
+        let c = completed(run(&mut p, 0xFB, 0, &ucsb).0);
+        assert_eq!(
+            (c.unit, c.channel),
+            (unit::CHANNEL_END | unit::DEVICE_END, 0)
+        );
         // Lower case is not on the train: blanks and a data check.
         let c = write(&mut p, 0x09, "Hello 42");
         assert!(matches!(c.deferred, Some((_, u)) if u == unit::DEVICE_END | unit::UNIT_CHECK));
@@ -743,5 +868,114 @@ mod tests {
         // 48 characters: 21.25 ms, 2,000 lines a minute with a space.
         let p = Ibm3211::default();
         assert_eq!(p.print_time(), 21_249 * MICROSECOND);
+        // The 3203: 1,200 lines a minute with a space.
+        let mut p = Ibm3211::new(Model::Ibm3203M5);
+        let line = |p: &Ibm3211| p.print_time() + carriage_time(1, false);
+        assert_eq!(line(&p), 50 * MILLISECOND);
+        // 60 characters on the train; the associative field does not count.
+        let train: Vec<u8> = (0x41..0x7D).cycle().take(TRAIN_3203).collect();
+        p.ucsb = Some([train, (0x80..0xC0).collect()].concat());
+        assert_eq!(p.print_time(), 41_250 * 60 / 48 * MICROSECOND);
+    }
+
+    #[test]
+    fn the_3203_discards_the_index_byte() {
+        let mut p = Ibm3211::new(Model::Ibm3203M5);
+        for index in [0x81, 0x80 | 15, 0x80 | 33, 0x80] {
+            let mut image = std1();
+            image[0] = index;
+            let c = completed(run(&mut p, 0x63, 0, &image).0);
+            assert_eq!(
+                (c.unit, c.channel),
+                (unit::CHANNEL_END | unit::DEVICE_END, 0),
+                "{index:02X}"
+            );
+            // The form is there, without the index.
+            assert_eq!(p.form.index, None);
+            assert_eq!(p.form.image(), std1()[1..]);
+        }
+        write(&mut p, 0x91, "LEFT");
+        assert_eq!(p.line, 6);
+        assert_eq!(p.text(), "LEFT\n\n\n\n\n\n");
+        // One index byte only, and only first.
+        for image in [&[0x81, 0x81, 0x01, 0x10][..], &[0x01, 0x81, 0x10]] {
+            let c = completed(run(&mut p, 0x63, Ccw::SLI, image).0);
+            assert_eq!(c.unit & unit::UNIT_CHECK, unit::UNIT_CHECK);
+            assert_eq!(p.sense()[0], LOAD_CHECK);
+        }
+    }
+
+    #[test]
+    fn the_ucsb_of_the_3203() {
+        const END: u8 = unit::CHANNEL_END | unit::DEVICE_END;
+        let mut p = Ibm3211::new(Model::Ibm3203M5);
+        // Until a load every code prints, and the buffer reads as zeros.
+        write(&mut p, 0x09, "Hello 42");
+        let (s, _) = run(&mut p, 0x0A, 0, &[0xFF; UCSB_3203]);
+        assert_eq!(completed(s).count, 0);
+        let set = ferrite_media::ebcdic::encode("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+        let train: Vec<u8> = set.iter().copied().cycle().take(TRAIN_3203).collect();
+        // Too few bytes, load check: for a model 5 fewer than the buffer,
+        // for a model 4 fewer than the train.
+        let mut m4 = Ibm3211::new(Model::Ibm3203M4);
+        for (p, load) in [
+            (&mut p, [train.clone(), vec![0; 63]].concat()),
+            (&mut m4, train[..239].to_vec()),
+        ] {
+            let c = completed(run(p, 0xFB, 0, &load).0);
+            assert_eq!(c.unit, END | unit::UNIT_CHECK);
+            assert_eq!(p.sense()[0], LOAD_CHECK);
+            assert!(p.ucsb.is_none());
+        }
+        let c = completed(run(&mut m4, 0xFB, 0, &train).0);
+        assert_eq!((c.unit, c.channel), (END, 0));
+        assert_eq!(m4.ucsb, Some([train.clone(), vec![0; 64]].concat()));
+        // IBM's image, the train and the associative field, here with a
+        // code that is not on the train; one byte more, incorrect length.
+        let image = [train, vec![0x81; 64]].concat();
+        let c = completed(run(&mut p, 0xFB, 0, &image).0);
+        assert_eq!((c.unit, c.channel), (END, 0));
+        let c = completed(run(&mut p, 0xFB, 0, &[image.clone(), vec![0]].concat()).0);
+        assert_eq!(c.channel, channel::INCORRECT_LENGTH);
+        let c = write(&mut p, 0x09, "aB");
+        assert!(matches!(c.deferred, Some((_, u)) if u == unit::DEVICE_END | unit::UNIT_CHECK));
+        assert_eq!(p.sense()[..2], [DATA_CHECK, PRINT_CHECK]);
+        assert_eq!(p.text(), "Hello 42\n B\n");
+        // Read UCSB gives all 304 bytes back.
+        let (s, mem) = run(&mut p, 0x0A, 0, &[0; UCSB_3203]);
+        assert_eq!(completed(s).count, 0);
+        let mut back = vec![0; UCSB_3203];
+        mem.read(0x2000, &mut back).unwrap();
+        assert_eq!(back, image);
+    }
+
+    #[test]
+    fn the_commands_of_the_3203() {
+        let mut p = Ibm3211::new(Model::Ibm3203M5);
+        // Raise Cover does nothing; the 3203 has no skip to channel 0 and
+        // no Diagnostic Write, nor the 1403's gate and load with fold.
+        control(&mut p, 0x6B);
+        for command in [0x83, 0x05, 0xEB, 0xF3, 0xE4] {
+            let (s, _) = run(&mut p, command, 0, &[0]);
+            assert_eq!(
+                s,
+                Start::Rejected {
+                    unit: unit::UNIT_CHECK,
+                    channel: 0
+                },
+                "{command:02X}"
+            );
+            assert_eq!(p.sense()[0], COMMAND_REJECT);
+        }
+        assert!(p.printed.is_empty());
+        // The 3211 takes the skip, which moves nothing.
+        let (s, _) = run(&mut Ibm3211::default(), 0x83, 0, &[0]);
+        assert!(matches!(
+            s,
+            Start::Immediate {
+                unit: unit::CHANNEL_END,
+                ..
+            }
+        ));
     }
 }
