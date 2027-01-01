@@ -141,7 +141,7 @@ You can also choose when you start the run:
 #deflist(width: 2.6in,
   [#cmd("ferrite run MVSCE --no-load")], [Powers on and waits for your
     #cmd("load"). A system whose only console is a 3270 display needs this time: a client has to be connected
-    to the display before the load (@ug-hercules-first-3270).],
+    to the display before the load. Ferrite can also wait for the client by itself (@ug-hercules-first-3270).],
   [#cmd("ferrite run MVSCE --load") #var("profile")], [Loads with this
     profile.],
   [#cmd("ferrite run MVSCE --reset") #var("profile")], [Powers on with another
