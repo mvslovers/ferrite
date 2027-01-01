@@ -25,9 +25,6 @@ system.
 - **On Windows**, closing the console window ends the run at once, as
   pulling the plug does: use `quit`. Other programs cannot read an image
   while a run has it open.
-- **On Windows, several FBA devices cannot share one plain image**
-  (`origin`, `blocks`) as soon as one of them writes it; give each device
-  an image of its own.
 - **On Windows, a print file can look empty while Ferrite runs.** The text
   is in the file, but Notepad does not load what is printed after it opened
   the file: close it and open the file again. `dir` can show a size of 0

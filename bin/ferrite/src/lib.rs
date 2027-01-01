@@ -55,6 +55,7 @@ use ferrite_host::server::{Client, QUERY_TIME, Registry, Reply, Unattributed, Wh
 use ferrite_host::teletype::{self, Station, Terminal};
 use ferrite_media::ckd::{CkdImage, Fsync, SyncFile};
 use ferrite_media::fba::FbaImage;
+use ferrite_media::shared::Positioned;
 use ferrite_media::tape::{Method, Options, TapeImage};
 use ferrite_mem::MainStorage;
 use ferrite_se::config::{
@@ -1098,33 +1099,46 @@ pub fn open_chain_checked(
 }
 
 /// The files of a DASD image (D133): one, or a base and shadow files.
-pub enum ChainFiles {
+pub enum ChainFiles<F = File> {
     /// The image's one file, written.
-    One(File),
+    One(F),
     /// The image's one file, read only, locked shared (D141).
-    ReadOnly(File),
+    ReadOnly(F),
     /// A base and its shadow files from the lowest on, read; the highest
     /// is written unless `new` is given, a new shadow file above them
     /// that is written instead.
     Shadows {
         /// The base.
-        base: File,
+        base: F,
         /// The shadow files.
-        shadows: Vec<File>,
+        shadows: Vec<F>,
         /// The new shadow file.
-        new: Option<File>,
+        new: Option<F>,
     },
 }
 
-impl ChainFiles {
+impl<F> ChainFiles<F> {
     /// The file written: the one file, the new shadow file, or else the
     /// highest shadow file; none for an image read only.
-    pub fn written(&self) -> Option<&File> {
+    pub fn written(&self) -> Option<&F> {
         match self {
             Self::One(file) => Some(file),
             Self::ReadOnly(_) => None,
             Self::Shadows { new: Some(new), .. } => Some(new),
             Self::Shadows { shadows, .. } => shadows.last(),
+        }
+    }
+
+    /// The same files, each as `f` makes it.
+    fn map<G>(self, f: impl Fn(F) -> G) -> ChainFiles<G> {
+        match self {
+            Self::One(file) => ChainFiles::One(f(file)),
+            Self::ReadOnly(file) => ChainFiles::ReadOnly(f(file)),
+            Self::Shadows { base, shadows, new } => ChainFiles::Shadows {
+                base: f(base),
+                shadows: shadows.into_iter().map(&f).collect(),
+                new: new.map(&f),
+            },
         }
     }
 }
@@ -1515,14 +1529,6 @@ impl DiskFiles {
             }
         }
         out
-    }
-
-    /// Whether the devices noted on `path` are 3370s with parts of it, a
-    /// plain image (N57): one more opens it without a lock of its own.
-    pub fn parts_only(&self, path: &Path) -> bool {
-        self.files
-            .get(&Self::key(path))
-            .is_some_and(|uses| uses.iter().all(|u| u.2.is_some()))
     }
 }
 
@@ -4914,6 +4920,27 @@ pub fn power_on_reset_with(
     // (D199 A2).
     let block_files: std::cell::RefCell<BTreeMap<PathBuf, Arc<medium::BlockFile>>> =
         std::cell::RefCell::new(BTreeMap::new());
+    // The plain images the FBA devices attached so far have, by their key
+    // ([`DiskFiles::key`]): one open file with its lock for all devices on
+    // parts of it (N57), as on Windows the lock holds against any other.
+    let plain_images: std::cell::RefCell<BTreeMap<PathBuf, Arc<File>>> =
+        std::cell::RefCell::new(BTreeMap::new());
+    // The files that FBA devices write without shadow files: one that a
+    // read-only device opens first is opened to be written all the same.
+    let fba_written: BTreeSet<PathBuf> = iocds
+        .devices
+        .iter()
+        .filter(|d| d.address.is_some())
+        .filter_map(|d| match backends.get(&d.number) {
+            Some(Backend::Fba {
+                path,
+                shadow: None,
+                readonly: false,
+                ..
+            }) => Some(DiskFiles::key(&dir.resolve(path))),
+            _ => None,
+        })
+        .collect();
     // The I/O addresses of the device numbers, for the disks written.
     let mut addresses = BTreeMap::new();
     for d in &iocds.devices {
@@ -5304,10 +5331,16 @@ pub fn power_on_reset_with(
                         let shadow = shadow.as_ref().map(|t| dir.resolve(t));
                         // A plain image other 3370s have: blocks of its
                         // own, as Hercules' minidisks of one file (N57).
-                        // The file is locked by the first one.
+                        // The file is opened and locked for the first one.
                         let plan = chain_plan(&path, shadow.as_deref(), *readonly)?;
-                        let shared = shadow.is_none() && disks.borrow().parts_only(&path);
-                        if !shared && let Some(why) = disks.borrow().collision(&plan, None) {
+                        let key = DiskFiles::key(&path);
+                        let shared = match shadow {
+                            None => plain_images.borrow().get(&key).cloned(),
+                            Some(_) => None,
+                        };
+                        if shared.is_none()
+                            && let Some(why) = disks.borrow().collision(&plan, None)
+                        {
                             return Err(format!("device {:03X}: {why}", d.number));
                         }
                         // The 3370's defective blocks (D199 Q3, A2, N1, N2),
@@ -5321,23 +5354,30 @@ pub fn power_on_reset_with(
                         } else {
                             None
                         };
-                        let opened = if shared {
+                        let one = match shared {
+                            Some(file) => Some(file),
+                            // Only read by this device, and written by one
+                            // that comes later with the same file.
+                            None if plan.written.is_none() && fba_written.contains(&key) => {
+                                Some(Arc::new(ferrite_media::lock::open(&path, true, false)?))
+                            }
+                            None => None,
+                        };
+                        let opened = match one {
                             // Read and written, or only read (D141), and
                             // then checked as a base (D246).
-                            let file = std::fs::OpenOptions::new()
-                                .read(true)
-                                .write(plan.written.is_some())
-                                .open(&path)
-                                .map_err(|e| format!("{}: {e}", path.display()))?;
-                            match plan.written {
+                            Some(file) => match plan.written {
                                 Some(_) => Some((ChainFiles::One(file), Some(path.clone()))),
                                 None if stamp_check(&path, &file).is_some() => None,
                                 None => Some((ChainFiles::ReadOnly(file), None)),
-                            }
-                        } else {
-                            chain_files_checked(&path, shadow.as_deref(), *readonly, &mut |f| {
-                                stamp_check(&path, f)
-                            })?
+                            },
+                            None => chain_files_checked(
+                                &path,
+                                shadow.as_deref(),
+                                *readonly,
+                                &mut |f| stamp_check(&path, f),
+                            )?
+                            .map(|(files, written)| (files.map(Arc::new), written)),
                         };
                         let Some((files, written)) = opened else {
                             // Its base refused: no drive, FE0819E (D246).
@@ -5349,7 +5389,14 @@ pub fn power_on_reset_with(
                             (Some(written), Some(file)) => Some(syncer(file, written)?),
                             _ => None,
                         };
-                        let mut image = match files {
+                        // The one file, for the devices on other parts of it.
+                        let whole = match &files {
+                            ChainFiles::One(file) | ChainFiles::ReadOnly(file) => {
+                                Some(Arc::clone(file))
+                            }
+                            ChainFiles::Shadows { .. } => None,
+                        };
+                        let mut image = match files.map(Positioned::new) {
                             ChainFiles::One(file) => FbaImage::open(file, *origin, *blocks),
                             ChainFiles::ReadOnly(file) => {
                                 FbaImage::open_read_only(file, *origin, *blocks)
@@ -5371,6 +5418,9 @@ pub fn power_on_reset_with(
                             return Err(format!("device {:03X}: {why}", d.number));
                         }
                         disks.borrow_mut().note(d.number, &plan, part);
+                        if let (Some(_), Some(file)) = (part, whole) {
+                            plain_images.borrow_mut().insert(key, file);
+                        }
                         if written.as_ref().is_some_and(|w| *w != path) {
                             shadowed.replace(Some(Shadowed::new(d.number, &plan)));
                         }

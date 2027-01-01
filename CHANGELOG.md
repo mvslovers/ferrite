@@ -47,6 +47,14 @@ What is new in each version of Ferrite, the latest first. Versions follow
   stayed without them for the whole session.
 - FE0511I says it more plainly: "the display has no color or highlighting", and
   why. FE0504W for the same client on the same display comes once in a minute.
+- A plain FBA image that a read-only device and a writing one have parts of is
+  always locked against all other programs, whichever of the two comes first.
+  Until now, if the read-only one came first, a second CPC could open the image
+  read-only beside the run, and `ferrite dasd copy` or `check` could read it,
+  while it was being written. They are refused now as "in use by another
+  process", as with every image that a run writes. **If a second CPC reads your
+  image this way**, serve the 3370 to it by `[device-server]`, or give it a copy
+  of the image. CPCs that only read an image share it as before.
 
 ### Fixed
 
@@ -81,6 +89,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
   understood. A record that holds no query reply is no longer taken for one.
 - On Windows a Support Element ends, and a CPC too, when the other of the two
   hangs and does not close their connection. Each waited for the other.
+- On Windows several FBA devices can have one plain image, each with its part
+  by `origin` and `blocks`, also when they write it. The power-on reset ended
+  with FE0001E and error 33.
 
 ## [1.2.2] - 2027-01-02
 
