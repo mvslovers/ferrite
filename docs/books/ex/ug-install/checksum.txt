@@ -1,2 +1,2 @@
-$ sha256sum -c ferrite-1.2.2-x86_64-unknown-linux-musl.tar.gz.sha256
-ferrite-1.2.2-x86_64-unknown-linux-musl.tar.gz: OK
+$ sha256sum -c ferrite-1.3.0-x86_64-unknown-linux-musl.tar.gz.sha256
+ferrite-1.3.0-x86_64-unknown-linux-musl.tar.gz: OK
