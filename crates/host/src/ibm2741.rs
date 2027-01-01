@@ -31,11 +31,11 @@
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Duration;
 
 use ferrite_devices::ibm2703::{Call, TYPE_AHEAD};
 
+use crate::listen;
 use crate::telnet::{self, Event, Parser};
 
 /// The 2741's code (GA24-3415-3 Figs. 6, 8, 10).
@@ -555,11 +555,23 @@ pub(crate) fn connect(stream: TcpStream, call: Call, terminal: Terminal, offers:
     let session = Arc::new(Mutex::new(Session::new(terminal, &mut out)));
     let call = Arc::new(call);
     call.receive(&out.line);
-    {
+    let started = {
         let (call, session) = (Arc::clone(&call), Arc::clone(&session));
-        thread::spawn(move || keyboard(reader, &call, &session, break_key));
+        // It ends the connection at the end of the call.
+        listen::start("line printer", move || {
+            printer(stream, &call, &session, &offers);
+        })
+    };
+    let (typing, ending) = (Arc::clone(&call), call);
+    let started = started.and_then(|()| {
+        listen::start("line keyboard", move || {
+            keyboard(reader, &typing, &session, break_key);
+        })
+    });
+    // Without a thread the caller is hung up.
+    if started.is_err() {
+        ending.end();
     }
-    thread::spawn(move || printer(stream, &call, &session, &offers));
 }
 
 fn keyboard(mut stream: TcpStream, call: &Call, session: &Mutex<Session>, break_key: Option<u8>) {

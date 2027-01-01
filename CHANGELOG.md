@@ -42,7 +42,7 @@ What is new in each version of Ferrite, the latest first. Versions follow
   given up (FE0218W). Before, it stood until the partner read again or the
   line was reset. A partner that reads slowly keeps the link.
 - FE0244W, and FE0848W for the Support Element, say when a port cannot take a
-  connection, as when Ferrite has no free file descriptor.
+  connection, as when the host gives Ferrite no file descriptor or no thread.
 - A drive of another CPC that cannot connect says why, when it connects
   again too.
 

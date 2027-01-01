@@ -293,7 +293,6 @@ fn called(listener: TcpListener, tell: Tell) -> Arc<Calls> {
                     continue;
                 }
             };
-            failures.over();
             if let Some(c) = closed {
                 let text = format!(
                     "ctca: the connection from {}, not in use, is closed for a new one: {}",
@@ -303,7 +302,7 @@ fn called(listener: TcpListener, tell: Tell) -> Arc<Calls> {
                 tell(text, true);
             }
             let link = Weak::clone(&link);
-            thread::spawn(move || {
+            let served = listen::start("ctca caller", move || {
                 let mut first = stay.first(&stream, Instant::now() + HELLO_WAIT);
                 let hello = read_frame_of(&mut first, HELLO.len().max(HELLO_1.len()));
                 if let Ok(hello) = hello
@@ -320,6 +319,10 @@ fn called(listener: TcpListener, tell: Tell) -> Arc<Calls> {
                     });
                 }
             });
+            match served {
+                Ok(()) => failures.over(),
+                Err(e) => not_accepted(&mut failures, &e),
+            }
         }
     });
     calls
@@ -396,7 +399,7 @@ fn run(
         let (r, l) = (receiver.clone(), lost.clone());
         let (asking, answered, tell) = (Arc::clone(asking), answered.clone(), Arc::clone(tell));
         let counted = Arc::clone(outbound);
-        thread::spawn(move || {
+        let read = listen::start("ctca reader", move || {
             let hello = hello.or_else(|| read_frame(&mut reading).ok());
             let version = hello.as_deref().and_then(version);
             if let Some(version) = version {
@@ -445,6 +448,12 @@ fn run(
             r.receive(Event::Reset);
             let _ = l.send(Message::Lost);
         });
+        // Nobody would read it.
+        if read.is_err() {
+            outbound.down();
+            thread::sleep(POLL);
+            continue;
+        }
         loop {
             match rx.recv() {
                 Ok(Message::Event(e, counted)) => {

@@ -3125,7 +3125,7 @@ fn device_server(
                     ));
                 }
                 let (drives, tell) = (Arc::clone(&drives), Arc::clone(&tell));
-                std::thread::spawn(move || {
+                let served = ferrite_host::listen::start("device-server client", move || {
                     let _ = stream.set_nodelay(true);
                     // A client that is gone gives its interface back.
                     let _ = ferrite_host::tcpnje::keepalive(&stream);
@@ -3139,6 +3139,9 @@ fn device_server(
                         shared::accept(&drives, first, reader, stream, &tell);
                     }
                 });
+                if let Err(e) = served {
+                    door.failed(&e);
+                }
             }
         })
         .map_err(|e| format!("device server: {e}"))?;

@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 use ferrite_devices::ctca::{Event, Link, Receiver};
 use ferrite_devices::ctce::{self, HEADER, Hello, MAX_DATA};
 
-use crate::listen::Door;
+use crate::listen::{self, Door};
 use crate::outbound::Outbound;
 use crate::room::{Room, Stay};
 use crate::tcpnje::keepalive;
@@ -253,9 +253,12 @@ fn listen(shared: &Arc<Shared>, tx: &Sender<Message>) {
             (shared.tell)(Note::Silent(c.from, c.why()));
         }
         let (shared, tx) = (Arc::clone(shared), tx.clone());
-        let _ = thread::Builder::new()
-            .name("ctce reader".into())
-            .spawn(move || accepted(&shared, &tx, stream, from, stay));
+        let served = listen::start("ctce reader", move || {
+            accepted(&shared, &tx, stream, from, stay);
+        });
+        if let Err(e) = served {
+            door.failed(&e);
+        }
     }
 }
 

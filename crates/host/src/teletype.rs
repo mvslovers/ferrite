@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use ferrite_devices::ibm2703::{Call, Line, twx};
 
-use crate::listen::Door;
+use crate::listen::{self, Door};
 use crate::telnet::{self, Event, Parser};
 
 /// The character that ends a line on the client's Enter.
@@ -259,11 +259,21 @@ fn connect(stream: TcpStream, call: Call, terminal: Terminal) {
     };
     let call = Arc::new(call);
     let terminal = Arc::new(terminal);
-    {
+    let started = {
         let (call, terminal) = (Arc::clone(&call), Arc::clone(&terminal));
-        thread::spawn(move || keyboard(reader, &call, &terminal));
+        // It ends the connection at the end of the call.
+        listen::start("line printer", move || printer(stream, &call, &terminal))
+    };
+    let (typing, ending) = (Arc::clone(&call), call);
+    let started = started.and_then(|()| {
+        listen::start("line keyboard", move || {
+            keyboard(reader, &typing, &terminal);
+        })
+    });
+    // Without a thread the caller is hung up.
+    if started.is_err() {
+        ending.end();
     }
-    thread::spawn(move || printer(stream, &call, &terminal));
 }
 
 fn keyboard(mut stream: TcpStream, call: &Call, terminal: &Terminal) {
