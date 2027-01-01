@@ -119,7 +119,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
   not while it waited for the one before.
 - A `ctce` device sends what the program writes while it makes a new
   connection to a partner that has just come. Such a block could be lost
-  though the Write had ended well.
+  though the Write had ended well. Up to 1 MiB waits so; above that, as when
+  the partner can connect to Ferrite and Ferrite never to it, Ferrite ends the
+  partner's connection and says so with FE0218W.
 - Blocks that a program writes back to back to a `ctce` device all arrive. If
   the partner's Read and a Write crossed on the network, the next Write could
   replace the block before the other program had it, though the first Write

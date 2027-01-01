@@ -22,7 +22,8 @@
 //!   (ctc-mainframe-api) takes no other first. What was queued while
 //!   there was no connection is dropped, but not what was sent since the
 //!   partner's first hello (`Next`): it may have ended a command, as the
-//!   data of a Write for which the partner's Read waits.
+//!   data of a Write for which the partner's Read waits. Of that it keeps
+//!   1 MiB at most; with more the partner's connection is ended.
 //! - A lost connection is told to the operator and nothing else: a command
 //!   that waits goes on waiting; the side connects again.
 //!
@@ -42,7 +43,7 @@ use ferrite_devices::ctce::{self, HEADER, Hello, MAX_DATA};
 
 use crate::listen::{self, Door};
 use crate::outbound::Outbound;
-use crate::room::{Room, Stay};
+use crate::room::{Room, Seat, Stay};
 use crate::tcpnje::keepalive;
 
 /// Where a side is and whom it talks to.
@@ -136,6 +137,11 @@ const HELLOS: usize = 16;
 /// renewals); only the last is in use.
 const ACCEPTED: usize = 16;
 
+/// The bytes of frames that are kept for a partner that has come and cannot be
+/// connected to: a program writes an end of file, say, again and again
+/// without waiting for the partner. Sixteen of the longest blocks.
+const KEPT: usize = 16 * (HEADER + MAX_DATA);
+
 enum Message {
     /// An event of this side for the partner, and the bytes of its frame
     /// counted as outbound.
@@ -171,8 +177,32 @@ struct Shared {
     accepted: AtomicU64,
     /// The accepted connections, the one in use and the ones before it.
     kept: Arc<Room>,
+    /// The last accepted connection, by its number, to end it.
+    last: Mutex<Option<(u64, Seat)>>,
     /// What the sending thread has to write.
     outbound: Outbound,
+}
+
+impl Shared {
+    /// Ends the accepted connection `number`, if it is the one in use: this
+    /// side cannot keep more for the partner, which so learns that the link
+    /// is lost, and begins anew when it comes again.
+    fn give_up(&self, number: u64) {
+        let last = self.last.lock().unwrap();
+        if let Some((n, seat)) = &*last
+            && *n == number
+            && self
+                .inbound
+                .compare_exchange(number, 0, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+        {
+            seat.close();
+            drop(last);
+            (self.tell)(Note::Lost(format!(
+                "more than {KEPT} bytes wait for it, and it cannot be connected to"
+            )));
+        }
+    }
 }
 
 struct Ctce(Mutex<Sender<Message>>, Arc<Shared>);
@@ -233,6 +263,7 @@ pub fn link(
         inbound: AtomicU64::new(0),
         accepted: AtomicU64::new(0),
         kept: Arc::new(Room::new(ACCEPTED)),
+        last: Mutex::new(None),
         outbound: Outbound::default(),
     });
     (shared.tell)(Note::Listening);
@@ -327,6 +358,7 @@ fn accepted(
         return;
     };
     let number = shared.accepted.fetch_add(1, Ordering::SeqCst) + 1;
+    *shared.last.lock().unwrap() = Some((number, kept.seat()));
     shared.inbound.store(number, Ordering::SeqCst);
     (shared.tell)(Note::Accepted(from));
     if hello.first() {
@@ -384,13 +416,25 @@ fn frames(shared: &Shared, tx: &Sender<Message>, stream: &mut impl Read) -> io::
 #[derive(Default)]
 struct Next {
     /// The partner came with a first hello since the last connection was
-    /// lost, or asks for another: its events are kept.
-    renewed: bool,
+    /// lost, or asks for another, on the connection with this number: its
+    /// events are kept.
+    renewed: Option<u64>,
     /// The partner has nothing of this side yet: this side's greeting when
     /// it came.
     greeting: Option<Vec<Event>>,
     /// What this side sent it since.
     events: Vec<Event>,
+    /// The bytes of their frames, [`KEPT`] at most.
+    size: usize,
+}
+
+/// The bytes of the frame of `event`.
+fn size(event: &Event) -> usize {
+    HEADER
+        + match event {
+            Event::Written { data, .. } | Event::Data(data) => data.len(),
+            _ => 0,
+        }
 }
 
 impl Next {
@@ -401,8 +445,9 @@ impl Next {
         match m {
             Message::Event(e, counted) => {
                 shared.outbound.written(counted);
-                if self.renewed {
-                    self.events.push(e);
+                if self.renewed.is_some() {
+                    self.push(e);
+                    self.limit(shared);
                 }
             }
             Message::End {
@@ -412,25 +457,42 @@ impl Next {
                 theirs,
             } => {
                 shared.outbound.written(counted);
-                if self.renewed {
+                if self.renewed.is_some() {
                     self.end(event, own, theirs);
+                    self.limit(shared);
                 }
             }
-            Message::Renew(_, greeting) => {
+            Message::Renew(n, greeting) => {
                 *self = Self {
-                    renewed: true,
+                    renewed: Some(n),
                     greeting: Some(greeting),
-                    events: Vec::new(),
+                    ..Self::default()
                 }
             }
             Message::Void => {
                 let latch = |e: &Event| matches!(e, Event::Extended(_));
                 self.events.retain(latch);
+                self.size = self.events.iter().map(size).sum();
                 if let Some(greeting) = &mut self.greeting {
                     greeting.retain(latch);
                 }
             }
             Message::Lost(..) => {}
+        }
+    }
+
+    fn push(&mut self, event: Event) {
+        self.size += size(&event);
+        self.events.push(event);
+    }
+
+    /// With more than [`KEPT`] the partner's connection is given up, and what
+    /// was kept goes with it.
+    fn limit(&mut self, shared: &Shared) {
+        if self.size > KEPT
+            && let Some(number) = std::mem::take(self).renewed
+        {
+            shared.give_up(number);
         }
     }
 
@@ -443,7 +505,7 @@ impl Next {
         let mut unknown = self.greeting.is_some();
         if own {
             if let Some(at) = self.events.iter().rposition(command) {
-                self.events.remove(at);
+                self.size -= size(&self.events.remove(at));
                 unknown = true;
             } else if let Some(greeting) = &mut self.greeting {
                 greeting.retain(|e| !command(e));
@@ -451,10 +513,11 @@ impl Next {
         }
         let reset = event == Event::Reset;
         if theirs || !unknown || (reset && self.greeting.is_none()) {
-            self.events.push(event);
+            self.push(event);
         } else if reset {
             // The latch goes with a reset.
             self.events.retain(|e| !matches!(e, Event::Extended(_)));
+            self.size = self.events.iter().map(size).sum();
             for e in self.greeting.iter_mut().flatten() {
                 if let Event::Extended(on) = e {
                     *on = false;
@@ -563,9 +626,9 @@ fn send(shared: &Shared, rx: &Queue<Message>, tx: &Sender<Message>) {
                     // has what was sent on it.
                     let had = !up || inbound == n;
                     next = Next {
-                        renewed: true,
+                        renewed: Some(n),
                         greeting: (!had).then_some(greeting),
-                        events: Vec::new(),
+                        ..Next::default()
                     };
                     break;
                 }

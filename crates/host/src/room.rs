@@ -261,6 +261,14 @@ impl Seat {
             g.seated = taken;
         }
     }
+
+    /// Closes the connection.
+    pub fn close(&self) {
+        let s = self.room.state();
+        if let Some(g) = s.guests.iter().find(|g| g.number == self.number) {
+            crate::outbox::end(&g.stream, &g.ended);
+        }
+    }
 }
 
 impl Drop for Stay {

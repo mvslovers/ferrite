@@ -541,9 +541,10 @@ fn a_connection_begins_with_what_the_partner_has_not() {
     let data = Event::Data(b"1".to_vec());
     let latch = |on| Event::Extended(on);
     let next = |greeting: Option<&[Event]>, events: &[Event]| Next {
-        renewed: true,
+        renewed: Some(1),
         greeting: greeting.map(<[Event]>::to_vec),
         events: events.to_vec(),
+        size: events.iter().map(size).sum(),
     };
     // No partner came: this side's state alone.
     let now = vec![latch(true), read.clone()];
@@ -586,9 +587,10 @@ fn a_command_that_this_side_halted_is_not_sent() {
         data: d.to_vec(),
     };
     let next = |greeting: Option<&[Event]>, events: &[Event]| Next {
-        renewed: true,
+        renewed: Some(1),
         greeting: greeting.map(<[Event]>::to_vec),
         events: events.to_vec(),
+        size: events.iter().map(size).sum(),
     };
     let none: &[Event] = &[];
     let (halt, reset) = (Event::Disconnect, Event::Reset);
@@ -749,6 +751,7 @@ fn a_write_that_the_partners_reset_ended_is_not_sent_again() {
         inbound: AtomicU64::new(0),
         accepted: AtomicU64::new(0),
         kept: Arc::new(Room::new(1)),
+        last: Mutex::new(None),
         outbound: Outbound::default(),
     };
     let mut next = Next::default();
@@ -766,4 +769,72 @@ fn a_write_that_the_partners_reset_ended_is_not_sent_again() {
         next.events(vec![latch(false), written(b"3")]),
         [latch(true), latch(false), written(b"3")]
     );
+}
+
+/// The partner has come, and cannot be connected to, and the program sends
+/// without waiting for it: more than [`KEPT`] bytes are not kept. The
+/// partner's connection ends, and when it comes again the link begins anew.
+#[test]
+fn what_is_kept_for_a_partner_has_a_limit() {
+    // The partner's port, kept for it, and nobody listens there yet.
+    let unheard = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+    let any = SocketAddr::from(([127, 0, 0, 1], 0));
+    unheard.bind(&any.into()).unwrap();
+    let port = unheard.local_addr().unwrap().as_socket().unwrap().port();
+    let lport = free_port();
+    let endpoint = Endpoint {
+        bind: "127.0.0.1".parse().unwrap(),
+        lport,
+        partner: SocketAddr::from(([127, 0, 0, 1], port)),
+        device: 0x500,
+    };
+    let (s, _) = signal();
+    let (side, receiver) = Ctca::side(s);
+    let (tell, told) = mpsc::channel();
+    let mut x = Ctca::new(link(endpoint, receiver, move |n| drop(tell.send(n))), side);
+    let hello = Hello {
+        flags: ctce::FIRST,
+        port,
+        address: [127, 0, 0, 1],
+        device: 0x500,
+    };
+    let long = Duration::from_secs(20);
+    let mut ours = reach(lport);
+    ours.write_all(&hello.encode()).unwrap();
+    while !matches!(told.recv_timeout(long).unwrap(), Note::Accepted(_)) {}
+    // Each tells the other side of its latch, and ends at once. Those before
+    // the hello is taken are not kept.
+    for i in 0.. {
+        let command = if i % 2 == 0 { 0xC3 } else { 0x43 };
+        x.execute(command, &mut Plain::new(&[], 1));
+        match told.try_recv() {
+            Ok(Note::Lost(why)) if why.contains("bytes wait for it") => break,
+            _ => assert!(i < 100 * KEPT / HEADER, "there is no limit"),
+        }
+    }
+    ours.set_read_timeout(Some(long)).unwrap();
+    assert!(matches!(ours.read(&mut [0]), Ok(0)));
+    // It can be reached now, and comes again, with a Read.
+    unheard.listen(8).unwrap();
+    let partner = TcpListener::from(unheard);
+    let mut out = accept(&partner);
+    assert_eq!(hello_of(&mut out).flags, ctce::FIRST);
+    let mut bytes = hello.encode().to_vec();
+    bytes.extend(frame(&Event::Outstanding {
+        command: 0x02,
+        count: Some(8),
+    }));
+    let mut ours = reach(lport);
+    ours.write_all(&bytes).unwrap();
+    until(|| x.status() == Some(unit::ATTENTION));
+    assert_eq!(x.execute(0x01, &mut Plain::new(b"ABCD", 4)), END);
+    let mut out = accept(&partner);
+    hello_of(&mut out);
+    loop {
+        let (h, d) = next(&mut out);
+        match ctce::decode(&h, d) {
+            Some(Event::Extended(_)) => {}
+            e => break assert_eq!(e, Some(Event::Data(b"ABCD".to_vec()))),
+        }
+    }
 }
