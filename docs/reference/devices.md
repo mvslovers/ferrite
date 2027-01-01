@@ -1022,6 +1022,12 @@ and device end (GA26-1592-5 folios 28, 66, Fig. 24; GA26-3599-6 folios 29,
 a multitrack Read Count so on the 3330 and the 2314 alike. OS/VS1's and
 SVS's IEHATLAS meet it by design.
 
+Read Multiple Count, Key and Data starts at the next count area after R0 and
+ends at the end of the track. Where the index point comes first, as on a
+track with only R0 or after the count of the last record, it ends with
+channel end and device end and transfers nothing (GA26-1661-9 p. 4-54;
+GA32-0099-06 4.7.8), with or without track orientation.
+
 The 2314's file scan (GA26-3599-6 pp. 27, 36-38, 49-51, 66): Search Key
 and Data compares its argument with the key and data areas of a record and
 its overflow segments, an argument byte X'FF' not compared. When overflow
