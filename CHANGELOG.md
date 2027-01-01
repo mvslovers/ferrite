@@ -3,6 +3,13 @@
 What is new in each version of Ferrite, the latest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `cp-assist` is faster where CP clears the shadow tables of a guest with many
+  segments, such as MVS under VM/370. (#245)
+
 ## [1.3.0] - 2027-01-02
 
 New commands and hardware: a CPC from options on the command line, a list of
