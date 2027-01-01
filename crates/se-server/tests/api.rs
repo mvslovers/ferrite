@@ -2824,6 +2824,31 @@ fn a_load_waits_for_no_other_device() {
     assert_eq!(loads(&fake), 0);
 }
 
+/// Two entries of `emio.toml` for one device: the activation is refused
+/// for that file, not for its reset profile, and with or without a device
+/// to wait for.
+#[test]
+fn a_mistake_in_the_device_map_is_not_the_profile_s() {
+    let (se, fake) = se_with_display("waits-map");
+    se.write(
+        "emio.toml",
+        "[device.\"9\"]\nbackend = \"integrated\"\n\
+         [device.\"009\"]\nbackend = \"integrated\"\n",
+    );
+    for profile in ["load_waits_for = \"040\"\n", ""] {
+        se.write("profiles/reset/default.toml", profile);
+        let g = se.post(ACTIVATE, &Value::Null);
+        assert_eq!(g.status(), 422, "{}", g.body);
+        assert!(g.body.get("errors").is_none(), "{}", g.body);
+        let detail = g.body["detail"].as_str().unwrap();
+        assert!(
+            detail.starts_with("emio.toml: two entries for device 009"),
+            "{detail}"
+        );
+    }
+    assert_eq!(loads(&fake), 0);
+}
+
 #[test]
 fn the_settings_are_kept_across_the_se_s_restart() {
     let se = se("settings");

@@ -1132,10 +1132,15 @@ impl Se {
         let order = load
             .map(|name| Self::load_order(&directory, &name, "load", false))
             .transpose()?;
+        // A mistake in emio.toml, which the power-on reset would fail with.
+        let backends = directory
+            .emio
+            .devices()
+            .map_err(|e| problem(ProblemType::Invalid, 422, e))?;
         // The display whose client that load waits for.
         let awaited = match &order {
             Some(_) => reset_profile
-                .awaited_in(&directory.emio)
+                .awaited_in(&backends)
                 .map_err(|e| member("reset_profile", e))?,
             None => None,
         };

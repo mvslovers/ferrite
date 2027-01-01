@@ -316,10 +316,11 @@ fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, St
         })
         .transpose()?;
     // The display whose client the load at power-on waits for, refused
-    // here where it can have none.
+    // here where it can have none. A mistake in emio.toml is the power-on
+    // reset's to tell, as without `load_waits_for`.
     let awaited = match &activation {
         Some(_) => profile
-            .awaited_in(&dir.emio)
+            .awaited_in(&dir.emio.devices().unwrap_or_default())
             .map_err(|e| format!("reset profile {reset}: {e}"))?,
         None => None,
     };

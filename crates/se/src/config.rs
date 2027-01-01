@@ -566,14 +566,14 @@ impl ResetProfile {
         })
     }
 
-    /// [`Self::awaited`], checked against the entries of `emio`: an error
+    /// [`Self::awaited`], checked against [`Emio::devices`]: an error
     /// for a device that no client connects to. A device without an entry
     /// may be a display, which needs none: the power-on reset tells.
-    pub fn awaited_in(&self, emio: &Emio) -> Result<Option<u16>, String> {
+    pub fn awaited_in(&self, backends: &BTreeMap<u16, Backend>) -> Result<Option<u16>, String> {
         let Some(n) = self.awaited()? else {
             return Ok(None);
         };
-        let why = match emio.devices()?.get(&n) {
+        let why = match backends.get(&n) {
             None | Some(Backend::Tn3270 { .. } | Backend::Telnet { .. }) => return Ok(Some(n)),
             Some(Backend::Integrated) => {
                 "is the integrated console, which needs no client: leave load_waits_for out"
@@ -2062,7 +2062,7 @@ port = 3505
         .unwrap();
         let awaited = |text: &str| {
             let p: ResetProfile = toml::from_str(text).unwrap();
-            p.awaited_in(&emio)
+            p.awaited_in(&emio.devices().unwrap())
         };
         assert_eq!(awaited(""), Ok(None));
         for (text, n) in [("10", 0x010), ("01f", 0x01F), ("0C0", 0x0C0)] {

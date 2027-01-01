@@ -394,3 +394,23 @@ fn a_device_without_clients_is_refused() {
     assert_eq!(code, Some(0), "{said}");
     assert!(said.contains("FE0204I"), "{said}");
 }
+
+/// A mistake in `emio.toml` is told as that file's, not as one of the
+/// reset profile.
+#[test]
+fn a_mistake_in_the_device_map_is_not_the_profile_s() {
+    let dir = bed("waits-map", "040");
+    let map = dir.join("emio.toml");
+    let mut text = std::fs::read_to_string(&map).unwrap();
+    text.push_str("[device.\"9\"]\nbackend = \"integrated\"\n");
+    std::fs::write(&map, text).unwrap();
+    let (mut child, received) = start_with(&dir, &[]);
+    drop(child.stdin.take());
+    let status = ended(&mut child, &[]);
+    let said = received.iter().collect::<Vec<_>>().join("\n");
+    assert_eq!(status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("FE0001E emio.toml: two entries for device 009"),
+        "{said}"
+    );
+}
