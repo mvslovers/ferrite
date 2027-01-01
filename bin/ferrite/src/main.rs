@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! ferrite run <name|cpc-directory> [--reset <profile>] [--load <profile> | --no-load] [--no-script] [--plain] [--api [--new-token]]
-//! ferrite cpc <cpc-directory> [--reset <profile>] [--iocds <slot>] [--as-built]
+//! ferrite cpc <name|cpc-directory> [--reset <profile>] [--iocds <slot>] [--as-built]
 //! ferrite se <name|cpc-directory> [--new-token]
 //! ferrite iocp <file>
 //! ferrite dasd init|copy|check ...
@@ -69,7 +69,7 @@ const USAGE: &str = "\
 usage: ferrite run <name|cpc-directory> [--reset <profile>] [--load <profile> | --no-load]
                   [--no-script] [--plain] [--api [--new-token]]
        ferrite se <name|cpc-directory> [--new-token]
-       ferrite cpc <cpc-directory> [--reset <profile>] [--iocds <slot>] [--as-built]
+       ferrite cpc <name|cpc-directory> [--reset <profile>] [--iocds <slot>] [--as-built]
        ferrite cpc new <name> --from <system> [<release-directory> | --fetch] ...
        ferrite cpc new <name> --template <template> ...
        ferrite cpc new <name> --disk <device>=<type> --tape <device> ...
@@ -705,9 +705,10 @@ fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, St
     })
 }
 
-/// `ferrite cpc <cpc-directory> [--reset <profile>] [--iocds <slot>]
+/// `ferrite cpc <name|cpc-directory> [--reset <profile>] [--iocds <slot>]
 /// [--as-built]`: the CPC process ([`ferrite::cpc`]), its build named
-/// first (FE0004I); `--iocds` names an IOCDS slot instead of the reset
+/// first (FE0004I), then the directory where a CPC's name was given
+/// (FE0845I); `--iocds` names an IOCDS slot instead of the reset
 /// profile's, as its SE does for a power-on reset that names one (D229
 /// step 3c), and `--as-built` takes the slot's IOCDS as it is built, as
 /// its SE starts it after building the slot where it has to (D242 Q4).
@@ -726,16 +727,16 @@ fn cpc(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let dir = dir.ok_or_else(whole)?;
-    {
+    let say = |m: &Message| {
         use std::io::Write;
-        let mut err = std::io::stderr().lock();
-        let _ = writeln!(
-            err,
-            "{}",
-            Message::info(number::BUILD, ferrite::version::line())
-        );
+        let _ = writeln!(std::io::stderr().lock(), "{m}");
+    };
+    say(&Message::info(number::BUILD, ferrite::version::line()));
+    let path = ferrite::systems::cpc_dir(&dir)?;
+    if let Some(m) = ferrite::systems::taken(&dir, &path) {
+        say(&m);
     }
-    let dir = CpcDirectory::open(Path::new(&dir))?;
+    let dir = CpcDirectory::open(&path)?;
     Ok(if ferrite::cpc::serve(dir, &reset, &iocds)? {
         ExitCode::SUCCESS
     } else {

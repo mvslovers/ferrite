@@ -391,7 +391,7 @@ pub mod number {
     /// import hercules`: the new CPC's
     /// ports moved by the offset (I; D247 N2).
     pub const PORTS_MOVED: u16 = 839;
-    /// `ferrite run` or `ferrite se` with a CPC's name: the directory in
+    /// `ferrite run`, `ferrite se` or `ferrite cpc` with a CPC's name: the directory in
     /// `$FERRITE_HOME/cpcs/` taken (I; D251 Q5).
     pub const DIRECTORY_TAKEN: u16 = 845;
     /// A listener on `localhost` whose port ::1 does not give: it listens

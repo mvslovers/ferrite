@@ -13,7 +13,7 @@ the power-on reset with the reset profile, then load during activation as
 the profile says. It runs in real time with the TN3270 server.
 
 A CPC of `$FERRITE_HOME/cpcs/` can be given by its directory's name there,
-here as for `ferrite se`, `ferrite cpc check` and `ferrite image`:
+here as for `ferrite se`, `ferrite cpc`, `ferrite cpc check` and `ferrite image`:
 `ferrite run tk5` from any directory, in any case of the letters. A
 directory that is there wins: only a word without a path separator that is
 no directory here is looked up. FE0845I names the directory taken for a
@@ -21,7 +21,7 @@ name. Of two directories whose names differ in case only, the one written
 as given is taken, or else neither. Where the directory here has no
 `cpc.toml` and `$FERRITE_HOME/cpcs/` has a CPC of the name, the error
 names that one's path, and nothing is started.
-`ferrite cpc <cpc-directory>`, `ferrite iocp build` and `report` and
+`ferrite iocp build` and `report` and
 `ferrite facilities` take the directory alone, not the name.
 
 | Option | Meaning |
@@ -189,7 +189,7 @@ run as `quit force` does, once the SE has ended its job (FE0811I); `quit`
 and the other ends of the run end the SE with it. The CPC's settings are
 `ferrite se`'s (below), kept in the same `run/settings.toml`.
 
-## `ferrite cpc <cpc-directory>`
+## `ferrite cpc <name|cpc-directory>`
 
 The CPC process of the split mode: the CPC of the directory, powered on by
 the reset profile and served to its Support Element over the control
@@ -546,7 +546,7 @@ Each base is stamped once it is placed or checked, read-only
 (`.ferrite-base-stamp.toml` beside the record): its size and the time of
 its last write, on Unix also its ctime, device and inode, on Windows its
 creation time, with the SHA-256 it had. An activation (`ferrite run`,
-`ferrite cpc <cpc-directory>`, a power-on reset through the SE) checks the
+`ferrite cpc <name|cpc-directory>`, a power-on reset through the SE) checks the
 bases of the CPC's drives before the CPC starts: a base whose stamp is the
 file's is taken unread; one whose stamp is not is hashed in full (FE0826I,
 FE0828I for a large one) and stamped new, in the CPC directory's

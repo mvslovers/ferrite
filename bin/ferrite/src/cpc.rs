@@ -1,4 +1,4 @@
-//! `ferrite cpc <cpc-directory>`: the CPC process of the split mode
+//! `ferrite cpc <name|cpc-directory>`: the CPC process of the split mode
 //! (D229 step 2). It powers the CPC of the directory on by its reset
 //! profile ([`InProcess`]), with another IOCDS slot where `--iocds`
 //! names one (step 3c), the slot's IOCDS as built with `--as-built`
