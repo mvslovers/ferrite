@@ -179,6 +179,7 @@ pub fn device(number: u16, device_type: &str, backend: &str, ready: bool) -> Dev
         session: None,
         medium: None,
         starts: None,
+        channel_set: None,
     }
 }
 

@@ -6323,12 +6323,7 @@ pub fn load(on: &mut PoweredOn, dir: &CpcDirectory, profile: &LoadProfile) -> Re
         (None, Some(control)) => {
             let regions = ferrite_media::ldipl::load(&dir.resolve(control))
                 .map_err(|e| format!("{control}: {e}"))?;
-            let size = on.machine.mem.size();
-            let fits = |r: &ferrite_media::ldipl::Region| {
-                let end = r.address.checked_add(r.bytes.len() as u64);
-                end.is_some_and(|end| end <= size)
-            };
-            if !regions.iter().all(fits) {
+            if !ferrite_media::ldipl::fits(&regions, on.machine.mem.size()) {
                 return Err(format!("{control}: beyond storage"));
             }
             let config = on.machine.configuration().clone();

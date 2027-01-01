@@ -877,6 +877,10 @@ pub struct DeviceState {
     /// the struct, as [`VERSION`] allows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starts: Option<u64>,
+    /// The channel set that it is attached in, if not set 0 (D55): a load
+    /// is from set 0 only. A member that only grows the struct.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_set: Option<u8>,
 }
 
 /// A medium on a device, as the CPC opened it (D242 Q5, the API's Medium):

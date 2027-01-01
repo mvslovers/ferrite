@@ -240,6 +240,7 @@ path = "printers/prt00e.txt"
         medium,
         not_attached: None,
         starts: None,
+        channel_set: None,
     };
     write(r, "tapes/T2", b"");
     write(r, "tapes/T3", b"");

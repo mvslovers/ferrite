@@ -371,6 +371,7 @@ pub fn devices<B: Bed>(bed: &mut B) {
         session: None,
         medium: None,
         starts: Some(0),
+        channel_set: None,
     };
     let console = device(0x009, "3215", 0x001, Some("integrated"), true);
     let reader = device(0x00C, "2540R", 0x000, None, false);

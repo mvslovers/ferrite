@@ -87,6 +87,7 @@ mod tests {
             session: None,
             medium: None,
             starts: None,
+            channel_set: None,
         }
     }
 

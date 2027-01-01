@@ -7,7 +7,9 @@ mod scratch;
 use scratch::Scratch;
 use std::path::Path;
 
+use ferrite::inprocess::InProcess;
 use ferrite::{load, power_on_reset};
+use ferrite_control::{Cpc, Order, OrderKind, ReplyKind};
 use ferrite_se::config::CpcDirectory;
 
 /// The IOCP of the test: channel 1 in both sets (CHPID 01 in set 0,
@@ -124,4 +126,25 @@ fn the_ipl_device_must_be_in_set_0() {
     );
     drop(on);
     let _ = std::fs::remove_dir_all(d);
+}
+
+/// The CPC tells its service element the channel set of a device, set 0 by
+/// leaving it out, as also for a device that is not attached.
+#[test]
+fn the_service_element_is_told_the_set() {
+    let (_d, dir) = cpc("told", 2);
+    let (cpc, _events) = InProcess::power_on(dir, "default").unwrap();
+    let order = Order::new(1, OrderKind::Devices { device: None });
+    let ReplyKind::Devices(all) = cpc.order(order).unwrap().kind else {
+        panic!("not the devices");
+    };
+    let sets: Vec<_> = all.iter().map(|d| (d.number, d.channel_set)).collect();
+    for told in [
+        (0x00C, None),
+        (0x140, None),
+        (0x148, Some(1)),
+        (0x150, None),
+    ] {
+        assert!(sets.contains(&told), "{told:X?}: {sets:X?}");
+    }
 }

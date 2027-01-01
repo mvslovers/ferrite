@@ -2614,6 +2614,17 @@ fn an_activation_waits_for_a_client() {
     se.write("profiles/load/nowhere.toml", "address = \"FFF\"\n");
     se.write("profiles/load/detached.toml", "address = \"280\"\n");
     se.write("profiles/load/nofile.toml", "ldipl = \"no.ctl\"\n");
+    // A control file that names no file there; one beyond the 1 MiB.
+    se.write("profiles/load/nocode.toml", "ldipl = \"code.ctl\"\n");
+    se.write("code.ctl", "code.bin 0x0\n");
+    se.write("profiles/load/beyond.toml", "ldipl = \"far.ctl\"\n");
+    se.write("far.ctl", "far.bin 0xFFFFF\n");
+    se.write("far.bin", "AB");
+    // A disk of the other channel set.
+    se.write("profiles/load/other.toml", "address = \"1A0\"\n");
+    let mut other = common::device(0x1A0, "3350", "ckd", true);
+    other.channel_set = Some(1);
+    fake.devices.lock().unwrap().push(other);
     let job = waits(&se);
     for (path, body, status) in [
         ("/api/v1/cpcs/TEST/power-on-reset", Value::Null, 409),
@@ -2622,6 +2633,9 @@ fn an_activation_waits_for_a_client() {
         (LOAD, json!({"profile": "nowhere"}), 422),
         (LOAD, json!({"profile": "detached"}), 422),
         (LOAD, json!({"profile": "nofile"}), 422),
+        (LOAD, json!({"profile": "nocode"}), 422),
+        (LOAD, json!({"profile": "beyond"}), 422),
+        (LOAD, json!({"profile": "other"}), 422),
         (LOAD, json!({"address": "FFF"}), 422),
     ] {
         let g = se.post(path, &body);

@@ -1126,7 +1126,7 @@ address and the LU name.
 - **A load takes its place.** `load` is not refused as `object-busy` here. The
   activation's job ends as `cancelled`, FE0242I among its messages naming the
   load's job. A load that is refused (a profile or a file not there, a device
-  not attached) leaves it waiting.
+  not attached or in channel set 1, a file beyond storage) leaves it waiting.
 - The job can be cancelled while it waits. The CPC is then reset, not loaded.
   A power off ends it as it ends every job, and the start of one CPU
   (`start` with `cpu`) ends the wait too.

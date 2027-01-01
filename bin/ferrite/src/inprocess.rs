@@ -1058,6 +1058,7 @@ fn devices(
                 session: None,
                 medium: None,
                 starts: None,
+                channel_set: (attached && d.set != 0).then_some(d.set),
             };
             if !attached {
                 return state;

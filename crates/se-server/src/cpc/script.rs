@@ -53,6 +53,7 @@ use ferrite_command::message::number as said;
 use ferrite_command::script::{self, Replies, Script, Step};
 use ferrite_command::wait;
 use ferrite_control::{self as control, OrderKind, ReplyKind, Severity};
+use ferrite_media::ldipl;
 use ferrite_se::config::{CpcDirectory, DEFAULT_LOAD};
 use ferrite_se_api::{
     self as api, CpcStateName, Event, EventType, FieldError, JobState, LastReset, LineSource,
@@ -834,18 +835,36 @@ impl Se {
     }
 
     /// Whether the CPC can do the load `order`, as far as that shows
-    /// without doing it: the device it loads from is attached, or the
-    /// control file is there.
+    /// without doing it: the device it loads from is attached, in channel
+    /// set 0, or the control file and its files are there and within
+    /// storage. What the CPC refuses before it resets the system
+    /// (`ferrite::load`).
     fn loadable(&self, directory: &CpcDirectory, order: &LoadOrder) -> Result<(), String> {
         let n = match (&order.profile.address, &order.profile.ldipl) {
             (Some(number), None) => u16::from_str_radix(number, 16)
                 .map_err(|_| format!("address {number:?} is not hexadecimal"))?,
-            (None, Some(control)) if directory.resolve(control).is_file() => return Ok(()),
-            (None, Some(control)) => return Err(format!("{control} is not there")),
+            (None, Some(control)) => {
+                let regions = ldipl::load(&directory.resolve(control))
+                    .map_err(|e| format!("{control}: {e}"))?;
+                let size = u64::from(directory.cpc.storage) << 20;
+                return if ldipl::fits(&regions, size) {
+                    Ok(())
+                } else {
+                    Err(format!("{control}: beyond storage"))
+                };
+            }
             _ => return Err("the load profile gives either address or ldipl".into()),
         };
         match self.ordered(OrderKind::Devices { device: Some(n) }) {
-            Ok(ReplyKind::Devices(all)) if all.iter().any(|d| d.attached) => Ok(()),
+            Ok(ReplyKind::Devices(all)) if all.iter().any(|d| d.attached) => {
+                match all.iter().find_map(|d| d.channel_set) {
+                    None => Ok(()),
+                    Some(set) => Err(format!(
+                        "device {n:03X} is in channel set {set}; the IPL device must be in \
+                         channel set 0"
+                    )),
+                }
+            }
             Ok(_) => Err(format!("the power-on reset did not attach device {n:03X}")),
             Err(p) => Err(p.detail.unwrap_or_default()),
         }

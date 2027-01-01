@@ -75,6 +75,14 @@ pub fn load(control: &Path) -> io::Result<Vec<Region>> {
         .collect()
 }
 
+/// Whether every region is within `size` bytes of storage.
+pub fn fits(regions: &[Region], size: u64) -> bool {
+    regions.iter().all(|r| {
+        let end = r.address.checked_add(r.bytes.len() as u64);
+        end.is_some_and(|end| end <= size)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

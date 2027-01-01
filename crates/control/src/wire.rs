@@ -412,6 +412,7 @@ mod tests {
                         read_only: Some(true),
                     }),
                     starts: Some(17),
+                    channel_set: None,
                 }]),
             }),
             FromCpc::Reply(Reply {
@@ -558,6 +559,7 @@ mod tests {
                     session: None,
                     medium: None,
                     starts,
+                    channel_set: None,
                 }]),
             })
         };
