@@ -292,13 +292,13 @@ impl Timed {
         #[cfg(test)]
         tests::fault()?;
         self.until = None;
-        self.stream.set_read_timeout(None)
+        Ok(())
     }
 
     /// Whether the client has gone, without taking what it sent. One that
     /// closed in order after more than was read is not seen yet: its data
-    /// come before the end. A time limit and not a non-blocking read: that
-    /// would hold for the writer's handle too.
+    /// come before the end. A poll and not a non-blocking read: that would
+    /// hold for the writer's handle too.
     fn gone(&self) -> bool {
         if self.ended.load(Ordering::SeqCst) {
             return true;
@@ -306,18 +306,14 @@ impl Timed {
         if matches!(self.stream.take_error(), Ok(Some(_)) | Err(_)) {
             return true;
         }
-        let look = self
-            .stream
-            .set_read_timeout(Some(Duration::from_millis(1)))
-            .and_then(|()| self.stream.peek(&mut [0]));
-        let there = match look {
-            Ok(n) => n > 0,
-            Err(e) => matches!(
-                e.kind(),
-                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
-            ),
-        };
-        !there || self.stream.set_read_timeout(None).is_err()
+        match outbox::ready(&self.stream, Duration::ZERO) {
+            Ok(false) => false,
+            Ok(true) => match self.stream.peek(&mut [0]) {
+                Ok(n) => n == 0,
+                Err(e) => e.kind() != io::ErrorKind::Interrupted,
+            },
+            Err(_) => true,
+        }
     }
 }
 

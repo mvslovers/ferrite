@@ -509,7 +509,6 @@ fn opening(stream: TcpStream, from: SocketAddr, stay: Stay, tx: Sender<Message>)
         if first.read_exact(&mut b).is_err() {
             return;
         }
-        let _ = stream.set_read_timeout(None);
         match Control::decode(&b) {
             Some(c) => {
                 stay.arrived();

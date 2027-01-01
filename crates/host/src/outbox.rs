@@ -15,6 +15,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::Errno;
+
 /// The bytes that wait for a client at most, looked at before the next
 /// output, so that a long one alone ends no session. A 3215 here has no
 /// print time, and a program can type some MB faster than a good client on
@@ -132,41 +135,50 @@ pub fn read(stream: &TcpStream, buf: &mut [u8], ended: &AtomicBool) -> io::Resul
 
 /// [`read`], that waits until `until` at most.
 ///
+/// The wait is a poll and no time limit of the read itself: Windows cancels a
+/// read that runs out of time, and its documentation of `SO_RCVTIMEO` warns of
+/// data lost when that meets their arrival. So the connection's own error at
+/// the end of its keepalive is told from a wait that is over, too.
+///
 /// # Errors
 ///
-/// The host's; [`io::ErrorKind::TimedOut`] when the time is over.
+/// The host's; [`io::ErrorKind::TimedOut`] when the time is over, or when the
+/// other end's host gives no answer.
 pub fn read_until(
     mut stream: &TcpStream,
     buf: &mut [u8],
     ended: &AtomicBool,
     until: Option<Instant>,
 ) -> io::Result<usize> {
-    let mut set = None;
     loop {
         let left = until.map_or(LOOK, |u| u.saturating_duration_since(Instant::now()));
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        let wait = left.min(LOOK);
-        if set != Some(wait) {
-            // macOS refuses it on a connection that is reset: the read tells
-            // why.
-            let _ = stream.set_read_timeout(Some(wait));
-            set = Some(wait);
+        if ready(stream, left.min(LOOK))? {
+            return stream.read(buf);
         }
-        match stream.read(buf) {
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) =>
-            {
-                if ended.load(Ordering::SeqCst) {
-                    return Ok(0);
-                }
-            }
-            read => return read,
+        if ended.load(Ordering::SeqCst) {
+            return Ok(0);
         }
+    }
+}
+
+/// Whether a read of `stream` has something to give within `wait`: data, the
+/// end, or an error.
+///
+/// # Errors
+///
+/// The host's.
+pub fn ready(stream: &TcpStream, wait: Duration) -> io::Result<bool> {
+    // Whole milliseconds, which is what Windows waits in, rounded up so that
+    // the last piece is not spent in waits of none.
+    let wait = Duration::from_millis(wait.as_micros().div_ceil(1000) as u64);
+    let wait = Timespec::try_from(wait).expect("a short time");
+    match poll(&mut [PollFd::new(stream, PollFlags::IN)], Some(&wait)) {
+        Ok(n) => Ok(n > 0),
+        Err(Errno::INTR) => Ok(false),
+        Err(e) => Err(e.into()),
     }
 }
 
@@ -296,5 +308,35 @@ mod tests {
         writer.recv_timeout(Duration::from_secs(10)).unwrap();
         assert!(!device.send(vec![1]));
         drop(client);
+    }
+
+    /// A read gives what comes, the end when it is ended, and an error when
+    /// its time is over, and sets the connection no time limit, which on
+    /// Windows can lose data.
+    #[test]
+    fn a_read_waits_without_a_time_limit_of_the_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        let ended = AtomicBool::new(false);
+        let mut buf = [0; 8];
+        let late = Instant::now() + LOOK + Duration::from_millis(50);
+        let e = read_until(&stream, &mut buf, &ended, Some(late)).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::TimedOut);
+        assert!(Instant::now() >= late);
+        assert_eq!(stream.read_timeout().unwrap(), None);
+        let sender = thread::spawn(move || {
+            thread::sleep(LOOK + Duration::from_millis(50));
+            client.write_all(&[1, 2, 3]).unwrap();
+            client
+        });
+        assert_eq!(read(&stream, &mut buf, &ended).unwrap(), 3);
+        assert_eq!(buf[..3], [1, 2, 3]);
+        let client = sender.join().unwrap();
+        ended.store(true, Ordering::SeqCst);
+        assert_eq!(read(&stream, &mut buf, &ended).unwrap(), 0);
+        ended.store(false, Ordering::SeqCst);
+        drop(client);
+        assert_eq!(read(&stream, &mut buf, &ended).unwrap(), 0);
     }
 }
