@@ -148,7 +148,7 @@ impl Write for Half {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::TcpListener;
+    use std::net::{SocketAddr, TcpListener};
     use std::thread;
     use std::time::Instant;
 
@@ -227,13 +227,18 @@ mod tests {
     fn a_refused_connection_is_an_error() {
         // A free port, and not one the system chose: once free again, it
         // may be another test's. These are below the ones it chooses from,
-        // and other tests begin at other ones.
-        let free = (32_512..32_768)
-            .find_map(|port| TcpListener::bind(("127.0.0.1", port)).ok())
+        // and other tests begin at other ones. That it can be bound is not
+        // enough: macOS gives 127.0.0.1 also where a program listens at all
+        // addresses, and that program then takes the connection.
+        let address = (32_512..32_768)
+            .map(|port| SocketAddr::from(([127, 0, 0, 1], port)))
+            .find(|at| {
+                TcpListener::bind(at).is_ok()
+                    && TcpStream::connect_timeout(at, Duration::from_secs(1)).is_err()
+            })
             .unwrap();
-        let address = free.local_addr().unwrap().to_string();
-        drop(free);
-        assert!(Tcp::new(address).connect(Duration::from_secs(1)).is_err());
+        let connected = Tcp::new(address.to_string()).connect(Duration::from_secs(1));
+        assert!(connected.is_err(), "{address} took the connection");
         assert!(Tcp::new("no-port").connect(Duration::from_secs(1)).is_err());
     }
 }
