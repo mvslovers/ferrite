@@ -82,26 +82,11 @@
    "why": "The 3203 has no such command (GX20-0406-0 p. 39), on both command reject; a printer's unit check for it comes at initial selection, so START I/O ends with cc 1 (GA24-3543-0 p. 17, the 3211's), and so on Ferrite; Hercules gives cc 0 and an interruption"
   },
   {
-   "case": "command 06: check read",
-   "path": "*",
-   "ferrite": {
-    "cc": 1,
-    "sense": "8000",
-    "status": "0200"
-   },
-   "kind": "ferrite",
-   "why": "Ferrite does not model this diagnostic command, which the 3203 has (GX20-0406-0 p. 39), as on its 3211: command reject at initial selection; Hercules takes it"
-  },
-  {
    "case": "command 07: diagnostic gate",
-   "path": "*",
-   "ferrite": {
-    "cc": 1,
-    "sense": "8000",
-    "status": "0200"
-   },
-   "kind": "ferrite",
-   "why": "Ferrite does not model this diagnostic command, which the 3203 has (GX20-0406-0 p. 39), as on its 3211: command reject at initial selection; Hercules takes it"
+   "path": "cc",
+   "ferrite": 1,
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: an immediate command without chaining ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
   },
   {
    "case": "command 83: skip to 0",
@@ -236,6 +221,13 @@
    },
    "kind": "hercules",
    "why": "Hercules deviates from the manual: a code that is not on the train gives data check and print check (GA24-3543-0 p. 14, the 3211's; GC20-1807-7 p. 223 for the check of the 3203); Hercules does not compare the line with its buffer"
+  },
+  {
+   "case": "check read",
+   "path": "stored",
+   "ferrite": "040004040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: the byte of a position whose character was not on the train does not have bit 5, print line complete (GA24-3543-0 p. 16, the 3211's); Hercules does not compare the line with its buffer"
   },
   {
    "case": "the print file",
