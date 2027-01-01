@@ -178,6 +178,7 @@ impl Held {
             self.changed.notify_all();
             self.write_block(stream, block)
         });
+        eprintln!("TRIAL {:?} write ends {written:?}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap());
         let mut s = self.state.lock().unwrap();
         s.writing = None;
         match (s.why.take(), written) {
@@ -191,6 +192,7 @@ impl Held {
             match stream.write(block) {
                 Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
                 Ok(n) => {
+                    eprintln!("TRIAL {:?} wrote {n}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap());
                     block = &block[n..];
                     if let Some(w) = &mut self.state.lock().unwrap().writing {
                         w.taken = Instant::now();

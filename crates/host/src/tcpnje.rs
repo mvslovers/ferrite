@@ -452,6 +452,7 @@ fn calls(
             loop {
                 let sent = call.wait(Duration::from_millis(500).min(unused / 10));
                 let now = Instant::now();
+                eprintln!("TRIAL look: writing since {:?}, moving {:?}, stopped {}, sent {}", shared.held().and_then(|h| h.writing().map(|t| t.elapsed())), moving.elapsed(), stopped(), sent.characters.len());
                 match shared
                     .held()
                     .and_then(|h| h.writing().map(|since| (h, since)))
