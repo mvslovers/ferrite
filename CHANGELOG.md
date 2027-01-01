@@ -7,6 +7,10 @@ What is new in each version of Ferrite, the latest first. Versions follow
 
 ### Added
 
+- `ferrite cpc list` says which CPCs there are: those in Ferrite's data
+  directory and those in the current directory, with name, model and path.
+  A CPC directory that is itself named `list` is given as `./list` to
+  `ferrite cpc`.
 - The 3203 printer, models 4 and 5: `UNIT=3203` for the device and for its
   control unit, with a `print-file`. `ferrite import hercules` attaches it;
   until now it was in the IOCDS and not attached (FE0604W, FE0103W).

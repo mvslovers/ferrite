@@ -241,9 +241,9 @@ starts one. Such an end does not close the media: a compressed image
 stays marked as open until the next clean end closes it, as after a
 killed `ferrite run`.
 
-`ferrite cpc new`, `ferrite cpc check` and `ferrite cpc recipes` (below)
-are not CPC directories: a CPC directory of one of these names is given
-as `./new`, `./check` or `./recipes`.
+`ferrite cpc new`, `ferrite cpc list`, `ferrite cpc check` and `ferrite cpc
+recipes` (below) are not CPC directories: a CPC directory of one of these
+names is given as `./new`, `./list`, `./check` or `./recipes`.
 
 ## Hardware templates and systems
 
@@ -500,6 +500,26 @@ a base found changed leaves its drive not attached (FE0819E), the others
 are. The stamps are a cache: removing the file means the bases are hashed
 again. A base whose drive writes it (writable, without `readonly`, and no
 shadow file yet) is not checked by the power-on reset.
+
+## `ferrite cpc list`
+
+Lists the CPCs, one a line on standard output: first those of
+`$FERRITE_HOME/cpcs/`, which a command takes by this name from any directory,
+then the CPC directories in the current one. A CPC directory is a directory
+with a `cpc.toml`; one whose name begins with a dot is left out, as one that
+is being written. Where a CPC of the library and a directory here have the same
+name, both are listed, and the name takes the one here: give the path for the
+other.
+
+    $ ferrite cpc list
+    MVSCE  3033  /home/op/.local/share/ferrite/cpcs/MVSCE
+    test   -     /home/op/work/test (CPC MYTEST)
+
+The columns are the directory's name, `model` of its `cpc.toml` (`-` where
+it has none) and its path; behind it `name` of `cpc.toml`, where that is not
+the directory's name in any case. A `cpc.toml` or a directory that cannot be read is
+told on standard error, the others are listed, and the exit code is 1; otherwise it
+is 0, also where there is no CPC, which is told on standard error.
 
 ## `ferrite cpc check <name|cpc-directory>`
 
