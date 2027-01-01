@@ -117,6 +117,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - A `ctca` over TCP finds out within two minutes that the other side's host is
   gone. The side with `listen` then takes its next connection, which it did
   not while it waited for the one before.
+- A `ctce` device sends what the program writes while it makes a new
+  connection to a partner that has just come. Such a block could be lost
+  though the Write had ended well.
 - A deck for a `socket-reader` whose end comes just as its 10 minutes run out
   is taken.
 
