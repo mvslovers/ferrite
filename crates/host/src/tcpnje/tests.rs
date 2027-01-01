@@ -2360,8 +2360,8 @@ fn records_that_wait_come_before_the_loss() {
 #[test]
 fn a_partner_that_goes_leaves_its_records() {
     let more = u8::try_from(WAITING).unwrap() + 4;
-    // Another host may drop what it has of a connection that broke and was
-    // not read.
+    // Windows drops what it has of a connection that the partner resets, and
+    // all came there only when the reader was quicker (both seen in CI).
     let broken = if cfg!(target_os = "linux") { more } else { 3 };
     let ways = [
         (3, false, false),

@@ -16,7 +16,7 @@
 
 use std::io::{self, Read};
 use std::net::{Shutdown, TcpStream};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -88,7 +88,8 @@ pub struct Held {
     changed: Condvar,
     /// The connection, to end it.
     stream: TcpStream,
-    /// It was ended, for its reader.
+    /// It was ended, or broke in a write: its reader takes what the host
+    /// still has, and waits for no more.
     ended: AtomicBool,
     most: usize,
     stuck: Duration,
@@ -182,7 +183,12 @@ impl Held {
         s.writing = None;
         match (s.why.take(), written) {
             (Some(why), _) => Err(Failed::GivenUp(why)),
-            (None, written) => written.map_err(|e: io::Error| Failed::Broken(e.to_string())),
+            (None, written) => written.map_err(|e: io::Error| {
+                // Nothing else need end the reader: the partner may be out of
+                // reach, and a shutdown does not wake it on Windows.
+                self.ended.store(true, Ordering::SeqCst);
+                Failed::Broken(e.to_string())
+            }),
         }
     }
 
@@ -294,6 +300,7 @@ impl Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
     use std::net::TcpListener;
     use std::sync::mpsc::channel;
     use std::thread;
@@ -335,6 +342,9 @@ mod tests {
     }
 
     const SOON: Duration = Duration::from_secs(10);
+
+    /// Longer than two looks of a reader.
+    const LOOKS: Duration = Duration::from_millis(600);
 
     #[test]
     fn the_partner_is_held_back_until_a_record_is_taken() {
@@ -386,6 +396,35 @@ mod tests {
         let places: Vec<_> = next.try_iter().collect();
         assert!((WAITING..=20).contains(&places.len()), "{}", places.len());
         assert!(places.iter().all(Option::is_some));
+    }
+
+    /// A write that breaks while the partner keeps the connection: the
+    /// reader gets what came before, and then the end.
+    #[test]
+    fn a_write_that_breaks_ends_the_reader() {
+        let (mut stream, mut partner) = connection();
+        let held = Held::new(stream.try_clone().unwrap(), MOST, STUCK);
+        partner.write_all(b"before").unwrap();
+        let reading = stream.try_clone().unwrap();
+        let reader = Arc::clone(&held);
+        let (got, all) = channel();
+        thread::spawn(move || {
+            let mut s = Reading {
+                stream: reading,
+                held: &reader,
+            };
+            let mut bytes = Vec::new();
+            let read = s.read_to_end(&mut bytes).map_err(|e| e.kind());
+            got.send((read, bytes)).unwrap();
+        });
+        // While the connection is good, the reader waits.
+        assert!(all.recv_timeout(LOOKS).is_err());
+        stream.shutdown(Shutdown::Write).unwrap();
+        let broken = held.write(&mut stream, b"after");
+        assert!(matches!(broken, Err(Failed::Broken(_))), "{broken:?}");
+        let (read, bytes) = all.recv_timeout(SOON).unwrap();
+        assert_eq!((read, &bytes[..]), (Ok(6), &b"before"[..]));
+        drop(partner);
     }
 
     /// A write that does not come back is ended from outside; a connection
