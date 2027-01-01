@@ -31,7 +31,8 @@
 //! drives in full against the records of `ferrite cpc new` (D246 Part 2),
 //! where a power-on reset compares their stamps only. A CPC is named by
 //! its directory or by its name in `$FERRITE_HOME/cpcs/` ([`cpc_dir`]), by
-//! `ferrite run` and `ferrite se` too.
+//! `ferrite run` and `ferrite se` too. `ferrite cpc list` lists those
+//! there and the CPC directories in the current one.
 
 use std::cell::Cell;
 use std::io::{BufRead, IsTerminal, Write};
@@ -49,8 +50,8 @@ use ferrite_system::stamp::{self, Verified};
 use ferrite_system::storage::{self, Roots};
 use ferrite_system::{System, Template, places};
 
-/// The usage of `ferrite cpc new`, `ferrite cpc check` and `ferrite cpc
-/// recipes`.
+/// The usage of `ferrite cpc new`, `ferrite cpc list`, `ferrite cpc check`
+/// and `ferrite cpc recipes`.
 pub const USAGE: &str = "\
 usage: ferrite cpc new <name> --template <template> [--dir <directory>] [<ports>]
        ferrite cpc new <name> --from <system> [<release-directory> | --fetch]
@@ -59,6 +60,7 @@ usage: ferrite cpc new <name> --template <template> [--dir <directory>] [<ports>
        ferrite cpc new <name> <release-directory> [--image <IMAGE>] [<ports>] [--standalone]
                        (a release directory with ferrite-system.toml)
        <ports>: --port-offset <n> | --free-ports
+       ferrite cpc list
        ferrite cpc check <name|cpc-directory>
        ferrite cpc recipes   (ferrite systems)
        ferrite cpc <cpc-directory> [--reset <profile>] [--iocds <slot>] [--as-built]
@@ -504,11 +506,90 @@ fn check(args: &[String]) -> Result<ExitCode, String> {
     })
 }
 
-/// `ferrite cpc new ...`, `ferrite cpc check ...` and `ferrite cpc
-/// recipes`; `None` for the CPC process's `ferrite cpc <cpc-directory>`.
+/// A CPC directory that `ferrite cpc list` found.
+struct Found {
+    /// The directory's name, by which a command takes the CPC.
+    name: String,
+    /// `cpc.toml`'s `name` and `model`.
+    cpc: (String, String),
+    dir: PathBuf,
+}
+
+/// The CPC directories in `dir`, by name: each directory with a `cpc.toml`
+/// but those whose names begin with a dot, as one that is being written
+/// has. An error is of a `cpc.toml` that does not read.
+fn cpcs_in(dir: &Path) -> Vec<Result<Found, String>> {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .map(|e| e.path())
+        .filter(|p| p.join("cpc.toml").is_file())
+        .collect();
+    dirs.sort();
+    dirs.into_iter()
+        .map(|dir| {
+            let file = dir.join("cpc.toml");
+            let cpc: ferrite_se::config::Cpc = std::fs::read_to_string(&file)
+                .map_err(|e| e.to_string())
+                .and_then(|text| ferrite_se::config::from_toml(&text))
+                .map_err(|e| format!("{}: {e}", file.display()))?;
+            Ok(Found {
+                name: dir
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                cpc: (cpc.name, cpc.model),
+                dir,
+            })
+        })
+        .collect()
+}
+
+/// `ferrite cpc list`: the CPCs of `$FERRITE_HOME/cpcs/`, then the CPC
+/// directories in the current directory, one line each: the name by which
+/// a command takes it, its model and its directory. `cpc.toml`'s `name` is
+/// told where it is another one than in another case.
+fn cpcs(args: &[String]) -> Result<ExitCode, String> {
+    if !args.is_empty() {
+        return Err(USAGE.into());
+    }
+    let here = std::env::current_dir().map_err(|e| format!("the current directory: {e}"))?;
+    let library = home().map(|h| h.join("cpcs"));
+    let mut all = library.as_deref().map(cpcs_in).unwrap_or_default();
+    let real = |p: &Path| std::fs::canonicalize(p).ok();
+    if library.as_deref().and_then(real) != real(&here) {
+        all.extend(cpcs_in(&here));
+    }
+    if all.is_empty() {
+        eprintln!(
+            "no CPC {}here; `ferrite cpc new` and `ferrite import hercules` make one",
+            library.map_or(String::new(), |l| format!("in {} or ", l.display()))
+        );
+    }
+    let width = |of: fn(&Found) -> &str| {
+        let found = all.iter().flatten();
+        found.map(|f| of(f).chars().count()).max().unwrap_or(0)
+    };
+    let (names, models) = (width(|f| &f.name), width(|f| &f.cpc.1).max(1));
+    Ok(list(all, |f| {
+        let (name, model) = &f.cpc;
+        let model = if model.is_empty() { "-" } else { model };
+        let mut line = format!("{:<names$}  {model:<models$}  {}", f.name, f.dir.display());
+        if !name.eq_ignore_ascii_case(&f.name) {
+            line.push_str(&format!(" (CPC {name})"));
+        }
+        line
+    }))
+}
+
+/// `ferrite cpc new ...`, `ferrite cpc list`, `ferrite cpc check ...` and
+/// `ferrite cpc recipes`; `None` for the CPC process's `ferrite cpc <cpc-directory>`.
 pub fn command(args: &[String]) -> Option<Result<ExitCode, String>> {
     match args.first().map(String::as_str) {
         Some("new") => Some(new(&args[1..])),
+        Some("list") => Some(cpcs(&args[1..])),
         Some("check") => Some(check(&args[1..])),
         Some("recipes") if args.len() == 1 => Some(systems(&[])),
         Some("recipes") => Some(Err(USAGE.into())),
@@ -525,6 +606,8 @@ mod tests {
         let s = |v: &[&str]| v.iter().map(|a| (*a).to_string()).collect::<Vec<_>>();
         assert!(command(&s(&["MVSCE"])).is_none());
         assert!(command(&s(&["./new"])).is_none());
+        assert!(command(&s(&["./list"])).is_none());
+        assert_eq!(command(&s(&["list", "x"])).unwrap().unwrap_err(), USAGE);
         assert_eq!(command(&s(&["recipes", "x"])).unwrap().unwrap_err(), USAGE);
         assert_eq!(command(&s(&["new"])).unwrap().unwrap_err(), USAGE);
         assert_eq!(command(&s(&["new", "A"])).unwrap().unwrap_err(), USAGE);

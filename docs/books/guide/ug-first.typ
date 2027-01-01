@@ -315,5 +315,15 @@ run two CPCs at the same time, make the second one with #cmd("--free-ports"):
 Ferrite then takes ports that are free and tells you which. There is no
 #cmd("--fetch") in this command, since the volumes of MVS/CE are there already.
 
+#idx("ferrite cpc list")
+To see which CPCs you have:
+
+#screen("$ ferrite cpc list
+MVSCE  3033  /home/op/.local/share/ferrite/cpcs/MVSCE
+TEST   3033  /home/op/.local/share/ferrite/cpcs/TEST")
+
+The list has the name to use in a command, the model and the directory. CPCs that you
+keep elsewhere are in it when you ask from the directory above them.
+
 You have now done most of an operator's daily work. The next chapters go through it
 in full.
