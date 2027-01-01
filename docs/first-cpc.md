@@ -154,3 +154,6 @@ the first Enter with `INPUT NOT RECOGNIZED`: log on all the same.
 Your own Hercules configuration becomes a CPC with `ferrite import
 hercules` ([command
 reference](reference/commands.md#ferrite-import-hercules-configuration-directory)).
+For a system that you install yourself, from a starter tape for instance,
+`ferrite cpc new` takes the hardware as options and makes empty disks
+([command reference](reference/commands.md#ferrite-cpc-new-name-hardware)).

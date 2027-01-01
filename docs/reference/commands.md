@@ -333,6 +333,64 @@ and it has no load profile, which the system brings: `ferrite run <name>
 with FE0001E, which says so. `ferrite templates` (below) lists the
 templates.
 
+## `ferrite cpc new <name> <hardware>`
+
+Writes a CPC directory of the hardware that the options name, without a
+template and without a system: for a system that is to be installed, from
+its starter tape for instance. Ferrite writes the IOCP source with the
+channels and control units that the devices need, builds IOCDS A0, makes
+the disks as new and empty volumes, as `ferrite dasd init` does, and says
+what to type next (FE0829I). For a 3033 with a display and a tape to load
+from:
+
+```sh
+ferrite cpc new SYSGEN --model 3033 --console 009 --display 0C0,8 \
+  --disk 150=3350:WORK01 --tape 180:starter.aws --reader 00C --printer 00E \
+  --load 180
+```
+
+| Option | Without it | Meaning |
+|---|---|---|
+| `--model <model>` | none | The processor model, as `model` and, with the number that the model stores, as `cpu_id`: 3115, 3125, 3135, 3138, 3145, 3148, 3155, 3158, 3165, 3168, 3031, 3032, 3033, 3081, 3083, 3084, 3090, 4321, 4331, 4341, 4361 or 4381. Another one is refused: set it in `cpc.toml` |
+| `--storage <MiB>` | 16 | Main storage, 1 to 64 MiB |
+| `--cpus <n>` | 1 | The CPUs |
+| `--console <device>[=<type>]` | none | The integrated console, 3215 or 1052; one at most |
+| `--display <device>[,<count>][=<type>]` | none | 3270 displays, 3278-2 to 3278-5 (3278-2 where no type is given) |
+| `--disk <device>[,<count>]=<type>[:<serial>]` | none | New disks, of a type of [`ferrite dasd init`](#ferrite-dasd-init-file-type-cylindersblocks). Without a serial a volume is `VOL` and its device number, such as `VOL150` |
+| `--tape <device>[,<count>][=<type>][:<file>]` | none | Tape units, 3420 (without a type), 3410 or 3480, with the tape of a file mounted to be read only |
+| `--reader <device>[,<count>][=<type>]` | none | Empty card readers, 3505 (without a type) or 2501 |
+| `--punch <device>[,<count>][=<type>]` | none | Card punches, 3525, each to `punchcards/pch<device>.txt` |
+| `--printer <device>[,<count>][=<type>]` | none | Printers, 1403 (without a type), 3203 or 3211, each to `printers/prt<device>.txt` |
+| `--load <device>` | none | The load device, for `profiles/load/default.toml`: a tape unit, a disk or a card reader |
+| `--load-at-power-on` | the operator's `load` | Load as soon as the CPC runs. Needs `--load`, and something to load on the device |
+
+- `<device>` has three hexadecimal digits and is the first of `<count>`
+  devices, a decimal number: `0C0,8` is 0C0 to 0C7. The options of the
+  devices can be given as often as needed. What is behind the first colon
+  is taken as it is, so a path may have any sign in it.
+- A tape's path counts from the directory where the command is typed, and
+  is written into `emio.toml` as the full path. The tape stays where it
+  is, without a write ring. Other tapes are mounted while the CPC runs, by
+  `mount`.
+- With `--load-at-power-on`, a display and no console the load waits until
+  a client is connected to the display given first, by
+  [`load_waits_for`](configuration.md#profilesresetnametoml) in `profiles/reset/default.toml`:
+  a system without its console stops early.
+- An IOCDS needs a card reader or a tape unit. Where neither is given, an
+  empty reader is added, at 0FC if that is free, and the command says so.
+- `--dir`, `--port-offset` and `--free-ports` are as for a template. The
+  options do not go with `--template`, `--from` or a release directory.
+- What cannot be is refused before anything is written: a device number
+  given twice, two disks with one volume serial, a tape file that is not
+  there, more control units than a channel takes.
+- A command that is killed while it makes the disks leaves a CPC directory
+  with only some of them: delete the directory and start again.
+
+Everything else is changed in the files afterwards
+([configuration](configuration.md)): facilities in `cpc.toml`; channels of
+your own, two paths to a control unit and other devices in `iocds/A0.iocp`
+and `emio.toml`, with `ferrite iocp build` after it.
+
 ## `ferrite cpc new ... --port-offset <n>` or `--free-ports`
 
 The ports a CPC listens on are its template's: `cpc.toml`'s

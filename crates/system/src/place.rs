@@ -205,12 +205,7 @@ pub fn new_cpc(
     fetch: Fetch,
     out: &mut dyn FnMut(Message),
 ) -> Result<PathBuf, String> {
-    crate::name::cpc(&req.name)?;
-    let default_dir = req.home.join("cpcs").join(&req.name);
-    let dir = req.dir.clone().unwrap_or_else(|| default_dir.clone());
-    if std::fs::symlink_metadata(&dir).is_ok() {
-        return Err(there_already(&dir));
-    }
+    let dir = new_dir(req)?;
     let roots = Roots::read(req.settings.as_deref(), &req.home)?;
     let Some(system) = system else {
         let written = write_cpc(template, None, req, &dir, &roots)?;
@@ -316,6 +311,70 @@ pub fn new_cpc(
             written.outside(files.volumes.as_deref())
         ),
     ));
+    Ok(dir)
+}
+
+/// A CPC that is made neither from a template nor with a system: its files,
+/// by their paths in the CPC directory, the directories to make there, and
+/// its volumes, each new and empty, by their paths there
+/// (`ferrite cpc new` with the hardware as options, D278).
+#[derive(Clone, Debug, Default)]
+pub struct Parts {
+    /// The files and their texts.
+    pub files: Vec<(String, String)>,
+    /// The directories.
+    pub directories: Vec<String>,
+    /// The volumes; their directories are among [`Self::directories`].
+    pub volumes: Vec<ferrite_dasd::InitRequest>,
+}
+
+/// `ferrite cpc new` with the hardware as options: the CPC `req.name` of
+/// `parts`, whole or not at all: when a volume cannot be made, as on a full
+/// disk, the CPC directory goes again. Returns the CPC directory, and the
+/// places under the storage roots, for the caller's message.
+pub fn new_of_parts(
+    parts: Parts,
+    req: &NewRequest,
+    out: &mut dyn FnMut(Message),
+) -> Result<(PathBuf, String), String> {
+    let dir = new_dir(req)?;
+    let roots = Roots::read(req.settings.as_deref(), &req.home)?;
+    let what = || "the files of the new CPC".to_string();
+    let written = write_files(
+        parts.files,
+        parts.directories,
+        None,
+        &what,
+        req,
+        &dir,
+        &roots,
+    )?;
+    for v in parts.volumes {
+        let v = ferrite_dasd::InitRequest {
+            path: dir.join(&v.path),
+            ..v
+        };
+        if let Err(e) = ferrite_dasd::init(&v, &mut |_| {}) {
+            // The CPC directory made just now.
+            let _ = std::fs::remove_dir_all(&dir);
+            storage::unmake(&written.made);
+            return Err(format!("{e}; no CPC is written"));
+        }
+    }
+    written.ports.iter().cloned().for_each(&mut *out);
+    Ok((dir, written.outside(None)))
+}
+
+/// The directory of the new CPC of `req`, which must not be there.
+fn new_dir(req: &NewRequest) -> Result<PathBuf, String> {
+    crate::name::cpc(&req.name)?;
+    let dir = req
+        .dir
+        .clone()
+        .unwrap_or_else(|| req.home.join("cpcs").join(&req.name));
+    if std::fs::symlink_metadata(&dir).is_ok() {
+        return Err(there_already(&dir));
+    }
     Ok(dir)
 }
 
@@ -813,6 +872,8 @@ struct Written {
     dumps: Option<PathBuf>,
     /// What is said of its ports (FE0838W, FE0839I; N2).
     ports: Vec<Message>,
+    /// The directories made under the storage roots, to take back.
+    made: Vec<PathBuf>,
 }
 
 impl Written {
@@ -848,9 +909,35 @@ fn write_cpc(
     dir: &Path,
     roots: &Roots,
 ) -> Result<Written, String> {
-    let mut files = compose::cpc_files(template, image, &req.name)?;
+    let files = compose::cpc_files(template, image, &req.name)?;
+    let directories = compose::directories(template, image.map(|(_, i)| i));
+    let volumes = image.and_then(|(_, i)| i.volumes.clone());
+    let what = || {
+        format!(
+            "the files of the template {}{}",
+            template.manifest.name,
+            image.map_or(String::new(), |(s, _)| format!(
+                " and the system {}",
+                s.manifest.system
+            ))
+        )
+    };
+    write_files(files, directories, volumes, &what, req, dir, roots)
+}
+
+/// [`write_cpc`] of the files `files` and the directories `directories`,
+/// which a refusal calls `what`, with the shadow files' directory `volumes`
+/// under its storage root.
+fn write_files(
+    mut files: Vec<(String, String)>,
+    mut directories: Vec<String>,
+    volumes: Option<PathBuf>,
+    what: &dyn Fn() -> String,
+    req: &NewRequest,
+    dir: &Path,
+    roots: &Roots,
+) -> Result<Written, String> {
     let ports = crate::ports::apply(&mut files, req.ports, &req.name, &req.home, dir)?;
-    let mut directories = compose::directories(template, image.map(|(_, i)| i));
     let mut outside = Vec::new();
     let mut output = None;
     if let Some(o) = roots.output_of(&req.name) {
@@ -862,9 +949,7 @@ fn write_cpc(
             output = Some(o);
         }
     }
-    if let Some(v) = image.and_then(|(_, i)| i.volumes.clone()) {
-        outside.push(v);
-    }
+    outside.extend(volumes);
     // The dumps' directory is named only: the SE makes it at the first
     // dump.
     let mut dumps = None;
@@ -886,21 +971,14 @@ fn write_cpc(
     .inspect_err(|_| storage::unmake(&made))
     .map_err(|e| match e {
         ferrite_se::create::Refused::Exists => there_already(dir),
-        e => format!(
-            "{}: the files of the template {}{} are not accepted: {e}",
-            dir.display(),
-            template.manifest.name,
-            image.map_or(String::new(), |(s, _)| format!(
-                " and the system {}",
-                s.manifest.system
-            ))
-        ),
+        e => format!("{}: {} are not accepted: {e}", dir.display(), what()),
     })?;
     Ok(Written {
         built: created.built.into_iter().map(|(s, _)| s).collect(),
         output,
         dumps,
         ports,
+        made,
     })
 }
 

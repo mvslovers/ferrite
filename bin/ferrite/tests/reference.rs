@@ -230,6 +230,7 @@ fn command_line() {
     let import = read("bin/ferrite/src/import.rs");
     let systems = read("bin/ferrite/src/systems.rs");
     let images = read("bin/ferrite/src/images.rs");
+    let hardware = read("bin/ferrite/src/hardware.rs");
     let doc = reference("commands.md");
     // Subcommands: `Some("run") =>` in main, in `dasd::command`, in
     // `systems::command` (`ferrite cpc new`, `ferrite cpc recipes`) and in
@@ -252,7 +253,7 @@ fn command_line() {
         "not in docs/reference/commands.md: {absent:?}"
     );
     // Options: every "--name" of the command line.
-    let mut options: Vec<String> = [&main, &dasd, &import, &systems, &images]
+    let mut options: Vec<String> = [&main, &dasd, &import, &systems, &images, &hardware]
         .iter()
         .flat_map(|t| literals(t))
         .filter(|l| l.starts_with("--") && l.len() > 2 && !l.contains(' '))
@@ -270,6 +271,8 @@ fn command_line() {
         "--volser",
         "--compress",
         "--base",
+        "--printer",
+        "--load-at-power-on",
         "--from",
         "--template",
         "--image",
