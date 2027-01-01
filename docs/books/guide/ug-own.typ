@@ -103,6 +103,50 @@ with it; Ferrite asks then too.) The load profile and the scripts of the system 
 a later #cmd("ferrite run TEST") tries to load, and fails, unless you put a system
 on the CPC again.
 
+== A Machine for a System That You Install <ug-own-hardware>
+
+#idx("ferrite cpc new", "with the hardware as options")
+#idx("installing a system")
+#idx("starter tape")
+Perhaps you do not want a system that is ready to run. You have its tapes, and
+want to install it yourself, as it was done when the machine was new. Then you
+need a machine with the devices that you choose, with empty disks, and with the
+first tape in its drive. Name the devices to #cmd("ferrite cpc new"):
+
+#shot("ug-own/new-hardware")
+
+There is one option for each kind of device, and you can give each as often as you
+need it. Its value begins with the device number. #cmd("0C0,8") is eight displays,
+from 0C0 on. Behind a #cmd("=") is the type. Only a disk must have one, as for the
+others there is a customary one: a 3278-2 for a display, a 3420 for a tape, and a
+1403 for a printer. Behind a colon is what is in the device: the volume serial of a
+new disk, or the file of a tape.
+
+#cmd("--model"), #cmd("--storage") and #cmd("--cpus") describe the processor. Without
+them it has 16 MiB and one CPU. The table of all options is in the command
+reference, #cmd("docs/reference/commands.md").
+
+Ferrite works out the channels and the control units, and writes the files that
+the next sections explain. The tape from your command line can only be read, so
+the original is safe. Start the CPC with #cmd("ferrite run SYSGEN"), and type
+#cmd("load"). The program on the tape now speaks on the console, and from here on
+the installation guide of your system leads you. When it asks for another tape,
+put that one into a drive:
+
+#screen("mount 181 second.aws ro")
+
+When the system is on a disk, write the device number of that disk into
+#cmd("profiles/load/default.toml"), and the next #cmd("load") takes it
+(@ug-own-profiles).
+
+If the system has a 3270 display as its console, leave #cmd("--console") out,
+connect a client to the first display before you type #cmd("load"), or let the load wait
+for the client with #cmd("--load-at-power-on").
+
+What the options do not know you add in the files afterwards: a facility in
+#cmd("cpc.toml") (@ug-own-facilities), a second path to a disk in the IOCP source
+(@ug-own-paths).
+
 == The Machine: cpc.toml <ug-own-machine>
 
 #idx("cpc.toml")

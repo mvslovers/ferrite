@@ -18,6 +18,9 @@
 //! in a release directory that carries its own `ferrite-system.toml`
 //! (Q7); a template the same way, without the last.
 //!
+//! `ferrite cpc new <name>` with devices as options writes a CPC of that
+//! hardware, for a system that is to be installed ([`crate::hardware`]).
+//!
 //! `--port-offset <n>` moves each port of the template by `n`, and
 //! `--free-ports` by the smallest offset at which none is another CPC's
 //! under `$FERRITE_HOME/cpcs/` or in use now; without either, the ports
@@ -59,12 +62,34 @@ usage: ferrite cpc new <name> --template <template> [--dir <directory>] [<ports>
                        [--standalone]
        ferrite cpc new <name> <release-directory> [--image <IMAGE>] [<ports>] [--standalone]
                        (a release directory with ferrite-system.toml)
+       ferrite cpc new <name> <hardware> [--load <device> [--load-at-power-on]]
+                       [--dir <directory>] [<ports>]
+                       (empty disks, to install a system on)
        <ports>: --port-offset <n> | --free-ports
        ferrite cpc list
        ferrite cpc check <name|cpc-directory>
        ferrite cpc recipes   (ferrite systems)
        ferrite cpc <cpc-directory> [--reset <profile>] [--iocds <slot>] [--as-built]
-                       (the CPC's process, which ferrite se starts)";
+                       (the CPC's process, which ferrite se starts)
+
+<hardware>: the machine, and each option for a device as often as needed:
+  --model <model>                        such as 3033 (default: none)
+  --storage <MiB>                        main storage, 1 to 64 (16)
+  --cpus <n>                             the CPUs (1)
+  --console <device>                     the integrated console (3215)
+  --display <device>[,<count>][=<type>]  3270 displays (3278-2)
+  --disk <device>[,<count>]=<type>[:<serial>]
+                                         new disks of a type of ferrite dasd init
+  --tape <device>[,<count>][=<type>][:<file>]
+                                         tape units (3420), with a tape to read
+  --reader, --punch, --printer <device>[,<count>][=<type>]
+                                         (3505, 3525, 1403)
+<device> has three hexadecimal digits, <count> is decimal: 0C0,8 is 0C0 to 0C7.
+
+example:
+  ferrite cpc new SYSGEN --model 3033 --console 009 --display 0C0,8 \\
+    --disk 150=3350:WORK01 --tape 180:starter.aws --reader 00C --printer 00E \\
+    --load 180";
 
 /// The usage of `ferrite templates` and `ferrite systems`.
 pub const LIST_USAGE: &str = "\
@@ -375,6 +400,7 @@ fn new(args: &[String]) -> Result<ExitCode, String> {
     let mut ports = None;
     let mut fetch_it = false;
     let mut standalone = false;
+    let mut hardware = crate::hardware::Options::default();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -385,6 +411,7 @@ fn new(args: &[String]) -> Result<ExitCode, String> {
             "--fetch" => fetch_it = true,
             "--standalone" => standalone = true,
             s if ports_option(s, &mut it, &mut ports, USAGE)? => {}
+            s if hardware.take(s, &mut it)? => {}
             s if s.starts_with("--") => return Err(USAGE.into()),
             _ if name.is_none() => name = Some(a.clone()),
             _ if release.is_none() => release = Some(PathBuf::from(a)),
@@ -394,8 +421,23 @@ fn new(args: &[String]) -> Result<ExitCode, String> {
     let Some(name) = name else {
         return Err(USAGE.into());
     };
-    if system.is_none() && template.is_none() && release.is_none() {
-        return Err(USAGE.into());
+    if let Some(option) = hardware.given() {
+        let other = [
+            ("--template", template.is_some()),
+            ("--from", system.is_some()),
+            ("a release directory", release.is_some()),
+        ];
+        if let Some((other, _)) = other.iter().find(|(_, given)| *given) {
+            return Err(format!(
+                "{option} with {other}: the hardware comes from a template, from a system's \
+                 template or from the options; a CPC that is there is changed in its files\n{USAGE}"
+            ));
+        }
+    } else if system.is_none() && template.is_none() && release.is_none() {
+        return Err(format!(
+            "{name}: made of what? --from a system, --template for its hardware alone, or the \
+             hardware as options\n{USAGE}"
+        ));
     }
     if image.is_some() && system.is_none() && release.is_none() {
         return Err(format!(
@@ -415,6 +457,21 @@ fn new(args: &[String]) -> Result<ExitCode, String> {
         ));
     }
     let home = needed_home()?;
+    if hardware.given().is_some() {
+        let req = NewRequest {
+            name,
+            release,
+            dir,
+            home,
+            settings: storage::settings(),
+            version: crate::VERSION.into(),
+            image,
+            ports: ports.unwrap_or_default(),
+            standalone,
+        };
+        let line = format!("ferrite cpc new {}", args.join(" "));
+        return crate::hardware::new(&hardware, &req, &line);
+    }
     // The system: by --from, or the one a release directory carries.
     let system = match (&system, &release) {
         (Some(arg), _) => Some(catalogue::system(arg, Some(&home))?),
@@ -628,7 +685,9 @@ mod tests {
         assert_eq!(command(&s(&["list", "x"])).unwrap().unwrap_err(), USAGE);
         assert_eq!(command(&s(&["recipes", "x"])).unwrap().unwrap_err(), USAGE);
         assert_eq!(command(&s(&["new"])).unwrap().unwrap_err(), USAGE);
-        assert_eq!(command(&s(&["new", "A"])).unwrap().unwrap_err(), USAGE);
+        // The three ways to say what the CPC is made of.
+        let e = command(&s(&["new", "A"])).unwrap().unwrap_err();
+        assert!(e.starts_with("A: made of what? --from a system"), "{e}");
         assert_eq!(command(&s(&["check"])).unwrap().unwrap_err(), USAGE);
         assert_eq!(
             command(&s(&["check", "A", "B"])).unwrap().unwrap_err(),

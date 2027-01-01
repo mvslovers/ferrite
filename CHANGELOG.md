@@ -7,6 +7,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
 
 ### Added
 
+- `ferrite cpc new` takes the hardware as options, for a system that you
+  install yourself: `ferrite cpc new SYSGEN --model 3033 --display 0C0,8
+  --disk 150=3350:WORK01 --tape 180:starter.aws --load 180`. Ferrite writes
+  the configuration with its IOCP source, makes the disks as empty volumes,
+  and says what to type next.
 - `ferrite cpc list` says which CPCs there are: those in Ferrite's data
   directory and those in the current directory, with name, model and path.
   A CPC directory that is itself named `list` is given as `./list` to

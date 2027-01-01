@@ -292,16 +292,16 @@ pub fn card(operation: &str, operands: &str) -> String {
     lines.join("\n")
 }
 
-/// The IOCP source: the header comment, ID, the channel paths, the
-/// control units and the devices.
-pub fn source(cpc: &Cpc, units: &[ControlUnit], header: &[String]) -> String {
+/// The IOCP source: the header comment, ID with the message `title`, the
+/// channel paths, the control units and the devices.
+pub fn source(cpc: &Cpc, units: &[ControlUnit], header: &[String], title: &str) -> String {
     let mut out = String::new();
     for h in header {
         let line: String = format!("* {h}").chars().take(71).collect();
         out.push_str(line.trim_end());
         out.push('\n');
     }
-    let message: String = format!("{} FROM HERCULES", cpc.name)
+    let message: String = title
         .to_ascii_uppercase()
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || " ./-".contains(*c))

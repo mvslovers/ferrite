@@ -70,6 +70,7 @@ pub mod cpc;
 pub use ferrite_dasd as dasd;
 pub mod ending;
 pub mod entries;
+pub mod hardware;
 pub mod images;
 pub mod import;
 pub mod inprocess;

@@ -275,7 +275,7 @@ fn extent(track: u32, tracks: u32, heads: u32) -> [u8; 5] {
 }
 
 /// A volume serial in upper case: one to six letters, digits, @, # or $.
-fn volume_serial(volser: &str) -> Result<String, String> {
+pub fn volume_serial(volser: &str) -> Result<String, String> {
     let upper = volser.to_ascii_uppercase();
     if upper.is_empty()
         || upper.len() > 6
@@ -586,7 +586,7 @@ pub fn sync_name(path: &Path) -> Result<(), String> {
 /// The model of an FBA device type of `init`: the 3370's (D140), the
 /// 0671's (D142), the 9332's, 9335's, 9336's or 3310's (D146 Q8), by Hercules'
 /// `dasdinit` names too.
-fn fba_type(name: &str) -> Option<Model> {
+pub fn fba_type(name: &str) -> Option<Model> {
     match name {
         "3370" | "3370-A1" | "3370-B1" | "3370-1" => Some(Model::A1),
         "3370-A2" | "3370-B2" | "3370-2" => Some(Model::A2),
