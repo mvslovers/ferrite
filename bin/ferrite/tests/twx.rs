@@ -9,10 +9,11 @@
 mod common;
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use common::free_port::free_port;
 use common::{Run, directory};
 
 /// A line in TWX code, the eighth bit one.
@@ -102,11 +103,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 
 #[test]
 fn a_call_on_a_twx_line() {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port();
     let dir = directory("twx");
     let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
     write(

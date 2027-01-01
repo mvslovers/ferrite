@@ -1,6 +1,9 @@
 //! `ferritectl` against the fake SE: its output in the three forms, and
 //! an exit code for each outcome.
 
+#[path = "../../../crates/host/src/free_port.rs"]
+mod free_port;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -520,10 +523,7 @@ fn the_se_says_the_outcome_is_unknown() {
 
 #[test]
 fn not_sent_and_not_the_apis_answer() {
-    let port = {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
+    let port = free_port::free_port();
     let r = run_with(&["list", "--json"], Some(&format!("127.0.0.1:{port}")));
     assert_eq!(r.code, 3, "{}", r.err);
     assert_eq!(r.json()["outcome"], "not-sent");
@@ -1086,10 +1086,7 @@ fn the_se_from_cpcs_toml() {
     let mvs = start(World::default().with_cpc("MVS1", 1)).unwrap();
     let vm = start(World::default().with_cpc("VM1", 1)).unwrap();
     let h = home("inventory");
-    let closed = {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
+    let closed = free_port::free_port();
     std::fs::write(h.join("config/ferritectl/se.token"), format!("{TOKEN}\n")).unwrap();
     inventory(
         &h,
@@ -1835,10 +1832,7 @@ fn a_name_at_two_ses_is_refused() {
     let r = bare(&["status", "MVS1", "--se", here.address()]);
     assert_eq!(r.code, 0, "{}", r.err);
     // The entry's SE does not answer: not the other one instead.
-    let closed = {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().to_string()
-    };
+    let closed = format!("127.0.0.1:{}", free_port::free_port());
     entry(&closed);
     let r = bare(&["status", "MVS1"]);
     assert_eq!(r.code, 3, "{}", r.err);
@@ -3177,10 +3171,7 @@ fn events_until_interrupted_or_lost() {
     let r = s.end(true);
     assert_eq!((r.code, r.err.as_str()), (0, ""));
     // The SE never reached.
-    let port = {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
+    let port = free_port::free_port();
     let r = run_with(
         &["events", "--se", &format!("127.0.0.1:{port}"), "--json"],
         None,

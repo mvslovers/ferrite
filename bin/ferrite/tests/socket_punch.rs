@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::Scratch;
+use common::free_port::free_port;
 use ferrite::SocketReader;
 use ferrite::socket_punch::{self, Endpoint, Limits, Punch, SocketPunch};
 use ferrite::socket_reader::{self, serve_reader, serve_reader_with};
@@ -335,9 +336,8 @@ fn stopped_cpus_do_not_end_a_deck() {
 /// there device end comes, and the pause begins anew.
 #[test]
 fn a_missing_other_end_makes_the_punch_not_ready() {
-    let (listener, to) = receiver();
-    let at = listener.local_addr().unwrap();
-    drop(listener);
+    let at = format!("127.0.0.1:{}", free_port());
+    let to = Endpoint::Connect(at.clone());
     let mut b = bed("punch-missing", None, to, limits());
     hold(&b, true);
     assert!(b.card("ONE"));
@@ -347,7 +347,7 @@ fn a_missing_other_end_makes_the_punch_not_ready() {
     hold(&b, false);
     std::thread::sleep(3 * PAUSE);
     hold(&b, true);
-    let listener = TcpListener::bind(at).unwrap();
+    let listener = TcpListener::bind(&at).unwrap();
     b.ready();
     assert!(b.card("TWO"));
     hold(&b, false);
@@ -624,8 +624,7 @@ fn the_end_of_the_run() {
     assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset);
 
     // Nobody there: in a file too, with the reason.
-    let (listener, to) = receiver();
-    drop(listener);
+    let to = Endpoint::Connect(format!("127.0.0.1:{}", free_port()));
     let mut b = bed("punch-end-alone", None, to, limits());
     assert!(b.card("ALONE"));
     b.not_ready();

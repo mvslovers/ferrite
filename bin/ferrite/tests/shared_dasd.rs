@@ -3,9 +3,12 @@
 //! (a 3370 with `fba-remote`, D213),
 //! both in this process.
 
+#[path = "../../../crates/host/src/free_port.rs"]
+mod free_port;
 #[path = "common/scratch.rs"]
 mod scratch;
 
+use free_port::free_port;
 use scratch::Scratch;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -140,15 +143,6 @@ fn busy(s: &Start) -> bool {
             ..
         }
     )
-}
-
-/// A port free on this host.
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 /// CPC A serves its drive 140, whose 3880 has a channel-switch feature,

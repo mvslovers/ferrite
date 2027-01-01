@@ -18,6 +18,9 @@ use ferrite_media::ckd::{CkdImage, Track};
 mod scratch;
 pub use scratch::Scratch;
 
+#[path = "../../../../crates/host/src/free_port.rs"]
+pub mod free_port;
+
 /// A `ferrite` of a test, which is killed if the test ends before it, so
 /// that a failed test leaves none behind.
 pub struct Run(Option<Child>);

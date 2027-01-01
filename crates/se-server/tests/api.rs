@@ -12,6 +12,8 @@
 //! commands, of which the SE carries out `script`, and activation.
 
 mod common;
+#[path = "../../host/src/free_port.rs"]
+mod free_port;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -1796,9 +1798,7 @@ fn the_event_stream() {
 #[test]
 fn the_port_file_is_written_only_for_port_0() {
     let dir = Scratch::new("fixed");
-    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = probe.local_addr().unwrap().port();
-    drop(probe);
+    let port = free_port::free_port();
     let config = Config {
         name: "TEST".into(),
         model: String::new(),

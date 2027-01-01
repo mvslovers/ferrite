@@ -4151,10 +4151,7 @@ mod tests {
         }
         // The group's port is tried as `localhost`, which a host without
         // ::1 has too.
-        let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-            .and_then(|l| l.local_addr())
-            .unwrap()
-            .port();
+        let port = crate::free_port::free_port();
         let lines = format!(
             "0680 2703 lport={port} term=tty dial=in\n\
              0681 2703 lport={port} lhost=::1 term=tty dial=in\n"

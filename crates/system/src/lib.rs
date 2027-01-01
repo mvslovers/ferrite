@@ -54,4 +54,7 @@ pub use system::System;
 pub use template::Template;
 
 #[cfg(test)]
+#[path = "../../host/src/free_port.rs"]
+mod free_port;
+#[cfg(test)]
 mod tests;

@@ -1,6 +1,9 @@
 //! The fake SE through se-client, as its users meet it: the state, the
 //! jobs that change it, and each scripted fault.
 
+#[path = "../../../crates/host/src/free_port.rs"]
+mod free_port;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, mpsc};
@@ -464,9 +467,7 @@ fn a_tn3270_session_relayed_both_ways() {
     assert!(rest.is_empty());
     // Before the upgrade: no such CPC, no server, a server that does not
     // answer.
-    let gone = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = gone.local_addr().unwrap().to_string();
-    drop(gone);
+    let address = format!("127.0.0.1:{}", free_port::free_port());
     se.world().cpc("MVS2").unwrap().tn3270 = Some(Tn3270Server {
         address: Some(address),
     });

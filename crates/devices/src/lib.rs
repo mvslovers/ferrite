@@ -19,6 +19,9 @@ pub mod ctci;
 pub mod ctct;
 pub mod dasd;
 pub mod display;
+#[cfg(test)]
+#[path = "../../host/src/free_port.rs"]
+mod free_port;
 pub use ferrite_tn3270::ds3270;
 pub mod fba;
 pub mod ibm2703;

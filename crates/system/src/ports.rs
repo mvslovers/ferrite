@@ -1240,8 +1240,8 @@ forward = [
     /// `localhost` is in use if one of its two addresses is.
     #[test]
     fn a_port_in_use_on_localhost() {
-        let l = TcpListener::bind((LOOPBACK, 0)).unwrap();
-        let port = l.local_addr().unwrap().port();
+        let port = crate::free_port::free_port();
+        let l = TcpListener::bind((LOOPBACK, port)).unwrap();
         assert!(in_use("LocalHost", port, false));
         drop(l);
         assert!(!in_use(LOCALHOST, port, false));

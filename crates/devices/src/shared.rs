@@ -2220,9 +2220,7 @@ mod tests {
     /// drive's first connection with it.
     #[test]
     fn a_server_that_does_not_run() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        drop(listener);
+        let address = format!("127.0.0.1:{}", crate::free_port::free_port());
         let began = Instant::now();
         assert!(connect(&address).is_err());
         assert!(began.elapsed() <= ANSWER + Duration::from_millis(500));

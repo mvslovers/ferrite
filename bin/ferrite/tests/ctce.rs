@@ -15,6 +15,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use common::directory;
+use common::free_port::free_port;
 
 fn program() -> Vec<u8> {
     let mut m = vec![0u8; 0x2000];
@@ -52,15 +53,6 @@ fn program() -> Vec<u8> {
         &[0x01, 0x00, 0x0C, 0x00, 0x00, 0x00, 0x00, 0x08],
     );
     m
-}
-
-/// A port nothing listens on now.
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 /// Writes the CPC directory with the 3088 at 100 and `emio`.

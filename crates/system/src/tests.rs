@@ -2701,8 +2701,8 @@ fn what_an_image_command_refuses() {
     unchanged(&dir);
     std::fs::remove_file(&profile).unwrap();
     // A CPC that is operating: its CPC process answers on its port.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let port = crate::free_port::free_port();
+    let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
     std::fs::create_dir_all(dir.join("run")).unwrap();
     std::fs::write(dir.join("run/cpc.port"), format!("{port}\n")).unwrap();
     let e = add(&s, &d, &dir, None, true).0.unwrap_err();

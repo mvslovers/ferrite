@@ -96,6 +96,11 @@ pub mod version;
 #[path = "../tests/common/scratch.rs"]
 pub(crate) mod scratch;
 
+/// The ports of the unit tests, given out once.
+#[cfg(test)]
+#[path = "../../../crates/host/src/free_port.rs"]
+mod free_port;
+
 #[cfg(test)]
 mod scratch_tests {
     use super::scratch::Scratch;

@@ -12,10 +12,11 @@
 mod common;
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use common::free_port::free_port;
 use common::{Run, directory};
 use ferrite_devices::ibm2703::bsc::ebcdic::*;
 
@@ -130,11 +131,7 @@ fn expect(c: &mut TcpStream, want: &[u8]) -> Vec<u8> {
 
 #[test]
 fn a_bsc_line_both_ways() {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port();
     let dir = directory("bsc");
     let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
     write(

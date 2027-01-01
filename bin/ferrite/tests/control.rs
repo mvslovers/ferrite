@@ -10,13 +10,14 @@ mod common;
 
 use std::cell::Cell;
 use std::io::Write;
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::Receiver;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use common::free_port::free_port;
 use common::{Scratch, directory};
 use ferrite::inprocess::InProcess;
 use ferrite_control::suite::{self, ALTERED, Bed, HELLO, LOOP, Program, Setup, WAIT};
@@ -430,15 +431,6 @@ fn the_alter_of_registers_through_the_cpc_process() {
 #[test]
 fn the_counters_through_the_cpc_process() {
     suite::counters(&mut Process::default());
-}
-
-/// A port nothing listens on now.
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 /// A CPC of one CPU, not loaded, that serves the host: a socket reader at

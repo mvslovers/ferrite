@@ -4,6 +4,9 @@
 //! connection ends, frames that are not frames of their kind, and the
 //! power-off, by the service element or by the CPC's process.
 
+#[path = "../../../crates/host/src/free_port.rs"]
+mod free_port;
+
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{self, Receiver};
@@ -536,11 +539,7 @@ fn a_cpc_that_sends_what_is_no_frame_ends_the_connection() {
 #[test]
 fn no_cpc_answers() {
     // Nothing listens.
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port::free_port();
     let m = Remote::connect(port, "t").err().unwrap();
     assert_eq!(m.id(), "FE0713E");
     // Another program on a port a dead CPC left: no opening in time.
