@@ -29,8 +29,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
 
 - Read Multiple Count, Key and Data on a track with no record after R0, or
   after the last record of a track, ends without an error and transfers
-  nothing. It ended with no record found, so that the copy of a standalone
-  DDR stopped at the first empty track.
+  nothing. On a track with no record after R0 it ended with no record found,
+  so that the copy of a standalone DDR stopped at the first empty track;
+  after the last record it could read the track again from its first record.
 - A multitrack read or search on a CE cylinder goes on to the next head. It
   ended with file protected at the second head, so that the drive test of
   ICKDSF's `ANALYZE` failed on a 3350.
