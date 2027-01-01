@@ -59,8 +59,8 @@ fn look(cpc: &InProcess, orders: &AtomicU64, device: u16) -> Result<DeviceState,
     };
     match cpc.order(Order::new(id, kind)).map(|r| r.kind) {
         Ok(ReplyKind::Devices(mut one)) if one.len() == 1 => Ok(one.remove(0)),
-        Ok(other) => Err(format!(
-            "the load waits for device {device:03X}: the CPC replied with {other:?}"
+        Ok(_) => Err(format!(
+            "the load waits for device {device:03X}: the CPC's reply does not say how it is"
         )),
         Err(refused) => Err(format!("the load waits for a client: {}", refused.text)),
     }

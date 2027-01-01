@@ -2749,7 +2749,11 @@ fn what_else_ends_the_wait_of_a_load() {
     let job = waits(&se);
     let g = se.post("/api/v1/cpcs/TEST/images/TEST/start", &Value::Null);
     assert_eq!(g.problem(), Some("object-busy"), "{}", g.body);
-    // Of one CPU it is no disruptive operation.
+    // A restart is a disruptive operation, of one CPU too.
+    let at = "/api/v1/cpcs/TEST/images/TEST/restart";
+    let g = se.post(at, &json!({"cpu": 0}));
+    assert_eq!(g.problem(), Some("object-busy"), "{}", g.body);
+    // A start of one CPU is none.
     let g = se.post("/api/v1/cpcs/TEST/images/TEST/start", &json!({"cpu": 0}));
     assert_eq!(g.status(), 200, "{}", g.body);
     let g = se.post("/api/v1/cpcs/TEST/images/TEST/stop", &json!({"cpu": 0}));

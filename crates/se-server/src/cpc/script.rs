@@ -411,7 +411,9 @@ impl<'a> Task<'a> {
                 _ => p,
             })?;
             let ReplyKind::Devices(mut one) = reply else {
-                return Err(cannot(&format!("the CPC replied with {reply:?}")));
+                return Err(cannot(&format!(
+                    "the CPC's reply does not say how device {device:03X} is"
+                )));
             };
             let state = one
                 .pop()
