@@ -355,6 +355,9 @@ pub enum Input {
     /// control interface (D224): the thread that serves the machine takes
     /// it there, in its turn with the other inputs.
     Order,
+    /// A client is connected to the device that the load at power-on of
+    /// `ferrite run` waits for, or that wait is over.
+    Arrived,
     /// An event for the CPC's control interface, in its order with the
     /// other inputs (D224 Q4): the integrated console's output.
     Control(ferrite_control::Event),
@@ -1371,6 +1374,20 @@ impl Machine {
         );
     }
 
+    /// Whether a client has the display at `device` and the program can
+    /// write to it: its session is past the negotiation, the query and the
+    /// session menu. None for a device that is no display of a session.
+    pub fn connected(&self, device: u16) -> Option<bool> {
+        let consoles = self.consoles.lock();
+        let state = &consoles.get(&device)?.state;
+        Some(
+            state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .connected(),
+        )
+    }
+
     /// Takes an event of a session; a client smaller than the IOCP's
     /// model of its display, or of a size the display cannot take, and one
     /// without extended attributes is a request for the operator (D167,
@@ -1521,6 +1538,8 @@ impl Machine {
             Input::Diagnose { cpu, request } => Request::Diagnose { cpu, request },
             Input::Shell { id, output, status } => Request::Shell { id, output, status },
             Input::Order => Request::Order,
+            // The loop of `ferrite run` takes it from inputs of its own.
+            Input::Arrived => return None,
             Input::Control(event) => Request::Control(event),
             Input::ConsoleClosed => {
                 self.console_open = false;

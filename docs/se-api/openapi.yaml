@@ -659,6 +659,14 @@ paths:
         `load`, once the power-on reset is done, whose messages it has as
         `powerOnReset`'s; within `ferrite run --api` it is 409 `wrong-state`,
         as the run loads its CPC.
+
+        With `load_waits_for` in the reset profile, the job waits before the
+        load until a client is connected to that display or telnet console,
+        for as long as it takes: its progress says so, and its message
+        FE0241I where to connect. It can be cancelled meanwhile, and a
+        `load` takes its place; either way it ends `cancelled`, with
+        FE0242I, which says why. A device that cannot have a client is 422,
+        or fails the job (FE0243E) where only the power-on reset tells.
       x-ferrite-role: operator
       x-ferrite-command: "ferrite run [--reset P] [--load P | --no-load]"
       x-ferrite-disruptive: true
@@ -967,7 +975,9 @@ paths:
         that the job's cancel ends the script. The job can be cancelled
         once its script has started; the cancel and a power off end the
         script (FE0316W). A script ends with its SE: when `ferrite se`
-        ends, the script ends, and the CPC runs on. Within
+        ends, the script ends, and the CPC runs on. An activation that
+        waits for a client (`load_waits_for`) does not refuse a load as
+        `object-busy`: the load ends it and takes its place. Within
         `ferrite run --api` a load through the SE is 409 `wrong-state`:
         the run loads its CPC, and its scripts drive its console.
       x-ferrite-role: operator
@@ -2936,7 +2946,7 @@ paths:
     delete:
       tags: [jobs]
       operationId: cancelJob
-      summary: Cancel - where the operation can be (a script, a load's script, a build, a check)
+      summary: Cancel - where the operation can be (a script, a load's script, an activation that waits for a client, a build, a check)
       x-ferrite-role: operator
       x-ferrite-disruptive: false
       responses:
@@ -3746,7 +3756,12 @@ components:
         attached: { type: boolean }
         not_attached: { type: string, description: "Why the power-on reset did not attach it, as it said; only for a device not attached" }
         backend: { type: string, example: ckd }
-        ready: { type: boolean }
+        ready:
+          type: boolean
+          description: |
+            Whether the program can use the device. A display with a client
+            is not ready yet while that client negotiates: `session` tells
+            whether a display is free.
         lu: { type: string }
         session: { type: string, description: "The client connected, for a display or a telnet console" }
         medium: { $ref: "#/components/schemas/DeviceMedium" }

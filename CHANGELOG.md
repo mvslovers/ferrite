@@ -13,6 +13,17 @@ What is new in each version of Ferrite, the latest first. Versions follow
   `PUB001` at 190 on its 3990. FE0122W names a disk of the list that is not
   served, and why.
   ([The reference](docs/reference/configuration.md#device-server))
+- The load at power-on can wait for a 3270 display. `load_waits_for = "010"` in
+  a reset profile loads once a client is connected to the display 010, so that
+  MVS finds its console and does not stop with the wait state code 007. The
+  message FE0241I says where to connect, and `load` loads at once. Without the
+  key nothing changes.
+
+### Changed
+
+- The SE API and `ferritectl devices` show a display as ready only once the
+  program can write to it, no longer while its client still negotiates.
+  `session` tells which displays are free.
 
 ### Fixed
 

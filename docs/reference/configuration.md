@@ -636,6 +636,34 @@ another; without a file `default` has the defaults below.
 | `description` | string | none | What the profile is for, shown in the SE's list of profiles; the power-on reset does not read it |
 | `iocds` | string | `A0` | The IOCDS slot of the power-on reset |
 | `load` | string or boolean | `true` | Load during activation: a load profile's name, `true` for `default`, `false` for no load (the CPUs stay stopped until the operator's `load`); `--load` and `--no-load` come first |
+| `load_waits_for` | string | none | The load during activation waits for a client on this device: the device number, hexadecimal, of a TN3270 display or of a 3215 or 1052 with the backend `telnet` |
+
+**`load_waits_for`** is for a system whose console is a 3270 display. The
+display is not ready until a client is connected, and MVS that finds no
+console ends in the disabled wait 007. At a real machine the operator
+switches the display on first. With
+
+```toml
+load_waits_for = "010"
+```
+
+the CPC is powered on and reset, FE0241I says where to connect, and the load
+begins as soon as a client has the display 010 and it is ready. A client at the
+session menu or on another display does not start it. If a client is there
+already, the load does not wait.
+
+- There is no time limit. Without a client the CPC stays reset and not loaded:
+  leave the key out where nobody connects, as in an unattended start.
+- `load` at the prompt loads at once. It ends the wait, and so do `start`,
+  `restart` and `reset`, after which the load at power-on does not come any
+  more (FE0242I). [Under `ferrite se`](commands.md#a-load-that-waits-for-a-client)
+  the activation's job waits.
+- `--load` waits too, as it only names another load profile. `--no-load` and
+  `load = false` load nothing, and so nothing waits. A later `load` never
+  waits.
+- A device that has another backend, as the integrated console, which needs no
+  client, is refused before the power-on reset. One that turns out to be no
+  display, or is not attached, is FE0243E: the CPC is reset, not loaded.
 
 The SE reads and writes the profiles, cpc.toml, emio.toml and the IOCP
 sources through its API; a write in JSON keeps the file it replaced as

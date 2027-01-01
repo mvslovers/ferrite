@@ -235,6 +235,7 @@ fn check(files: &[(String, String)]) -> Result<Checked, Refused> {
                     "load = {load:?}: not a load profile's name"
                 )));
             }
+            profile.awaited().map_err(invalid)?;
             resets.push((path.clone(), profile));
         } else if let Some(name) = named(path, "profiles/load", ".toml") {
             if !profile_name(name) {

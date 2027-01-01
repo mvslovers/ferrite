@@ -263,6 +263,9 @@ impl Se {
         }
         {
             let mut s = self.state();
+            if matches!(order, CpuOrder::Start | CpuOrder::Restart) && s.waiting.is_some() {
+                s.wait_overtaken = true;
+            }
             s.pending.given(id, &pending);
             s.mark_pending();
         }

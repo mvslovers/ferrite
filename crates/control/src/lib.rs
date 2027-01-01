@@ -807,7 +807,8 @@ pub struct DeviceState {
     /// `ckd`, `tape`, `tn3270`.
     pub backend: Option<String>,
     /// Whether it is ready: a tape mounted, cards in a reader's hopper, a
-    /// client on a display or a telnet console; an attached device of
+    /// client on a display, to which a program can write, or on a telnet
+    /// console; an attached device of
     /// another kind is; none for one not attached.
     pub ready: Option<bool>,
     /// A display's or a telnet console's LU name, as a client asks for it.

@@ -2563,6 +2563,238 @@ fn an_activation_powers_on_resets_and_loads() {
     assert_eq!(se.fakes.starts.load(Ordering::SeqCst), 1);
 }
 
+const ACTIVATE: &str = "/api/v1/cpcs/TEST/activate";
+
+/// An SE whose CPC is reset by a profile whose load waits for a client on
+/// the display 040, which has none.
+fn se_with_display(name: &str) -> (Se, Arc<Fake>) {
+    let se = se(name);
+    se.write("profiles/load/default.toml", "address = \"180\"\n");
+    se.write("profiles/reset/default.toml", "load_waits_for = \"040\"\n");
+    se.reset();
+    let fake = se.fakes.last();
+    let mut display = common::device(0x040, "3278", "tn3270", false);
+    display.lu = Some("040".into());
+    fake.devices.lock().unwrap().push(display);
+    *fake.tn3270.lock().unwrap() = Some("127.0.0.1:3270".into());
+    (se, fake)
+}
+
+/// A client comes to the display 040, or goes.
+fn client(fake: &Fake, there: bool) {
+    let mut all = fake.devices.lock().unwrap();
+    all.iter_mut().find(|d| d.number == 0x040).unwrap().ready = Some(there);
+}
+
+/// Starts an activation, and waits until its load waits.
+fn waits(se: &Se) -> String {
+    let job = started(&se.post(ACTIVATE, &Value::Null));
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        let now = se.get(&format!("/api/v1/jobs/{job}")).body;
+        if now["progress"] == "waiting for a client on 040" {
+            return job;
+        }
+        assert!(Instant::now() < end, "{now}");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn loads(fake: &Fake) -> usize {
+    let given = fake.given();
+    let load = |o: &&OrderKind| matches!(o, OrderKind::Load { .. });
+    given.iter().filter(load).count()
+}
+
+/// The load of an activation waits for the client; what the SE refuses
+/// meanwhile leaves it waiting.
+#[test]
+fn an_activation_waits_for_a_client() {
+    let (se, fake) = se_with_display("waits");
+    se.write("profiles/load/nowhere.toml", "address = \"FFF\"\n");
+    se.write("profiles/load/detached.toml", "address = \"280\"\n");
+    se.write("profiles/load/nofile.toml", "ldipl = \"no.ctl\"\n");
+    let job = waits(&se);
+    for (path, body, status) in [
+        ("/api/v1/cpcs/TEST/power-on-reset", Value::Null, 409),
+        (ACTIVATE, Value::Null, 409),
+        (LOAD, json!({"profile": "missing"}), 404),
+        (LOAD, json!({"profile": "nowhere"}), 422),
+        (LOAD, json!({"profile": "detached"}), 422),
+        (LOAD, json!({"profile": "nofile"}), 422),
+        (LOAD, json!({"address": "FFF"}), 422),
+    ] {
+        let g = se.post(path, &body);
+        assert_eq!(g.status(), status, "{path} {body}: {}", g.body);
+    }
+    let now = se.get(&format!("/api/v1/jobs/{job}")).body;
+    assert_eq!(now["state"], "running", "{now}");
+    let m = told(&now);
+    assert!(
+        m.last().unwrap().starts_with(
+            "FE0241I the load by profile default waits for a client on 040: connect one"
+        ),
+        "{m:?}"
+    );
+    assert_eq!(loads(&fake), 0);
+    client(&fake, true);
+    let job = se.ended(&job);
+    assert_eq!(job["state"], "succeeded", "{job}");
+    let m = told(&job);
+    assert_eq!(
+        m[m.len() - 2..],
+        [
+            "FE0242I the load no longer waits for a client on 040: one is connected, the load \
+             begins",
+            "FE0302I load by profile default"
+        ]
+    );
+    assert_eq!(loads(&fake), 1);
+}
+
+/// With a client there already nothing waits, nor without a load.
+#[test]
+fn an_activation_does_not_wait_where_it_need_not() {
+    let (se, fake) = se_with_display("waits-not");
+    let job = se.ended(&started(&se.post(ACTIVATE, &json!({"load": false}))));
+    assert_eq!((&job["state"], loads(&fake)), (&json!("succeeded"), 0));
+    client(&fake, true);
+    let job = se.ended(&started(&se.post(ACTIVATE, &Value::Null)));
+    assert_eq!(job["state"], "succeeded", "{job}");
+    assert_eq!(told(&job), ["FE0302I load by profile default"]);
+}
+
+/// A load takes the place of the one that waits, whose job is cancelled
+/// and says so; the client that comes then loads nothing.
+#[test]
+fn a_load_takes_the_place_of_one_that_waits() {
+    let (se, fake) = se_with_display("waits-load");
+    let waiting = waits(&se);
+    let load = started(&se.post(LOAD, &Value::Null));
+    let ended = se.ended(&waiting);
+    assert_eq!(ended["state"], "cancelled", "{ended}");
+    assert_eq!(
+        *told(&ended).last().unwrap(),
+        format!(
+            "FE0242I the load of job {waiting} no longer waits for a client: the load of job \
+             {load} takes its place"
+        )
+    );
+    assert_eq!(se.ended(&load)["state"], "succeeded");
+    client(&fake, true);
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(loads(&fake), 1);
+    assert_eq!(se.cpc()["busy_job"], Value::Null);
+}
+
+/// The client and a `load` at the same time: one of them has the wait.
+#[test]
+fn a_client_and_a_load_together_load_once() {
+    let (se, fake) = se_with_display("waits-both");
+    let mut by_load = 0;
+    for round in 0..12 {
+        let before = loads(&fake);
+        let waiting = waits(&se);
+        let g = thread::scope(|s| {
+            s.spawn(|| {
+                thread::sleep(Duration::from_millis(round * 10));
+                client(&fake, true);
+            });
+            thread::sleep(Duration::from_millis(60));
+            se.post(LOAD, &Value::Null)
+        });
+        let ended = se.ended(&waiting);
+        let loaded = g.status() == 202;
+        if loaded {
+            assert_eq!(se.ended(&started(&g))["state"], "succeeded");
+        } else {
+            assert_eq!(g.problem(), Some("object-busy"), "{}", g.body);
+        }
+        // The activation has loaded, or the load has in its place; a load
+        // after the activation's end is one of its own.
+        let waited = ended["state"] == "succeeded";
+        assert!(
+            waited || (loaded && ended["state"] == "cancelled"),
+            "{ended}"
+        );
+        assert_eq!(
+            loads(&fake) - before,
+            usize::from(waited) + usize::from(loaded),
+            "{ended}"
+        );
+        by_load += usize::from(!waited);
+        client(&fake, false);
+        let stop = se.post("/api/v1/cpcs/TEST/images/TEST/stop", &Value::Null);
+        assert_eq!(stop.status(), 200, "{}", stop.body);
+    }
+    assert!(by_load > 0);
+}
+
+/// The cancel, a start and a power off end the wait without a load.
+#[test]
+fn what_else_ends_the_wait_of_a_load() {
+    let (se, fake) = se_with_display("waits-ends");
+    let ended = |job: &str, why: &str| {
+        let job = se.ended(job);
+        assert_eq!(job["state"], "cancelled", "{job}");
+        assert_eq!(
+            *told(&job).last().unwrap(),
+            format!("FE0242I the load no longer waits for a client on 040: {why}")
+        );
+    };
+    let job = waits(&se);
+    let g = se.request("DELETE", &format!("/api/v1/jobs/{job}"), &[], b"");
+    assert_eq!(g.status(), 202, "{}", g.body);
+    ended(&job, "its job was cancelled");
+    let job = waits(&se);
+    let g = se.post("/api/v1/cpcs/TEST/images/TEST/start", &Value::Null);
+    assert_eq!(g.problem(), Some("object-busy"), "{}", g.body);
+    // Of one CPU it is no disruptive operation.
+    let g = se.post("/api/v1/cpcs/TEST/images/TEST/start", &json!({"cpu": 0}));
+    assert_eq!(g.status(), 200, "{}", g.body);
+    let g = se.post("/api/v1/cpcs/TEST/images/TEST/stop", &json!({"cpu": 0}));
+    assert_eq!(g.status(), 200, "{}", g.body);
+    // The CPU is stopped again, and the wait is over all the same.
+    ended(&job, "a CPU was started");
+    let job = waits(&se);
+    let off = started(&se.post("/api/v1/cpcs/TEST/power-off", &Value::Null));
+    ended(&job, "the CPC is powered off");
+    assert_eq!(se.ended(&off)["state"], "succeeded");
+    assert_eq!(loads(&fake), 0);
+}
+
+/// A device that no client connects to: refused before the power-on
+/// reset where `emio.toml` tells, else once the CPC has its devices.
+#[test]
+fn a_load_waits_for_no_other_device() {
+    let (se, fake) = se_with_display("waits-wrong");
+    se.write("emio.toml", "[device.\"009\"]\nbackend = \"integrated\"\n");
+    let profile = |n: &str| {
+        let text = format!("load_waits_for = \"{n}\"\n");
+        se.write("profiles/reset/default.toml", &text);
+    };
+    profile("009");
+    let g = se.post(ACTIVATE, &Value::Null);
+    assert_eq!(g.status(), 422, "{}", g.body);
+    assert!(g.body.to_string().contains("needs no client"), "{}", g.body);
+    for (n, why) in [
+        ("190", "the load waits for device 190, a 3350: neither"),
+        (
+            "280",
+            "which the power-on reset did not attach: no other side",
+        ),
+        ("ABC", "device ABC is not in the IOCDS"),
+    ] {
+        profile(n);
+        let job = se.ended(&started(&se.post(ACTIVATE, &Value::Null)));
+        assert_eq!(job["state"], "failed", "{job}");
+        let detail = job["error"]["detail"].as_str().unwrap();
+        assert!(detail.contains(why), "{detail}");
+        assert_eq!(job["error"]["message_id"], "FE0243E", "{job}");
+    }
+    assert_eq!(loads(&fake), 0);
+}
+
 #[test]
 fn the_settings_are_kept_across_the_se_s_restart() {
     let se = se("settings");

@@ -466,6 +466,11 @@ pub struct ResetProfile {
     /// (GC38-0607-01, pp. 3-3, 6-37 to 6-40).
     #[serde(default)]
     pub load: Option<Load>,
+    /// The load during activation begins once a client is connected to
+    /// this device, a TN3270 display or a 3215 or 1052 for telnet clients:
+    /// its number, hexadecimal. None, the load begins at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_waits_for: Option<String>,
 }
 
 /// The reset profile's load during activation (D62).
@@ -513,6 +518,7 @@ impl Default for ResetProfile {
             description: None,
             iocds: default_slot(),
             load: None,
+            load_waits_for: None,
         }
     }
 }
@@ -544,6 +550,38 @@ impl ResetProfile {
             (None, Some(Load::Profile(name))) => name.clone(),
             (None, _) => DEFAULT_LOAD.to_string(),
         }
+    }
+
+    /// The number of the device of `load_waits_for`, if the profile has
+    /// one; an error if it is no device number.
+    pub fn awaited(&self) -> Result<Option<u16>, String> {
+        let Some(text) = &self.load_waits_for else {
+            return Ok(None);
+        };
+        device_number(text).map(Some).ok_or_else(|| {
+            format!("load_waits_for = {text:?}: not a device number, 000 to FFF hexadecimal")
+        })
+    }
+
+    /// [`Self::awaited`], checked against the entries of `emio`: an error
+    /// for a device that no client connects to. A device without an entry
+    /// may be a display, which needs none: the power-on reset tells.
+    pub fn awaited_in(&self, emio: &Emio) -> Result<Option<u16>, String> {
+        let Some(n) = self.awaited()? else {
+            return Ok(None);
+        };
+        let why = match emio.devices()?.get(&n) {
+            None | Some(Backend::Tn3270 { .. } | Backend::Telnet { .. }) => return Ok(Some(n)),
+            Some(Backend::Integrated) => {
+                "is the integrated console, which needs no client: leave load_waits_for out"
+                    .to_string()
+            }
+            Some(other) => format!(
+                "has the backend {}: the load can wait for a TN3270 display or a telnet console",
+                other.name()
+            ),
+        };
+        Err(format!("load_waits_for: device {n:03X} {why}"))
     }
 }
 
@@ -2005,6 +2043,45 @@ port = 3505
         // Anything else is an error.
         assert!(toml::from_str::<ResetProfile>("load = 3\n").is_err());
         assert!(toml::from_str::<ResetProfile>("lod = false\n").is_err());
+    }
+
+    /// `load_waits_for` takes the number of a device to which a client
+    /// connects; a device without an entry is the power-on reset's to look
+    /// at, and what is no number is refused before.
+    #[test]
+    fn the_device_a_load_waits_for() {
+        let emio: Emio = toml::from_str(
+            "[device.\"009\"]\nbackend = \"integrated\"\n\
+             [device.\"01F\"]\nbackend = \"telnet\"\n\
+             [device.\"010\"]\nbackend = \"tn3270\"\n\
+             [device.\"00E\"]\nbackend = \"print-file\"\npath = \"prt.txt\"\n",
+        )
+        .unwrap();
+        let awaited = |text: &str| {
+            let p: ResetProfile = toml::from_str(text).unwrap();
+            p.awaited_in(&emio)
+        };
+        assert_eq!(awaited(""), Ok(None));
+        for (text, n) in [("10", 0x010), ("01f", 0x01F), ("0C0", 0x0C0)] {
+            assert_eq!(
+                awaited(&format!("load_waits_for = \"{text}\"")),
+                Ok(Some(n))
+            );
+        }
+        for (text, why) in [
+            (
+                "009",
+                "device 009 is the integrated console, which needs no client",
+            ),
+            ("00E", "device 00E has the backend print-file"),
+            ("1000", "not a device number"),
+            ("CONS", "not a device number"),
+            ("", "not a device number"),
+        ] {
+            let e = awaited(&format!("load_waits_for = \"{text}\"")).unwrap_err();
+            assert!(e.contains(why), "{text}: {e}");
+        }
+        assert!(toml::from_str::<ResetProfile>("load_waits_for = 10").is_err());
     }
 
     /// An entry's `image` (D247 Q4): read apart from its backend, folded

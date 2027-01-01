@@ -31,22 +31,40 @@
 //! for its own; a power-off through the API ends the run.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::Receiver;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, PoisonError};
 
 use ferrite_command::ended::reason;
+use ferrite_command::wait;
 use ferrite_control::{
-    ConsoleOutput, Cpc, Ended, Event, Order, OrderKind, ReplyKind, Report, State, StoppedBy,
+    ConsoleOutput, Cpc, DeviceState, Ended, Event, Order, OrderKind, ReplyKind, Report, State,
+    StoppedBy,
 };
 use ferrite_cpc::{Hold, Input};
 
 use crate::api::Off;
-use crate::console::Orders;
+use crate::console::{LoadOrder, Orders};
 use crate::ending;
 use crate::inprocess::InProcess;
 use crate::message::{Message, number};
 use crate::screen::Screen;
+
+/// The state of `device` as the CPC has it, by an order of the number
+/// next in `orders`.
+fn look(cpc: &InProcess, orders: &AtomicU64, device: u16) -> Result<DeviceState, String> {
+    let id = orders.fetch_add(1, Ordering::SeqCst);
+    let kind = OrderKind::Devices {
+        device: Some(device),
+    };
+    match cpc.order(Order::new(id, kind)).map(|r| r.kind) {
+        Ok(ReplyKind::Devices(mut one)) if one.len() == 1 => Ok(one.remove(0)),
+        Ok(other) => Err(format!(
+            "the load waits for device {device:03X}: the CPC replied with {other:?}"
+        )),
+        Err(refused) => Err(format!("the load waits for a client: {}", refused.text)),
+    }
+}
 
 /// The state for the window's status line: of the CPU, or of each CPU.
 pub fn state_line(states: &[&str]) -> String {
@@ -73,6 +91,18 @@ enum Shown {
     Message(Message),
     /// What a console printed, or its PROCEED light.
     Console(u16, ConsoleOutput),
+}
+
+/// The load at power-on while it waits for a client (`load_waits_for`).
+/// The loop alone has it and takes it once: for the client, for a `load`,
+/// or because something else was done with the CPUs.
+struct Waiting {
+    /// The device.
+    device: u16,
+    /// The load.
+    order: LoadOrder,
+    /// Tells the thread that looks at the device to end.
+    over: Arc<AtomicBool>,
 }
 
 /// The service element of `ferrite run`.
@@ -122,6 +152,8 @@ pub struct Se {
     dirty: bool,
     /// Commands may still come from standard input.
     console_open: bool,
+    /// The load at power-on that waits for a client.
+    waiting: Option<Waiting>,
 }
 
 impl Se {
@@ -151,6 +183,97 @@ impl Se {
             test: vec![false; n],
             dirty: true,
             console_open: true,
+            waiting: None,
+        }
+    }
+
+    /// The load `order` at power-on waits for a client on `device`, where
+    /// the TN3270 server listens on `at`: [`Input::Arrived`] comes to
+    /// `inputs` once one is connected. Gives the order back where one is
+    /// already; an error where none can come.
+    pub fn wait_for_client(
+        &mut self,
+        device: u16,
+        order: LoadOrder,
+        at: Option<&str>,
+        inputs: Sender<Input>,
+    ) -> Result<Option<LoadOrder>, String> {
+        let state = look(&self.cpc, &self.orders, device)?;
+        if wait::arrived(&state)? {
+            return Ok(Some(order));
+        }
+        self.screen.message(wait::waits(
+            &state,
+            &order.name,
+            at,
+            "`load` loads at once, `quit` ends the run",
+        ));
+        let over = Arc::new(AtomicBool::new(false));
+        let (cpc, orders, ended) = (
+            Arc::clone(&self.cpc),
+            Arc::clone(&self.orders),
+            Arc::clone(&over),
+        );
+        std::thread::Builder::new()
+            .name("load-waits".into())
+            .spawn(move || {
+                while !ended.load(Ordering::SeqCst) {
+                    // So that the loop sees it at once, not with its next
+                    // input ([`Se::end_wait_if_overtaken`]).
+                    if cpc.operated(false).is_some() {
+                        let _ = inputs.send(Input::Arrived);
+                        return;
+                    }
+                    // No reply: the loop ends the wait ([`Se::arrived`]).
+                    let there = look(&cpc, &orders, device).and_then(|s| wait::arrived(&s));
+                    if there != Ok(false) {
+                        let _ = inputs.send(Input::Arrived);
+                        return;
+                    }
+                    std::thread::sleep(wait::LOOK);
+                }
+            })
+            .map_err(|e| format!("the thread that waits for a client: {e}"))?;
+        self.cpc.operated(true);
+        self.waiting = Some(Waiting {
+            device,
+            order,
+            over,
+        });
+        self.dirty = true;
+        Ok(None)
+    }
+
+    /// Ends the wait of the load at power-on, if it waits, and says `why`
+    /// (FE0242I): its load, which is not done by the wait any more.
+    pub fn end_wait(&mut self, why: &str) -> Option<LoadOrder> {
+        let w = self.waiting.take()?;
+        w.over.store(true, Ordering::SeqCst);
+        self.dirty = true;
+        self.screen.message(wait::ended(w.device, why));
+        Some(w.order)
+    }
+
+    /// The client has come ([`Input::Arrived`]): the load, if it still
+    /// waits. None where the CPC no longer says how the device is, as one
+    /// powered off does not: then no load comes any more.
+    pub fn arrived(&mut self) -> Option<LoadOrder> {
+        let device = self.waiting.as_ref()?.device;
+        match look(&self.cpc, &self.orders, device).and_then(|s| wait::arrived(&s)) {
+            Ok(_) => self.end_wait("one is connected, the load begins"),
+            Err(why) => {
+                self.end_wait(&why);
+                None
+            }
+        }
+    }
+
+    /// Ends the wait of the load at power-on where the CPUs were started or
+    /// reset since, at the prompt or through the SE of `ferrite run --api`:
+    /// the load would take the system away that somebody works with.
+    pub fn end_wait_if_overtaken(&mut self) {
+        if let Some(why) = self.cpc.operated(true) {
+            self.end_wait(&format!("{why}; `load` loads"));
         }
     }
 
@@ -264,16 +387,16 @@ impl Se {
     }
 
     /// The loop's next input; `None` once no command can come and no CPU
-    /// runs: standard input has closed, and every CPU has reported that
-    /// it no longer runs. `None` too once the SE of `ferrite run --api`
-    /// has powered the CPC off (FE0811I, D229 step 3e). The status line is
-    /// shown anew first, if it changed. While a CPU has a part of an order
-    /// pending, the lines of standard input and of the scripts are held
-    /// (D224 (i')).
+    /// runs: standard input has closed, no load waits for a client, and
+    /// every CPU has reported that it no longer runs. `None` too once the
+    /// SE of `ferrite run --api` has powered the CPC off (FE0811I, D229
+    /// step 3e). The status line is shown anew first, if it changed. While
+    /// a CPU has a part of an order pending, the lines of standard input
+    /// and of the scripts are held (D224 (i')).
     pub fn take(&mut self) -> Option<Input> {
         loop {
             self.refresh();
-            if !self.console_open && self.running.iter().all(|r| !r) {
+            if !self.console_open && self.waiting.is_none() && self.running.iter().all(|r| !r) {
                 return None;
             }
             if self.powered_off() {
@@ -337,6 +460,12 @@ impl Se {
         let marked: Vec<&str> = marked.iter().map(String::as_str).collect();
         let line = if self.loaded {
             state_line(&marked)
+        } else if let Some(w) = &self.waiting {
+            format!(
+                "load waits for a client on {:03X}; {}",
+                w.device,
+                state_line(&marked)
+            )
         } else {
             format!("not loaded; {}", state_line(&marked))
         };

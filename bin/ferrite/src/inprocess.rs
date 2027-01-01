@@ -75,6 +75,8 @@ pub struct Up {
     pub written: BTreeMap<u16, PathBuf>,
     /// The steps run, as they grow (the window's rate).
     pub progress: Arc<AtomicU64>,
+    /// The address the TN3270 server listens on, as bound.
+    pub tn3270: Option<String>,
 }
 
 /// What the "cpc" thread is given to do.
@@ -95,7 +97,12 @@ pub struct InProcess {
     closed: Arc<Mutex<Option<Closed>>>,
     /// The number of CPUs.
     cpus: u16,
+    /// What was last done with the CPUs ([`InProcess::operated`]).
+    operated: Operated,
 }
+
+/// What an order last did with the CPUs.
+type Operated = Arc<Mutex<Option<&'static str>>>;
 
 impl InProcess {
     /// Powers on the CPC of the CPC directory `dir` by the reset profile
@@ -146,6 +153,8 @@ impl InProcess {
         let (ready, is_ready) = mpsc::sync_channel(1);
         let closed: Arc<Mutex<Option<Closed>>> = Arc::default();
         let told = Arc::clone(&closed);
+        let operated = Operated::default();
+        let noting = Arc::clone(&operated);
         let reset = reset.to_string();
         let iocds = iocds.clone();
         let thread = thread::Builder::new()
@@ -178,6 +187,7 @@ impl InProcess {
                 let up = Up {
                     written: on.written.clone(),
                     progress: Arc::clone(&on.machine.progress),
+                    tn3270: on.tn3270.clone(),
                 };
                 let cpus = on.machine.cpus();
                 let _ = ready.send(Ok((reports.clone(), up, cpus)));
@@ -190,6 +200,7 @@ impl InProcess {
                     noted: BTreeSet::new(),
                     pending: vec![0; cpus],
                     closed: told,
+                    operated: noting,
                 }
                 .serve(&inputs, &taken);
             })
@@ -212,6 +223,7 @@ impl InProcess {
                 thread: Some(thread),
                 closed,
                 cpus,
+                operated,
             },
             up,
         ))
@@ -220,6 +232,15 @@ impl InProcess {
     /// The number of CPUs.
     pub fn cpus(&self) -> u16 {
         self.cpus
+    }
+
+    /// That a start or a restart started a CPU, or a reset the system,
+    /// whoever gave the order: the last one, until it is taken with `take`.
+    /// It is there before the order's reply, and before what comes to the
+    /// machine after the order.
+    pub fn operated(&self, take: bool) -> Option<&'static str> {
+        let mut operated = self.operated.lock().unwrap();
+        if take { operated.take() } else { *operated }
     }
 
     /// Tells `closed` the I/O address of each disk whose image the
@@ -464,6 +485,7 @@ struct Serving {
     /// The parts of orders each CPU has not done yet, by CPU address.
     pending: Vec<u32>,
     closed: Arc<Mutex<Option<Closed>>>,
+    operated: Operated,
 }
 
 impl Serving {
@@ -693,7 +715,18 @@ impl Serving {
             }
             kind => {
                 let wait = Wait::within(id, self.reports.clone());
-                carry_out(&mut self.on, &self.dir, &wait, kind)
+                let operates = match kind {
+                    OrderKind::Start { .. } | OrderKind::Restart { .. } => {
+                        Some("a CPU was started")
+                    }
+                    OrderKind::Reset { .. } => Some("the system was reset"),
+                    _ => None,
+                };
+                let reply = carry_out(&mut self.on, &self.dir, &wait, kind);
+                if reply.is_ok() && operates.is_some() {
+                    *self.operated.lock().unwrap() = operates;
+                }
+                reply
             }
         };
         match &mut kind {
@@ -1040,7 +1073,10 @@ fn devices(
                 state.ready = Some(ready);
                 state.medium = ready.then(shown).flatten();
             } else if let Some(e) = displays.iter().find(|e| e.device == n) {
-                state.ready = Some(e.in_use());
+                // A session has the display from its negotiation on, and the
+                // display is ready once its client has answered the query.
+                let connected = on.machine.connected(n);
+                state.ready = Some(connected.unwrap_or_else(|| e.in_use()));
                 state.lu = Some(e.name.clone());
                 state.session = e.client().map(str::to_owned);
             } else if let Some(c) = on.registry.consoles.iter().find(|c| c.device == n) {
