@@ -7,9 +7,8 @@
 //! terminal type is told so and closed. A 3278, a 3279 or an `IBM-DYNAMIC` client is asked its extended
 //! attributes, the last its size too, by a Read Partition Query before it gets a display (D167, D253).
 
-use std::collections::VecDeque;
 use std::io::{self, Read, Write};
-use std::mem::discriminant;
+use std::mem::{Discriminant, discriminant};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -17,13 +16,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use ferrite_devices::ds3270::{Attributes, reply_attributes, reply_codes, reply_size};
+use ferrite_devices::ds3270::{
+    Attributes, is_query_reply, reply_attributes, reply_codes, reply_size,
+};
 
 use crate::linecon::{self, LineConsole};
 use crate::listen;
 use crate::menu::{self, Choice};
 use crate::outbox::{self, Unread, outbox};
-use crate::tn3270::{Connection, Inbound, Request, frame, is_reply};
+use crate::seldom::Told;
+use crate::tn3270::{Connection, Inbound, Request, frame, is_structured};
 use crate::waiting::{Place, Queue};
 
 /// The device "assigned" to a client of the session menu, so that TN3270E
@@ -49,8 +51,17 @@ pub enum Event {
         /// Outbound records (command code and data) for the client.
         outbound: outbox::Client,
     },
+    /// The client of the device gave its extended attributes after the time
+    /// for its query reply, after Connected: the display has them from its
+    /// next command on, and keeps its contents and its size (D280).
+    Attributes {
+        /// The device number.
+        device: u16,
+        /// The client's extended attributes.
+        attributes: Attributes,
+    },
     /// The client of the device has no extended attributes, or its query
-    /// reply came too late: for the operator, after Connected (D256). Or it
+    /// reply came late: for the operator, after Connected (D256). Or it
     /// went when it was asked, and there was no Connected.
     Unattributed {
         /// The device number; none for a client that went before it had a
@@ -152,6 +163,9 @@ pub enum Why {
     Late {
         /// The time since the query.
         after: Duration,
+        /// It names extended attributes: the display has them now, unless
+        /// its control unit is a B unit.
+        named: bool,
         /// The reply.
         reply: Reply,
     },
@@ -196,39 +210,10 @@ impl Reply {
     }
 }
 
-/// The time in which the operator is told once of a terminal type on a
-/// display for the same reason (D256).
-const QUIET: Duration = Duration::from_secs(60);
-
-/// How many lines in [`QUIET`] altogether: a client chooses its type, so
-/// that each connection could bring a new one.
-const LINES: usize = 64;
-
-/// What the operator was told in the last minute (D256).
-#[derive(Clone, Debug, Default)]
-struct Told(VecDeque<(Instant, Option<u16>, Unattributed)>);
-
-impl Told {
-    /// Whether to tell it at `now`, and then keeps it.
-    fn takes(&mut self, device: Option<u16>, client: &Unattributed, now: Instant) -> bool {
-        while let Some((at, ..)) = self.0.front()
-            && now.saturating_duration_since(*at) >= QUIET
-        {
-            self.0.pop_front();
-        }
-        let same = |(_, d, c): &(Instant, Option<u16>, Unattributed)| {
-            *d == device
-                && c.terminal_type == client.terminal_type
-                && c.extended == client.extended
-                && discriminant(&c.why) == discriminant(&client.why)
-        };
-        if self.0.len() >= LINES || self.0.iter().any(same) {
-            return false;
-        }
-        self.0.push_back((now, device, client.clone()));
-        true
-    }
-}
+/// A terminal type on a display, in TN3270E or not, and the kind of the
+/// reason, and whether the display has the attributes now: told once a
+/// minute ([`Told`]).
+type Same = (Option<u16>, String, bool, Discriminant<Why>, bool);
 
 /// The time a dynamic client has for its query reply (D167, N78).
 pub const QUERY_TIME: Duration = Duration::from_secs(5);
@@ -352,7 +337,7 @@ fn query(
     conn.listen();
     let reply = loop {
         match conn.read_record() {
-            Ok(Some(r)) if is_reply(&r) => break Some(r),
+            Ok(Some(r)) if is_query_reply(&r) => break Some(r),
             Ok(Some(_)) => {}
             Ok(None) => return Err(io::ErrorKind::UnexpectedEof.into()),
             Err(e)
@@ -375,45 +360,86 @@ fn query(
     }))
 }
 
-/// What the operator is told of a client without extended attributes
-/// (D256).
-struct Missing {
-    /// The client; none, if it has them.
-    client: Option<Unattributed>,
+/// What a session knows of its client, and what the operator is told of one
+/// without extended attributes (D256). A query reply after the time for it
+/// still counts (D280).
+struct Known {
+    /// The client's screen, for the displays it takes from now on.
+    client: Client,
+    /// Its extended attributes, for them too.
+    attributes: Option<Attributes>,
+    /// The client without them, and why.
+    missing: Option<Unattributed>,
     /// When it was asked.
     asked: Instant,
-    /// A late reply came.
-    late: bool,
+    /// A late reply without extended attributes came.
+    unnamed: bool,
     /// What is to be told once it has a display: once in a session, not for
     /// each display it takes at the menu.
     untold: Vec<Unattributed>,
 }
 
-impl Missing {
-    fn new(client: Option<Unattributed>, asked: Instant) -> Self {
+impl Known {
+    fn new(
+        client: Client,
+        attributes: Option<Attributes>,
+        missing: Option<Unattributed>,
+        asked: Instant,
+    ) -> Self {
         Self {
-            untold: client.iter().cloned().collect(),
             client,
+            attributes,
+            untold: missing.iter().cloned().collect(),
+            missing,
             asked,
-            late: false,
+            unnamed: false,
         }
     }
 
-    /// Takes a reply after the time for it: the first one alone is told, and
-    /// none of a client that was not asked, or gave a reply in time.
-    fn late(&mut self, reply: &[u8]) {
-        let Some(client) = &self.client else { return };
-        let silent = matches!(client.why, Why::Silent { .. });
-        if !silent || std::mem::replace(&mut self.late, true) {
-            return;
+    /// Takes a record with the AID X'88' after the time for the reply: the
+    /// extended attributes for the display that the client has (`seated`),
+    /// if it gives them. The first reply that names any counts, and only of
+    /// a client that gave none in time. The display keeps its size: a real
+    /// one's changes at a power-on alone. A client at the menu has no
+    /// display yet, and is one that answered.
+    fn late(&mut self, record: &[u8], seated: bool) -> Option<Attributes> {
+        let missing = self.missing.as_ref()?;
+        if !matches!(missing.why, Why::Silent { .. }) || !is_query_reply(record) {
+            return None;
         }
-        self.untold.push(Unattributed {
-            why: Why::Late {
-                after: self.asked.elapsed(),
-                reply: Reply::of(reply),
-            },
-            ..client.clone()
-        });
+        if self.client == Client::Dynamic(None) {
+            self.client = Client::Dynamic(reply_size(record));
+        }
+        let attributes = reply_attributes(record);
+        let named = attributes.is_some();
+        if !named && std::mem::replace(&mut self.unnamed, true) {
+            return None;
+        }
+        let reply = Reply::of(record);
+        let after = self.asked.elapsed();
+        if seated {
+            self.untold.push(Unattributed {
+                why: Why::Late {
+                    after,
+                    named,
+                    reply,
+                },
+                ..missing.clone()
+            });
+        } else {
+            self.untold.clear();
+            if !named {
+                self.untold.push(Unattributed {
+                    why: Why::Unnamed(reply),
+                    ..missing.clone()
+                });
+            }
+        }
+        if named {
+            self.missing = None;
+            self.attributes.clone_from(&attributes);
+        }
+        attributes.filter(|_| seated)
     }
 
     /// Tells it, with the client's display.
@@ -438,7 +464,14 @@ fn tell<T: From<Event>>(
     client: Unattributed,
 ) {
     let now = Instant::now();
-    if registry.lock().unwrap().told.takes(device, &client, now) {
+    let same = (
+        device,
+        client.terminal_type.clone(),
+        client.extended,
+        discriminant(&client.why),
+        matches!(client.why, Why::Late { named: true, .. }),
+    );
+    if registry.lock().unwrap().told.takes(same, now) {
         let _ = events.send(Event::Unattributed { device, client }.into());
     }
 }
@@ -492,7 +525,7 @@ pub struct Registry {
     /// The time a client has for its query reply; none, [`QUERY_TIME`] for
     /// a dynamic client and [`ATTRIBUTES_TIME`] for another.
     pub query_time: Option<Duration>,
-    told: Told,
+    told: Told<Same>,
 }
 
 impl Registry {
@@ -767,7 +800,7 @@ fn session<T: From<Event>>(
     let missing = attributes
         .is_none()
         .then(|| unattributed(reply.map_or_else(|why| why, |r| Why::Unnamed(Reply::of(&r)))));
-    let mut missing = Missing::new(missing, asked);
+    let mut known = Known::new(client, attributes, missing, asked);
     let queue = Queue::new(WAITING);
     loop {
         let mut seat = match seated.take() {
@@ -775,13 +808,7 @@ fn session<T: From<Event>>(
             None => {
                 let peer = peer.as_deref();
                 match choose(
-                    &mut conn,
-                    &stream,
-                    extended,
-                    registry,
-                    events,
-                    peer,
-                    &mut missing,
+                    &mut conn, &stream, extended, registry, events, peer, &mut known,
                 )? {
                     Some(s) => s,
                     None => break,
@@ -807,20 +834,22 @@ fn session<T: From<Event>>(
                 device,
                 name: seat.name.clone(),
                 group,
-                client,
-                attributes: attributes.clone(),
+                client: known.client,
+                attributes: known.attributes.clone(),
                 outbound,
             }
             .into(),
         );
-        missing.tell(registry, events, device);
+        known.tell(registry, events, device);
         let mut back = false;
         let mut gone = false;
         loop {
             match conn.read_inbound() {
-                Ok(Some(Inbound::Record(reply))) if is_reply(&reply) => {
-                    missing.late(&reply);
-                    missing.tell(registry, events, device);
+                Ok(Some(Inbound::Record(reply))) if is_structured(&reply) => {
+                    if let Some(attributes) = known.late(&reply, true) {
+                        let _ = events.send(Event::Attributes { device, attributes }.into());
+                    }
+                    known.tell(registry, events, device);
                 }
                 Ok(Some(Inbound::Record(record))) => {
                     let Some(place) = place(&queue, &mut conn, &mut gone) else {
@@ -872,7 +901,7 @@ fn choose<'a, T: From<Event>>(
     registry: &'a Mutex<Registry>,
     events: &'a Sender<T>,
     peer: Option<&str>,
-    missing: &mut Missing,
+    known: &mut Known,
 ) -> io::Result<Option<Seat<'a, T>>> {
     let mut message = String::new();
     let mut out = duplicate(stream)?;
@@ -886,8 +915,8 @@ fn choose<'a, T: From<Event>>(
             match conn.read_inbound()? {
                 None => return Ok(None),
                 Some(Inbound::Interrupt) => break None,
-                Some(Inbound::Record(r)) if is_reply(&r) => {
-                    missing.late(&r);
+                Some(Inbound::Record(r)) if is_structured(&r) => {
+                    known.late(&r, false);
                 }
                 Some(Inbound::Record(r)) => break Some(r),
             }
@@ -1111,6 +1140,7 @@ mod tests {
                         sessions += 1;
                         assert!(connected.insert(device, outbound).is_none());
                     }
+                    Event::Attributes { device, .. } => assert!(connected.contains_key(&device)),
                     Event::Inbound { device, .. } => assert!(connected.contains_key(&device)),
                     // One that went when it was asked was not connected.
                     Event::Unattributed { device, client } => assert_eq!(
@@ -1264,7 +1294,7 @@ mod tests {
         for n in 0..100 {
             client.send(&[aid::ENTER, 0x40, 0x40, n]);
         }
-        let mut waiting = VecDeque::new();
+        let mut waiting = std::collections::VecDeque::new();
         for n in 0..84 {
             while waiting.len() < WAITING {
                 waiting.push_back(received.recv_timeout(wait).unwrap());
@@ -1666,8 +1696,9 @@ mod tests {
     /// A client of a named model is asked for its query reply too, whether
     /// its type ends in `-E` or not: the attributes go with Connected, its
     /// size by its type, also if the reply gives another (D253). Without a
-    /// reply in time it is a client without, and neither a key pressed
-    /// meanwhile nor the late reply reaches the display. A type that is no
+    /// reply in time it is a client without until the late reply comes, which
+    /// gives them to the display (D280); a key pressed meanwhile does not
+    /// reach it. A type that is no
     /// 3278's or 3279's is not asked.
     #[test]
     fn a_client_is_asked_its_attributes() {
@@ -1718,6 +1749,11 @@ mod tests {
                 let told = received.recv_timeout(wait).unwrap();
                 assert!(matches!(told, Event::Unattributed { .. }), "{told:?}");
                 client.send(&reply);
+                let given = received.recv_timeout(wait).unwrap();
+                assert!(
+                    matches!(&given, Event::Attributes { device: 0x240, attributes } if attributes.color),
+                    "{given:?}"
+                );
                 let told = received.recv_timeout(wait).unwrap();
                 assert!(matches!(told, Event::Unattributed { .. }), "{told:?}");
             }
@@ -1736,43 +1772,29 @@ mod tests {
         assert_eq!(client.record(), [0xF5, 0xC3]);
     }
 
-    /// The same type, for the same reason, on the same display is told once
-    /// a minute, and no more than [`LINES`] in all, which is what is kept.
+    /// The same type, for the same kind of reason, on the same display is
+    /// told once a minute ([`Told`]).
     #[test]
     fn the_operator_is_not_told_the_same_again_at_once() {
-        let mut told = Told::default();
-        let start = Instant::now();
-        let second = Duration::from_secs(1);
-        let client = |terminal_type: &str, why| Unattributed {
-            terminal_type: terminal_type.into(),
-            extended: false,
-            why,
+        let registry = Mutex::new(Registry::default());
+        let (events, received) = channel::<Event>();
+        let told = |device, terminal_type: &str, why| {
+            let client = Unattributed {
+                terminal_type: terminal_type.into(),
+                extended: false,
+                why,
+            };
+            tell(&registry, &events, device, client);
+            received.try_recv().is_ok()
         };
-        let one = client("IBM-3277-2", Why::NotAsked);
-        assert!(told.takes(Some(0x240), &one, start));
-        assert!(!told.takes(Some(0x240), &one, start + 59 * second));
-        assert!(told.takes(Some(0x241), &one, start + 59 * second));
-        assert!(told.takes(
-            None,
-            &client("IBM-3277-2", Why::Closed),
-            start + 59 * second
-        ));
-        assert!(told.takes(Some(0x240), &one, start + 60 * second));
+        let reply = |code| Why::Unnamed(Reply::of(&[0x88, 0, 4, 0x81, code]));
+        assert!(told(Some(0x240), "IBM-3277-2", Why::NotAsked));
+        assert!(!told(Some(0x240), "IBM-3277-2", Why::NotAsked));
+        assert!(told(Some(0x241), "IBM-3277-2", Why::NotAsked));
+        assert!(told(None, "IBM-3277-2", Why::Closed));
         // Two replies with other codes are the same reason.
-        let reply = |code| {
-            client(
-                "IBM-3278-2",
-                Why::Unnamed(Reply::of(&[0x88, 0, 4, 0x81, code])),
-            )
-        };
-        assert!(told.takes(None, &reply(0x80), start + 60 * second));
-        assert!(!told.takes(None, &reply(0x81), start + 60 * second));
-        let later = start + 200 * second;
-        let names = (0..1000).map(|n| client(&format!("IBM-327{n}"), Why::NotAsked));
-        let lines = names.filter(|c| told.takes(None, c, later)).count();
-        assert_eq!((lines, told.0.len()), (LINES, LINES));
-        assert!(told.takes(None, &one, later + QUIET));
-        assert_eq!(told.0.len(), 1);
+        assert!(told(None, "IBM-3278-2", reply(0x80)));
+        assert!(!told(None, "IBM-3278-2", reply(0x81)));
     }
 
     /// Only what a client's close gives is told as one; another error in
@@ -1821,6 +1843,13 @@ mod tests {
             } => client,
             e => panic!("{e:?}"),
         };
+        let given = || {
+            let e = next();
+            assert!(
+                matches!(e, Event::Attributes { device: 0x240, .. }),
+                "{e:?}"
+            );
+        };
         let gone = || {
             let e = next();
             assert!(matches!(e, Event::Disconnected { .. }), "{e:?}");
@@ -1855,9 +1884,15 @@ mod tests {
         client.send(&reply);
         client.send(&reply);
         client.send(&[aid::ENTER, 0x40, 0x40]);
+        given();
         let late = told();
         assert_eq!(late.terminal_type, "IBM-3279-4-E");
-        let Why::Late { after, reply: r } = late.why else {
+        let Why::Late {
+            after,
+            named: true,
+            reply: r,
+        } = late.why
+        else {
             panic!("{late:?}");
         };
         assert!(after >= time && r == Reply::of(&reply));
@@ -1878,6 +1913,7 @@ mod tests {
         let outbound = connected();
         assert!(matches!(told().why, Why::Silent { part: 9, .. }));
         client.send_bytes(&sent[9..]).unwrap();
+        given();
         assert!(matches!(told().why, Why::Late { reply: r, .. } if r == Reply::of(&reply)));
         drop((client, outbound));
         gone();
@@ -1907,7 +1943,8 @@ mod tests {
         drop((client, outbound));
         gone();
 
-        // At the menu: silent, then the reply before the choice.
+        // At the menu: silent, then the reply before the choice, which is
+        // in time for the display.
         let mut client = Tester::connect_as(addr, "MENU", "IBM-3278-2");
         client.queried();
         let menu = client.record();
@@ -1920,8 +1957,6 @@ mod tests {
         client.send(&reply);
         client.send(&screen.read_modified());
         let outbound = connected();
-        assert!(matches!(told().why, Why::Silent { received, part: 0, .. } if received.is_empty()));
-        assert!(matches!(told().why, Why::Late { .. }));
         // Back, and another display: not told again.
         client.interrupt();
         gone();
@@ -1942,6 +1977,11 @@ mod tests {
 
         // A new session within the minute: the same is not told again, but
         // another reason is, here at the menu, before it has a display.
+        let mut client = Tester::connect_as(addr, "240", "IBM-3278-2");
+        client.queried();
+        drop(connected());
+        assert!(matches!(told().why, Why::Silent { received, part: 0, .. } if received.is_empty()));
+        gone();
         let mut client = Tester::connect_as(addr, "240", "IBM-3278-2");
         client.queried();
         let outbound = connected();
@@ -1967,6 +2007,97 @@ mod tests {
         client.send(&reply);
         client.send(&[aid::CLEAR]);
         assert!(matches!(next(), Event::Inbound { .. }));
+    }
+
+    /// A reply after its time: the first that names extended attributes
+    /// gives them to the display, and no other record with the AID X'88'
+    /// uses that up. The size of a dynamic client, and its attributes, go to
+    /// the display it takes next at the menu (D280).
+    #[test]
+    fn a_late_reply_counts_for_the_rest_of_the_session() {
+        use crate::client::{Client as Tester, bytes};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut registry = Registry::default();
+        registry.add(0x240, None, None);
+        registry.menu = Some("MENU".into());
+        registry.query_time = Some(Duration::from_millis(300));
+        let (events, received) = channel();
+        serve(listener, Arc::new(Mutex::new(registry)), events);
+        let next = || received.recv_timeout(Duration::from_secs(10)).unwrap();
+        let connected = || match next() {
+            Event::Connected {
+                client,
+                attributes,
+                outbound,
+                ..
+            } => (client, attributes.is_some(), outbound),
+            e => panic!("{e:?}"),
+        };
+        let told = || match next() {
+            Event::Unattributed { client, .. } => client.why,
+            e => panic!("{e:?}"),
+        };
+        // The display 240 is chosen: its number typed at the menu's field.
+        let take = |client: &mut Tester| {
+            client.record();
+            let [a, b] = ferrite_devices::ds3270::encode_address(menu::INPUT);
+            client.send(&[aid::ENTER, a, b, 0x11, a, b, 0xF2, 0xF4, 0xF0]);
+        };
+        // Usable Area alone, 40 by 100; then Highlighting.
+        let plain = "0017 8181 0100 0064 0028 01000A02E50002006F090C 0FA0";
+        let sized = bytes(&format!("88 {plain}"));
+        let whole = bytes(&format!("88 {plain} 0000 8187 01 F1F1"));
+        // No query replies: another structured field, and a cut one.
+        let others = [bytes("88 0005 0E0000"), bytes("88 0009 8187")];
+        for at_menu in [true, false] {
+            let mut client = Tester::connect_as(addr, "MENU", "IBM-DYNAMIC");
+            client.queried();
+            // Nor in time.
+            client.send(&others[0]);
+            if !at_menu {
+                take(&mut client);
+                let (size, with, outbound) = connected();
+                assert_eq!((size, with), (Client::Dynamic(None), false));
+                let why = told();
+                assert!(
+                    matches!(&why, Why::Silent { received, .. } if received.len() == 1),
+                    "{why:?}"
+                );
+                for r in [&others[0], &others[1], &sized, &sized, &whole, &whole] {
+                    client.send(r);
+                }
+                client.send(&[aid::CLEAR]);
+                let why = told();
+                assert!(matches!(why, Why::Late { named: false, .. }), "{why:?}");
+                let e = next();
+                assert!(
+                    matches!(&e, Event::Attributes { attributes, .. } if !attributes.color),
+                    "{e:?}"
+                );
+                let why = told();
+                assert!(matches!(why, Why::Late { named: true, .. }), "{why:?}");
+                let e = next();
+                assert!(matches!(e, Event::Inbound { .. }), "{e:?}");
+                client.interrupt();
+                assert!(matches!(next(), Event::Disconnected { .. }));
+                drop(outbound);
+            } else {
+                client.record();
+                client.send(&others[1]);
+                client.send(&sized);
+                client.send(&whole);
+                client.send(&[aid::CLEAR]);
+            }
+            take(&mut client);
+            let (size, with, _outbound) = connected();
+            assert_eq!((size, with), (Client::Dynamic(Some((40, 100))), true));
+            client.send(&[aid::CLEAR]);
+            let e = next();
+            assert!(matches!(e, Event::Inbound { .. }), "{at_menu}: {e:?}");
+            drop(client);
+            assert!(matches!(next(), Event::Disconnected { .. }));
+        }
     }
 
     /// The first record a client gets is a write, never the query (s3270

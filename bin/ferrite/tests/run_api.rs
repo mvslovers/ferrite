@@ -471,8 +471,8 @@ fn the_consoles_and_the_tn3270_sessions_of_the_run_through_its_se() {
     until_line(
         &said,
         &mut seen,
-        "FE0511I 1C1: a display without extended attributes: the client IBM-3278-2 (TN3270) gave \
-         no query reply within 2 seconds (received: nothing)",
+        "FE0511I 1C1: the display has no color or highlighting: the client IBM-3278-2 (TN3270) \
+         did not answer the query within 2 seconds (received: nothing)",
     );
     // A display in use is not given again: the server names none.
     for name in ["TSO2", "TSO1"] {

@@ -181,14 +181,26 @@ stream in `crates/tn3270/src/ds3270.rs`.
   Color or Highlighting, the display has an extended attribute buffer. A
   client whose whole reply is not there within 2 seconds (`IBM-DYNAMIC`:
   5 seconds) gets a display without one. A key pressed before the client
-  has its display, and a reply that comes later, are dropped. FE0511I says
+  has its display is dropped. FE0511I says
   which client got a display without the buffer and why: no reply and what
   came instead, a reply without Color and Highlighting, or a type that is
-  not asked; and it names a reply that came too late, and a client that
+  not asked; and it names a reply that came late, and a client that
   closed the connection after the query. The reply does not change the size
   of a client whose type names a model. The query follows an Erase/Write
   without data, as the script of a client may begin at the first write
   (s3270 with the host in its command).
+- **A reply that comes late** still counts (a model choice; the manuals have no
+  display whose attributes change while it is on). From its next command on the
+  display has the extended attribute buffer: a program learns of it by its next
+  Read Partition Query, and no device end is presented. The screen stays; what
+  was written before reads with the default attributes until it is written
+  again, though the client may show its colors. From then on a Graphic Escape
+  before a code outside X'40' to X'FE' is an operation check, as on each
+  display with the buffer whose client takes Graphic Escape. The display keeps
+  its size, as a real one's changes at a power-on alone: an `IBM-DYNAMIC`
+  client has its own size on the next display that it takes at the session
+  menu, or in a new connection if its reply is in time then. On a 3274 B unit
+  nothing changes.
 - The D unit answers Read Partition Query itself, with the display's size
   (GA23-0061-2 pp. 1-49 to 1-58); the client's reply is not passed on.
   - Without the extended attribute buffer: Usable Area and Implicit

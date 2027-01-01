@@ -86,6 +86,9 @@ pub trait Terminal {
     fn set_reply_mode(&mut self, _mode: u8, _types: &[u8]) -> Result<(), OperationCheck> {
         Ok(())
     }
+    /// A command begins: what came for the display meanwhile holds from now
+    /// on.
+    fn begin(&mut self) {}
     /// The I/O-system reset: the default size ([CU] p. 1-20) and field mode
     /// (N127) again.
     fn reset(&mut self) {}
@@ -227,6 +230,9 @@ pub struct RemoteState {
     attention: bool,
     /// The connect screen covers the display at the client.
     covered: bool,
+    /// Extended attributes that the client gave late, from the next command
+    /// on (D280).
+    late: Option<Attributes>,
 }
 
 /// The power-on state for a client: Erase/Write that only restores the
@@ -246,7 +252,13 @@ impl RemoteState {
             outbound: Vec::new(),
             attention: false,
             covered: false,
+            late: None,
         }
+    }
+
+    /// The type of its control unit.
+    pub fn unit(&self) -> ControlUnit {
+        self.unit
     }
 
     /// The IOCP's model of the display.
@@ -281,6 +293,7 @@ impl RemoteState {
         {
             self.screen = self.screen.clone().with_attributes(a);
         }
+        self.late = None;
         self.outbound.clear();
         self.covered = screen.is_some();
         self.outbound
@@ -288,6 +301,17 @@ impl RemoteState {
         self.attention = false;
         self.connected = true;
         self.powered_on = true;
+    }
+
+    /// The client gives its extended attributes only now: the display has an
+    /// extended attribute buffer from its next command on, as a command does
+    /// not see it change. Its contents, with the default attributes, and its
+    /// size stay, and it is in field mode (D280; the manuals do not have such
+    /// a change). Not on a B unit, whose display has no such buffer.
+    pub fn attributes_came(&mut self, attributes: Attributes) {
+        if self.unit == ControlUnit::D && self.connected {
+            self.late = Some(attributes);
+        }
     }
 
     /// Before the program's first record: the power-on state for the
@@ -325,6 +349,7 @@ impl RemoteState {
         self.outbound.clear();
         self.attention = false;
         self.covered = false;
+        self.late = None;
         let fields = self.screen.free_symbols();
         fields.iter().map(|f| [&[0xF3], &f[..]].concat()).collect()
     }
@@ -385,6 +410,13 @@ impl Terminal for Remote {
             state.pass_reply_mode();
         }
         Ok(())
+    }
+
+    fn begin(&mut self) {
+        let mut state = self.0.lock().unwrap();
+        if let Some(a) = state.late.take() {
+            state.screen = state.screen.clone().with_attributes(a);
+        }
     }
 
     fn reset(&mut self) {
@@ -756,6 +788,7 @@ pub(crate) fn structured_fields(
 impl<T: Terminal + Send> Device for Display<T> {
     fn execute(&mut self, command: u8, data: &mut dyn DataTransfer) -> u8 {
         const END: u8 = unit::CHANNEL_END | unit::DEVICE_END;
+        self.terminal.begin();
         // Sense keeps the sense byte for itself; No-op keeps it too
         // ([CU] p. 1-73).
         if !matches!(command, 0x04 | 0x03) {
@@ -1582,6 +1615,53 @@ mod tests {
     /// without a check, and the client gets its bytes as they are, on a B
     /// and a D unit, with and without an extended attribute buffer, by a
     /// write command and by Outbound 3270DS. No read gives them.
+    #[test]
+    fn attributes_that_come_late_hold_from_the_next_command_on() {
+        use crate::ds3270::reply_attributes;
+        let attributes =
+            reply_attributes(&hex("88 00168186 0008 00F4F1F1F2F2F3F3F4F4F5F5F6F6F7F7"));
+        for unit in [ControlUnit::D, ControlUnit::B] {
+            let state = Arc::new(Mutex::new(RemoteState::new(unit, Model::M2)));
+            let mut d = Display::new(unit, Remote(Arc::clone(&state)));
+            state.lock().unwrap().connect_with(None, (43, 80), None);
+            assert_eq!(d.status(), Some(unit::DEVICE_END));
+            // Erase/Write Alternate: an attribute with a color, and "A".
+            let data = hex("C3 2902C0F042F2 C1");
+            let erase_write = ccw(0x0D, 0x1000, 0, data.len() as u16);
+            ended(run(&mut d, &[erase_write], &[(0x1000, &data)]).0);
+            let no_op = |d: &mut Display<Remote>| {
+                let (s, _) = run(d, &[ccw(0x03, 0x1000, Ccw::SLI, 1)], &[]);
+                assert!(matches!(s, Started::Immediate { unit: 0x0C, .. }), "{s:?}");
+            };
+            let before = state.lock().unwrap().screen.clone();
+            state.lock().unwrap().take_outbound();
+            state
+                .lock()
+                .unwrap()
+                .attributes_came(attributes.clone().unwrap());
+            // Not before a command begins; then nothing goes to the client,
+            // no device end comes, and the contents and the size stay.
+            assert_eq!(state.lock().unwrap().screen, before);
+            no_op(&mut d);
+            assert_eq!(d.status(), None);
+            let mut s = state.lock().unwrap();
+            assert!(s.take_outbound().is_empty());
+            assert_eq!(s.screen.attributes().is_some(), unit == ControlUnit::D);
+            assert_eq!(s.screen.size(), (43, 80));
+            assert_eq!(*s.screen.reply_mode(), crate::ds3270::ReplyMode::Field);
+            for at in 0..4 {
+                assert_eq!(s.screen.cell(at), before.cell(at));
+                assert_eq!(s.screen.extended(at), before.extended(at));
+            }
+            // A new client has its own, or none.
+            s.attributes_came(attributes.clone().unwrap());
+            s.connect_with(None, (24, 80), None);
+            drop(s);
+            no_op(&mut d);
+            assert_eq!(state.lock().unwrap().screen.attributes(), None);
+        }
+    }
+
     #[test]
     fn unknown_attributes_reach_the_client_as_they_are() {
         use crate::ds3270::reply_attributes;

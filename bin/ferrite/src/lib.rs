@@ -866,8 +866,9 @@ pub fn unread(device: u16, client: Option<&str>) -> Message {
 const CODES: usize = 16;
 
 /// The operator's message when a TN3270 client's display has no extended
-/// attributes, its query reply came too late, or it went when it was asked
-/// (FE0511I, D256): the client, what came back and why it does not count.
+/// attributes, its query reply came late, or it went when it was asked
+/// (FE0511I, D256, D280): the client, and what came back. It names the two
+/// attributes that an operator sees; a client has the others with them.
 pub fn unattributed(device: Option<u16>, client: &Unattributed) -> Message {
     let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02X}")).collect() };
     let codes = |reply: &Reply| {
@@ -889,11 +890,9 @@ pub fn unattributed(device: Option<u16>, client: &Unattributed) -> Message {
     };
     let kind = if client.extended { "TN3270E" } else { "TN3270" };
     let name = format!("the client {} ({kind})", client.terminal_type);
-    let without = |what: String| format!("a display without extended attributes: {name} {what}");
+    let without = |what: String| format!("the display has no color or highlighting: {name} {what}");
     let text = match &client.why {
-        Why::NotAsked => {
-            without("is of a terminal type that is not asked for its query reply".into())
-        }
+        Why::NotAsked => without("is of a terminal type that is not asked what it can show".into()),
         Why::Silent {
             time,
             received,
@@ -913,19 +912,32 @@ pub fn unattributed(device: Option<u16>, client: &Unattributed) -> Message {
             };
             let time = time.as_secs();
             without(format!(
-                "gave no query reply within {time} seconds (received: {came})"
+                "did not answer the query within {time} seconds (received: {came})"
             ))
         }
         Why::Unnamed(reply) => without(format!(
-            "names no color or highlighting in its query reply ({})",
+            "names neither in its query reply ({})",
             codes(reply)
         )),
-        Why::Late { after, reply } => format!(
-            "a query reply of {name} came {:.1} seconds after the query, too late, and is \
-             dropped ({})",
-            after.as_secs_f64(),
-            codes(reply)
-        ),
+        Why::Late {
+            after,
+            named,
+            reply,
+        } => {
+            let what = if !named {
+                "the display still has no color or highlighting: neither is in the late query reply"
+            } else if client.terminal_type == "IBM-DYNAMIC" {
+                "the display has color and highlighting from now on, and keeps its size: a late \
+                 query reply"
+            } else {
+                "the display has color and highlighting from now on: a late query reply"
+            };
+            format!(
+                "{what} of {name}, {:.1} seconds after the query ({})",
+                after.as_secs_f64(),
+                codes(reply)
+            )
+        }
         Why::Closed => format!("{name} closed the connection after the server's query"),
         Why::Ended(error) => {
             format!("the connection of {name} ended after the server's query: {error}")

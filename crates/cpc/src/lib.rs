@@ -26,7 +26,8 @@ use ferrite_devices::display::{ControlUnit, Display, Remote, RemoteState};
 use ferrite_devices::ds3270::{Model, usable_size};
 use ferrite_devices::reader::Card;
 use ferrite_host::outbox;
-use ferrite_host::server::{Client, Event, Unattributed};
+use ferrite_host::seldom::Told;
+use ferrite_host::server::{Client, Event, Unattributed, Why};
 use ferrite_host::waiting::Place;
 use ferrite_mem::MainStorage;
 
@@ -745,6 +746,8 @@ pub struct Machine {
     /// The connect screen shown to a client until the program writes to
     /// its display; none, the power-on state.
     pub connect_screen: Option<ConnectScreen>,
+    /// The sizes of clients that the operator was told.
+    sizes: Told<(u16, Client, Model)>,
     consoles: Consoles,
     quit: Arc<AtomicBool>,
     /// For the writers' reports.
@@ -946,6 +949,7 @@ impl Machine {
             past_half,
             console_open: true,
             connect_screen: None,
+            sizes: Told::default(),
             consoles,
             quit,
             reports,
@@ -1436,7 +1440,7 @@ impl Machine {
                         state.connect_with(screen, size, attributes);
                         drop(state);
                         c.outbound = Some(outbound);
-                        if told {
+                        if told && self.sizes.takes((device, client, display), Instant::now()) {
                             request = Some(Request::ClientSize {
                                 device,
                                 client,
@@ -1445,6 +1449,22 @@ impl Machine {
                         }
                     }
                 }
+                Event::Attributes { device, attributes } => {
+                    if let Some(c) = consoles.get(&device) {
+                        c.state.lock().unwrap().attributes_came(attributes);
+                    }
+                }
+                // A display on a B unit has none whatever its client gives.
+                Event::Unattributed {
+                    device: Some(device),
+                    client:
+                        Unattributed {
+                            why: Why::Late { named: true, .. },
+                            ..
+                        },
+                } if consoles
+                    .get(&device)
+                    .is_some_and(|c| c.state.lock().unwrap().unit() == ControlUnit::B) => {}
                 Event::Unattributed { device, client } => {
                     request = Some(Request::Unattributed { device, client });
                 }
