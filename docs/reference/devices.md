@@ -2211,16 +2211,14 @@ is read-only (p. 7-10). The image is read, never written, as for the CKD
 drives above. Hercules refuses `ro` for an FBA device.
 
 Several 3370s can have one plain image, each with blocks of its own by
-`origin` and `blocks`, as Hercules' minidisks of one file: the first
-device's open locks the file against other processes, and blocks in two
-devices' parts are refused at power-on. On Windows, several 3370s can
-have one image only while none of them writes it. A read-only 3370's
-part may lie beside parts that other 3370s write. When that read-only
-device opens the file first, the lock is shared: another process may
-read the file, but none may write it. A CFBA image is one device's. Of
-any disks of the CPC, CKD as well, a file that one of them writes is
-that one's alone: the power-on reset refuses a second disk on it with
-the first one's device number.
+`origin` and `blocks`, as Hercules' minidisks of one file: the file is
+opened once for all of them and locked against other processes, and
+blocks in two devices' parts are refused at power-on. A read-only 3370's
+part may lie beside parts that other 3370s write; the lock is exclusive
+as soon as one of them writes. A CFBA image is one device's. Of any
+disks of the CPC, CKD as well, a file that one of them writes is that
+one's alone: the power-on reset refuses a second disk on it with the
+first one's device number.
 
 `ferrite dasd init`, `copy` and `check` make, copy and check 3370
 volumes, plain and CFBA ([commands](commands.md#ferrite-dasd)).

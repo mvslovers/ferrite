@@ -466,10 +466,6 @@ fn the_3310() {
 /// attached, the file locked against other processes by the first;
 /// blocks in both refused.
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "3370s on one image, one of them writing, do not work on Windows"
-)]
 fn minidisks_of_one_file() {
     let second = "[device.\"101\"]\nbackend = \"fba\"\npath = \"vol.fba\"\norigin = 1000\n";
     let two = |name: &str, extra: &str| {
@@ -571,11 +567,7 @@ fn read_only_3370s() {
         "{seen:?}"
     );
     // Beside a 3370 that writes blocks 0 to 999 of a plain image: blocks
-    // 1000 on, yes; block 999 on, no. Not on Windows, whose lock of the one
-    // that writes keeps the other from the file.
-    if cfg!(windows) {
-        return;
-    }
+    // 1000 on, yes; block 999 on, no.
     let two = |name: &str, origin: u32| {
         let dir = bed(
             name,
@@ -600,6 +592,77 @@ fn read_only_3370s() {
     );
 }
 
+/// A read-only 3370 that opens a plain image before one that writes another
+/// part of it: the file is locked exclusively from the first on, what the
+/// second writes goes to its part, and the first reads its own.
+#[test]
+fn a_read_only_3370_before_one_that_writes() {
+    use ferrite_ccw::{Start, start};
+    use ferrite_mem::MainStorage;
+    let dir = bed(
+        "fba-read-only-first",
+        "3880",
+        "",
+        2000,
+        "blocks = 1000\nreadonly = true\n[device.\"101\"]\nbackend = \"fba\"\npath = \"vol.fba\"\n\
+         origin = 1000\n",
+    );
+    let iocp = dir.join("iocds/A0.iocp");
+    let text = std::fs::read_to_string(&iocp).unwrap();
+    std::fs::write(&iocp, text.replace("(100,1)", "(100,2)")).unwrap();
+    std::fs::create_dir_all(dir.join("profiles/reset")).unwrap();
+    std::fs::write(dir.join("profiles/reset/default.toml"), "load = false\n").unwrap();
+    let image = dir.join("vol.fba");
+    let mut bytes = std::fs::read(&image).unwrap();
+    bytes[5 * 512..6 * 512].fill(0x11);
+    std::fs::write(&image, &bytes).unwrap();
+    let d = ferrite_se::config::CpcDirectory::open(&dir).unwrap();
+    let on = ferrite::power_on_reset(&d, "default", std::sync::mpsc::channel().0).unwrap();
+    // Not even a shared lock beside it.
+    assert!(ferrite_media::lock::open_source(&image).is_err());
+    // Define Extent of the device's 1,000 blocks, Locate of block 5, and a
+    // Write of it from storage or a Read of it: the unit status and the
+    // storage.
+    let program = |device: u16, write: bool| {
+        on.machine
+            .io()
+            .with_device(device, |d| {
+                let mem = MainStorage::new(64 * 1024);
+                let (operation, command) = if write { (0x01, 0x41) } else { (0x06, 0x42) };
+                let ccws = [
+                    [0x63, 0, 0x10, 0x00, 0x40, 0, 0, 16],
+                    [0x43, 0, 0x10, 0x10, 0x40, 0, 0, 8],
+                    [command, 0, 0x20, 0x00, 0, 0, 2, 0],
+                ];
+                mem.write(0x100, &ccws.concat()).unwrap();
+                let mut dx = [0u8; 16];
+                dx[0] = 0xC0;
+                dx[2..4].copy_from_slice(&512u16.to_be_bytes());
+                dx[12..16].copy_from_slice(&999u32.to_be_bytes());
+                mem.write(0x1000, &dx).unwrap();
+                mem.write(0x1010, &[operation, 0, 0, 1, 0, 0, 0, 5])
+                    .unwrap();
+                mem.write(0x2000, &[if write { 0x22 } else { 0 }; 512])
+                    .unwrap();
+                let unit = match start(&mem, 0x100, d) {
+                    Start::Completed(c) => c.unit,
+                    other => panic!("{other:?}"),
+                };
+                let mut block = [0; 512];
+                mem.read(0x2000, &mut block).unwrap();
+                (unit, block)
+            })
+            .unwrap()
+    };
+    assert_eq!(program(0x101, true).0, 0x0C);
+    assert_eq!(program(0x100, false), (0x0C, [0x11; 512]));
+    assert_eq!(program(0x101, false), (0x0C, [0x22; 512]));
+    assert_eq!(program(0x100, true).0 & 0x02, 0x02, "read-only");
+    drop(on);
+    bytes[1005 * 512..1006 * 512].fill(0x22);
+    assert!(std::fs::read(&image).unwrap() == bytes);
+}
+
 /// The 3370's defective blocks and faults in `ferrite run` (D199 Q3,
 /// Q4, A2, N2): Format Defective Block writes the sidecar beside the
 /// image, the file's block numbers of each 3370 with a part of it after
@@ -608,10 +671,6 @@ fn read_only_3370s() {
 /// correctable ID field; at the next power-on the sidecar is read, and a
 /// block outside the file refused.
 #[test]
-#[cfg_attr(
-    windows,
-    ignore = "3370s on one image, one of them writing, do not work on Windows"
-)]
 fn the_3370s_defective_blocks() {
     use ferrite_ccw::{Start, start};
     use ferrite_mem::MainStorage;

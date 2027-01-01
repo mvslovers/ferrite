@@ -77,6 +77,12 @@ What is new in each version of Ferrite, the latest first. Versions follow
   understood. A record that holds no query reply is no longer taken for one.
 - On Windows a Support Element ends, and a CPC too, when the other of the two
   hangs and does not close their connection. Each waited for the other.
+- On Windows several FBA devices can have one plain image, each with its part
+  by `origin` and `blocks`, also when they write it. The power-on reset ended
+  with FE0001E and error 33.
+- A plain FBA image that a read-only device and a writing one have parts of is
+  always locked against all other processes. Others could read it when the
+  read-only device came first.
 
 ## [1.2.2] - 2027-01-02
 

@@ -13,7 +13,8 @@
 //! The locks hold between processes under the same kernel only: not over
 //! NFS or SMB, and not across a bind mount between a host and a container
 //! or virtual machine. On Windows they are mandatory locks: no other
-//! handle reads or writes the file, so a medium uses one handle of it.
+//! handle reads or writes the file, so a medium uses one handle of it, and
+//! several media on parts of one file share theirs ([`crate::shared`]).
 //!
 //! A print or punch file is there to be read while the run writes it, so
 //! on Windows it is not locked: [`append`] shares its file with others for
