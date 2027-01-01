@@ -295,6 +295,17 @@ So do it in this order:
 
 If you see the code 007 all the same, connect the client and type #cmd("load") again. You need not end the run.
 
+#idx("load", "waiting for a display")
+#idx("load_waits_for")
+Once this works, Ferrite can wait for the client by itself. Put the device number of the console into
+#cmd("profiles/reset/default.toml") of the CPC directory:
+
+#screen("load = true
+load_waits_for = \"010\"")
+
+From then on #cmd("ferrite run MYMVS") powers on, tells you with #cmd("FE0241I") where to connect, and loads as soon as the
+client is there. It waits as long as it takes. #cmd("load") loads without a client.
+
 == Hercules Commands and Their Equivalents <ug-hercules-commands>
 
 #idx("Hercules", "commands")
