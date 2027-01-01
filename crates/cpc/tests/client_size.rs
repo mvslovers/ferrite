@@ -5,13 +5,14 @@
 
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::channel;
+use std::time::Duration;
 
 use ferrite_arch_s370::ChannelType;
 use ferrite_cpc::{Input, Machine, Request, client_size, host_tod};
 use ferrite_devices::display::ControlUnit;
-use ferrite_devices::ds3270::Model;
+use ferrite_devices::ds3270::{Model, reply_attributes};
 use ferrite_host::outbox;
-use ferrite_host::server::{Client, Event, Unattributed, Why};
+use ferrite_host::server::{Client, Event, Reply, Unattributed, Why};
 use ferrite_mem::MainStorage;
 
 /// What `next` gives after `client` connects to a display 010 of the
@@ -80,6 +81,65 @@ fn a_client_without_attributes_is_reported() {
             client
         })
     );
+}
+
+/// A late reply that names extended attributes gives them to the display,
+/// but not on a B unit, where nothing is told of it either (D280). The size
+/// of the same client is told once a minute.
+#[test]
+fn a_late_reply_is_for_a_d_unit() {
+    let reply = [0x88, 0, 7, 0x81, 0x87, 1, 0xF1, 0xF1];
+    let attributes = reply_attributes(&reply).unwrap();
+    for unit in [ControlUnit::B, ControlUnit::D] {
+        let (events, _inputs) = channel();
+        let mut m = Machine::new(
+            1,
+            0,
+            ferrite_arch_s370::S370_STANDARD_FACILITIES,
+            host_tod(),
+            MainStorage::new(64 * 1024),
+            events,
+        );
+        m.attach_display(0x010, ChannelType::BlockMultiplexer, unit, Model::M4);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        for first in [true, false] {
+            let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let (outbox, _unread) = outbox::outbox();
+            let told = m.handle(Event::Connected {
+                device: 0x010,
+                name: "010".into(),
+                group: None,
+                client: Client::Model(2),
+                attributes: None,
+                outbound: outbox::Client::new(outbox, stream),
+            });
+            assert_eq!(told.is_some(), first);
+        }
+        let told = m.handle(Event::Attributes {
+            device: 0x010,
+            attributes: attributes.clone(),
+        });
+        assert_eq!(told, None);
+        assert_eq!(m.connected(0x010), Some(true));
+        let late = |named| Event::Unattributed {
+            device: Some(0x010),
+            client: Unattributed {
+                terminal_type: "IBM-3279-2".into(),
+                extended: false,
+                why: Why::Late {
+                    after: Duration::from_secs(3),
+                    named,
+                    reply: Reply {
+                        codes: vec![0x87],
+                        rest: 0,
+                        length: reply.len(),
+                    },
+                },
+            },
+        };
+        assert_eq!(m.handle(late(true)).is_some(), unit == ControlUnit::D);
+        assert!(m.handle(late(false)).is_some());
+    }
 }
 
 #[test]

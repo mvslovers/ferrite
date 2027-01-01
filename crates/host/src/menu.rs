@@ -22,7 +22,7 @@ const PER_ROW: u16 = 3;
 const WIDTH: u16 = 26;
 
 /// The buffer address of the input field's first character.
-const INPUT: u16 = 21 * COLUMNS + 17;
+pub(crate) const INPUT: u16 = 21 * COLUMNS + 17;
 
 /// The field attribute bits 4-5 = 10 (X'08'): intensified.
 const INTENSIFIED: u8 = 0x08;

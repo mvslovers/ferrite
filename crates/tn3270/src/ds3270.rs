@@ -150,12 +150,23 @@ fn query_replies(record: &[u8]) -> Vec<&[u8]> {
     split_replies(record).0
 }
 
-/// [`query_replies`], and the bytes after the last whole structured field.
+/// Whether a client's record has a query reply.
+pub fn is_query_reply(record: &[u8]) -> bool {
+    !query_replies(record).is_empty()
+}
+
+/// [`query_replies`], and the bytes after the last whole structured field. A
+/// length of zero "causes the structured field to be treated as the last
+/// structured field in the transmission", "whether outbound or inbound"
+/// ([CU] p. 1-26): it has the rest of the record.
 fn split_replies(record: &[u8]) -> (Vec<&[u8]>, &[u8]) {
     let mut rest = record.strip_prefix(&[aid::STRUCTURED_FIELD]).unwrap_or(&[]);
     let mut replies = Vec::new();
     while rest.len() >= 4 {
-        let length = usize::from(u16::from_be_bytes([rest[0], rest[1]]));
+        let length = match u16::from_be_bytes([rest[0], rest[1]]) {
+            0 => rest.len(),
+            n => usize::from(n),
+        };
         if length < 4 || length > rest.len() {
             break;
         }
@@ -2027,6 +2038,18 @@ mod tests {
         let again = [&two[..], &two[1..], &[0, 4, 0x81, 0x81]].concat();
         assert_eq!(codes(&again), (vec![0x80, 0xA6, 0x81], 0));
         assert_eq!(codes(&[0x7D, 0x40, 0x40]), (vec![], 0));
+        // A length of zero: the last one, to the end of the record.
+        let last = [0x88, 0, 4, 0x81, 0x80, 0, 0, 0x81, 0x87, 1, 0xF1, 0xF1];
+        assert_eq!(codes(&last), (vec![0x80, 0x87], 0));
+        let named = reply_attributes(&last).unwrap();
+        assert_eq!(named.highlights, [0xF1]);
+        assert_eq!(codes(&[0x88, 0, 0, 0x81]), (vec![], 3));
+        assert!(is_query_reply(&last) && is_query_reply(&two[..9]));
+        // Another structured field (X'0E'), a cut one and a key are none.
+        let other = [0x88, 0, 0, 0x0E, 0x81, 0, 4, 0x81, 0x80];
+        for none in [&other[..], &[0x88], &two[..4], &[0x7D, 0x40, 0x40]] {
+            assert!(!is_query_reply(none), "{none:02X?}");
+        }
         let reply = |rows: &str, cells: &str, color: &str| {
             hex(&format!(
                 "88 000E81808081848586878895A1A6

@@ -62,31 +62,44 @@ fn the_operator_is_told_why_a_display_has_no_extended_attributes() {
     };
     assert_eq!(
         line("IBM-3279-4-E", true, silent(vec![], 0)),
-        "FE0511I 0C0: a display without extended attributes: the client IBM-3279-4-E (TN3270E) \
-         gave no query reply within 2 seconds (received: nothing)"
+        "FE0511I 0C0: the display has no color or highlighting: the client IBM-3279-4-E (TN3270E) \
+         did not answer the query within 2 seconds (received: nothing)"
     );
     assert_eq!(
         line("IBM-3278-2", false, silent(vec![vec![0x7D, 0x40, 0x40]], 9)),
-        "FE0511I 0C0: a display without extended attributes: the client IBM-3278-2 (TN3270) \
-         gave no query reply within 2 seconds (received: a record X'7D4040', 9 bytes of a \
+        "FE0511I 0C0: the display has no color or highlighting: the client IBM-3278-2 (TN3270) \
+         did not answer the query within 2 seconds (received: a record X'7D4040', 9 bytes of a \
          record without its end)"
     );
     // Summary and Usable Area, whole and with a rest.
     let two = [0x80, 0x81];
     assert_eq!(
         line("IBM-3278-2", false, Why::Unnamed(reply(&two, 0, 9))),
-        "FE0511I 0C0: a display without extended attributes: the client IBM-3278-2 (TN3270) \
-         names no color or highlighting in its query reply (X'80' X'81')"
+        "FE0511I 0C0: the display has no color or highlighting: the client IBM-3278-2 (TN3270) \
+         names neither in its query reply (X'80' X'81')"
     );
     let after = Duration::from_millis(3420);
-    let late = Why::Late {
+    let late = |named, rest| Why::Late {
         after,
-        reply: reply(&two, 5, 14),
+        named,
+        reply: reply(&two, rest, 14),
     };
     assert_eq!(
-        line("IBM-DYNAMIC", true, late),
-        "FE0511I 0C0: a query reply of the client IBM-DYNAMIC (TN3270E) came 3.4 seconds after \
-         the query, too late, and is dropped (X'80' X'81', then 5 bytes not understood)"
+        line("IBM-3278-2", true, late(false, 5)),
+        "FE0511I 0C0: the display still has no color or highlighting: neither is in the late \
+         query reply of the client IBM-3278-2 (TN3270E), 3.4 seconds after the query (X'80' \
+         X'81', then 5 bytes not understood)"
+    );
+    assert_eq!(
+        line("IBM-3279-2", false, late(true, 0)),
+        "FE0511I 0C0: the display has color and highlighting from now on: a late query reply of \
+         the client IBM-3279-2 (TN3270), 3.4 seconds after the query (X'80' X'81')"
+    );
+    assert_eq!(
+        line("IBM-DYNAMIC", false, late(true, 0)),
+        "FE0511I 0C0: the display has color and highlighting from now on, and keeps its size: a \
+         late query reply of the client IBM-DYNAMIC (TN3270), 3.4 seconds after the query \
+         (X'80' X'81')"
     );
     assert!(
         line("IBM-3278-2", false, Why::Unnamed(reply(&[], 2, 3)))
@@ -99,8 +112,8 @@ fn the_operator_is_told_why_a_display_has_no_extended_attributes() {
     assert!(long.len() < 300, "{long}");
     assert_eq!(
         line("IBM-3277-2", false, Why::NotAsked),
-        "FE0511I 0C0: a display without extended attributes: the client IBM-3277-2 (TN3270) is \
-         of a terminal type that is not asked for its query reply"
+        "FE0511I 0C0: the display has no color or highlighting: the client IBM-3277-2 (TN3270) is \
+         of a terminal type that is not asked what it can show"
     );
     assert_eq!(
         line("IBM-3279-4", false, Why::Closed),

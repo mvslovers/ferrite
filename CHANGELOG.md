@@ -42,6 +42,11 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - The SE API and `ferritectl devices` show a display as ready only once the
   program can write to it, no longer while its client still negotiates.
   `session` tells which displays are free.
+- A TN3270 client that answers the question for its colors late gets them: the
+  display has color and highlighting from then on. Until now such a display
+  stayed without them for the whole session.
+- FE0511I says it more plainly: "the display has no color or highlighting", and
+  why. FE0504W for the same client on the same display comes once in a minute.
 
 ### Fixed
 
@@ -67,6 +72,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
   connection. It came again when the program of an idle link went on.
 - The last input of a TN3270 client that goes while 16 of its records wait for
   the CPC reaches the program, as those before it do.
+- In a TN3270 client's query reply a structured field with the length 0 reaches
+  to the end of the record, as the manual says. It and the rest were not
+  understood. A record that holds no query reply is no longer taken for one.
 
 ## [1.2.2] - 2027-01-02
 

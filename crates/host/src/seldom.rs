@@ -1,6 +1,7 @@
-//! A message that can come very often, told at most once in a time, with the
-//! count of the others.
+//! A message that can come very often, told at most once in a time: with the
+//! count of the others ([`Seldom`]), or each kind of it once ([`Told`]).
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 /// How often it is told, and what was not.
@@ -54,9 +55,60 @@ impl Seldom {
     }
 }
 
+/// The time in which the operator is told the same of a client once (D256).
+pub const QUIET: Duration = Duration::from_secs(60);
+
+/// How many of them in [`QUIET`] altogether: a client chooses its type and
+/// size, so that each connection could bring a new one.
+pub const LINES: usize = 64;
+
+/// What the operator was told of clients in the last minute (D256).
+#[derive(Clone, Debug)]
+pub struct Told<K>(VecDeque<(Instant, K)>);
+
+impl<K> Default for Told<K> {
+    fn default() -> Self {
+        Self(VecDeque::new())
+    }
+}
+
+impl<K: PartialEq> Told<K> {
+    /// Whether to tell `what` at `now`; it is kept then.
+    pub fn takes(&mut self, what: K, now: Instant) -> bool {
+        while let Some((at, _)) = self.0.front()
+            && now.saturating_duration_since(*at) >= QUIET
+        {
+            self.0.pop_front();
+        }
+        if self.0.len() >= LINES || self.0.iter().any(|(_, w)| *w == what) {
+            return false;
+        }
+        self.0.push_back((now, what));
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The same once a minute, and no more than [`LINES`] in all, which is
+    /// what is kept.
+    #[test]
+    fn each_is_told_once_a_minute() {
+        let mut told = Told::default();
+        let start = Instant::now();
+        let second = Duration::from_secs(1);
+        assert!(told.takes(0, start));
+        assert!(!told.takes(0, start + 59 * second));
+        assert!(told.takes(1, start + 59 * second));
+        assert!(told.takes(0, start + 60 * second));
+        let later = start + 200 * second;
+        let lines = (0..1000).filter(|&n| told.takes(n, later)).count();
+        assert_eq!((lines, told.0.len()), (LINES, LINES));
+        assert!(told.takes(5, later + QUIET));
+        assert_eq!(told.0.len(), 1);
+    }
 
     #[test]
     fn the_first_is_told_and_the_others_counted() {

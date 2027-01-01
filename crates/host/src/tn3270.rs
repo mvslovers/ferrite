@@ -395,7 +395,7 @@ impl<S: Read + Write> Connection<S> {
                     } else {
                         continue;
                     };
-                    if !begun || is_reply(&record) {
+                    if !begun || is_structured(&record) {
                         return Ok(Some(Inbound::Record(record)));
                     }
                 }
@@ -409,10 +409,11 @@ impl<S: Read + Write> Connection<S> {
     }
 }
 
-/// Whether the client's record is a query reply. After the server's query
-/// it is no operator's: it comes too late, and the control unit answers a
-/// program's query itself, so no display sees it (D253).
-pub(crate) fn is_reply(record: &[u8]) -> bool {
+/// Whether the client's record has structured fields (the AID X'88'), as a
+/// query reply. After the server's query it is no operator's, and the
+/// control unit answers a program's query itself, so no display sees it
+/// (D253).
+pub(crate) fn is_structured(record: &[u8]) -> bool {
     record.first() == Some(&aid::STRUCTURED_FIELD)
 }
 
