@@ -1610,11 +1610,8 @@ mod tests {
         got
     }
 
-    /// Attribute orders with types and values that a 3274 does not know
-    /// (D255), as two programs of MVS/CE's ISPF send them: the write ends
-    /// without a check, and the client gets its bytes as they are, on a B
-    /// and a D unit, with and without an extended attribute buffer, by a
-    /// write command and by Outbound 3270DS. No read gives them.
+    /// A late query reply's attributes (D280): from the next command on, on
+    /// a D unit alone, the contents and the size as they were.
     #[test]
     fn attributes_that_come_late_hold_from_the_next_command_on() {
         use crate::ds3270::reply_attributes;
@@ -1662,6 +1659,11 @@ mod tests {
         }
     }
 
+    /// Attribute orders with types and values that a 3274 does not know
+    /// (D255), as two programs of MVS/CE's ISPF send them: the write ends
+    /// without a check, and the client gets its bytes as they are, on a B
+    /// and a D unit, with and without an extended attribute buffer, by a
+    /// write command and by Outbound 3270DS. No read gives them.
     #[test]
     fn unknown_attributes_reach_the_client_as_they_are() {
         use crate::ds3270::reply_attributes;
