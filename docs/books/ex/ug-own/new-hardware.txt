@@ -1,0 +1,6 @@
+$ ferrite cpc new SYSGEN --model 3033 --console 009 --display 0C0,8 \
+    --disk 150=3350:WORK01 --disk 151=3350:WORK02 --tape 180:starter.aws --tape 181 \
+    --reader 00C --punch 00D --printer 00E --load 180
+FE0829I CPC SYSGEN in /home/ferrite/.local/share/ferrite/cpcs/SYSGEN, of the hardware given, without a system: 16 devices in the IOCP; IOCDS A0 built
+        new and empty disks: 150 WORK01 (3350), 151 WORK02 (3350)
+        next: `ferrite run SYSGEN`, and `load` at its prompt

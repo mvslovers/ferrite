@@ -117,7 +117,7 @@ fn warned_of(n: u16) -> &'static str {
 }
 
 /// The full path of `dir`, which is there, as a person writes it.
-fn full(dir: &Path) -> PathBuf {
+pub(crate) fn full(dir: &Path) -> PathBuf {
     let path = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
     // Elsewhere than on Windows a `..` is still in it.
     if path.components().any(|c| c == Component::ParentDir) {
@@ -130,7 +130,7 @@ fn full(dir: &Path) -> PathBuf {
 /// The command that runs the CPC of the directory `dir`, a full path, from
 /// any directory: by the CPC's name where it is one of `$FERRITE_HOME/cpcs/`,
 /// else by the path.
-fn run_command(dir: &Path) -> String {
+pub(crate) fn run_command(dir: &Path) -> String {
     let same = |a: &Path, b: &Path| {
         std::fs::canonicalize(a).is_ok_and(|a| std::fs::canonicalize(b).is_ok_and(|b| a == b))
     };
@@ -331,7 +331,7 @@ pub fn messages(cpc: &Cpc) -> Vec<Message> {
 }
 
 /// A TOML basic string.
-fn quoted(s: &str) -> String {
+pub(crate) fn quoted(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
         match c {
@@ -372,37 +372,20 @@ fn comment(text: &str) -> String {
 }
 
 /// The keys of a table, each a line; commented out with `prefix`.
-fn table(out: &mut String, header: &str, t: &Table, prefix: &str) {
+pub(crate) fn table(out: &mut String, header: &str, t: &Table, prefix: &str) {
     let _ = writeln!(out, "{prefix}{header}");
     for (k, v) in t {
         let _ = writeln!(out, "{prefix}{k} = {}", toml(v));
     }
 }
 
-/// The files of the CPC directory: name and text.
-pub fn files(
-    cpc: &Cpc,
-    units: &[iocp::ControlUnit],
-    configuration: &Path,
-) -> Vec<(String, String)> {
-    let from = configuration.display().to_string();
-    let header = vec![
-        format!("{}, imported by ferrite import hercules from", cpc.name),
-        from.clone(),
-    ];
-    let mut out = vec![(
-        "iocds/A0.iocp".to_string(),
-        iocp::source(cpc, units, &header),
-    )];
-
-    // cpc.toml
+/// `cpc.toml`: the comment lines `header`, the machine, the control units'
+/// models and features, and the devices' hardware.
+pub(crate) fn cpc_toml(cpc: &Cpc, units: &[iocp::ControlUnit], header: &[String]) -> String {
     let mut c = String::new();
-    let _ = writeln!(
-        c,
-        "# {}, imported by ferrite import hercules from",
-        cpc.name
-    );
-    let _ = writeln!(c, "{}", comment(&from));
+    for line in header {
+        let _ = writeln!(c, "{}", comment(line));
+    }
     let _ = writeln!(c, "name = {}", quoted(&cpc.name));
     if let Some(m) = &cpc.model {
         let _ = writeln!(c, "model = {}", quoted(m));
@@ -464,7 +447,28 @@ pub fn files(
             "",
         );
     }
-    out.push(("cpc.toml".to_string(), c));
+    c
+}
+
+/// The files of the CPC directory: name and text.
+pub fn files(
+    cpc: &Cpc,
+    units: &[iocp::ControlUnit],
+    configuration: &Path,
+) -> Vec<(String, String)> {
+    let from = configuration.display().to_string();
+    let header = vec![
+        format!("{}, imported by ferrite import hercules from", cpc.name),
+        from.clone(),
+    ];
+    let title = format!("{} FROM HERCULES", cpc.name);
+    let mut out = vec![
+        (
+            "iocds/A0.iocp".to_string(),
+            iocp::source(cpc, units, &header, &title),
+        ),
+        ("cpc.toml".to_string(), cpc_toml(cpc, units, &header)),
+    ];
 
     // emio.toml
     let mut e = String::new();

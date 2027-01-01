@@ -284,7 +284,7 @@ fn hercules_only(ty: &str) -> bool {
 }
 
 /// The DASD Ferrite models: its geometry and storage control.
-fn dasd_type(ty: &str) -> Option<(Geometry, &'static str)> {
+pub(crate) fn dasd_type(ty: &str) -> Option<(Geometry, &'static str)> {
     Some(match ty {
         "2314" => (IBM_2314, "2314"),
         "3330" => (IBM_3330, "3830"),
