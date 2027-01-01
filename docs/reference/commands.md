@@ -921,9 +921,9 @@ one.
 
 | SE | CPC process | |
 |---|---|---|
-| 1.2.0 to 1.2.2 | 1.0.0, 1.1.0 | Works, as after an upgrade with the CPC left on. What is new is refused, such as `alter key` (409 `wrong-state`), up to the next power-on reset, which starts the new version |
-| 1.2.0 to 1.2.2 | another of 1.2.0 to 1.2.2 | Works, with all that both have |
-| 1.0.0, 1.1.0 | 1.2.0 to 1.2.2 | `incompatible`, as with an SE that was not ended for the upgrade: it starts the program that is in its place now. Only a power off is offered. End the SE and start the new one: it takes the CPC over, with its state |
+| 1.2.0 to 1.3.0 | 1.0.0, 1.1.0 | Works, as after an upgrade with the CPC left on. What is new is refused, such as `alter key` (409 `wrong-state`), up to the next power-on reset, which starts the new version |
+| 1.2.0 to 1.3.0 | another of 1.2.0 to 1.3.0 | Works, with all that both have |
+| 1.0.0, 1.1.0 | 1.2.0 to 1.3.0 | `incompatible`, as with an SE that was not ended for the upgrade: it starts the program that is in its place now. Only a power off is offered. End the SE and start the new one: it takes the CPC over, with its state |
 
 So restart the SE after an upgrade, before a power-on reset or an
 activation. `ferritectl` and the SE can be of different versions, also on two
@@ -1478,7 +1478,7 @@ line is the one that `ferrite run` and `ferrite cpc` say first
 (FE0004I), so that a log names the binary that wrote it:
 
 ```text
-ferrite 1.2.2 (43a8c87, x86_64-unknown-linux-gnu, rustc 1.89.0)
+ferrite 1.3.0 (43a8c87, x86_64-unknown-linux-gnu, rustc 1.89.0)
 ```
 
 The package's version, the commit's short hash, the target and the

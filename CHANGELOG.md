@@ -3,7 +3,15 @@
 What is new in each version of Ferrite, the latest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.3.0] - 2027-01-02
+
+New commands and hardware: a CPC from options on the command line, a list of
+your CPCs, a load that waits for the display, the highest rates, and the 3203
+printer. Your CPCs run on as they are. Five changes may need a hand: a 3203 that
+an earlier version imported, an FBA image that a second CPC reads during the run,
+a disk shared with a CPC whose host sleeps, a script that looks for a display
+that is ready, and a file that has one of the new keys and goes back to an
+earlier version.
 
 ### Added
 
@@ -34,14 +42,24 @@ What is new in each version of Ferrite, the latest first. Versions follow
   `ferrite cpc`.
 - The 3203 printer, models 4 and 5: `UNIT=3203` for the device and for its
   control unit, with a `print-file`. `ferrite import hercules` attaches it;
-  until now it was in the IOCDS and not attached (FE0604W, FE0103W).
+  until now it was in the IOCDS and not attached (FE0604W, FE0103W). **A 3203 of
+  a CPC that you imported before is attached now, and what it prints is lost**
+  (FE0104W) until its entry in `emio.toml` names the file:
+  `[device."00F"]` with `backend = "print-file"` and `path = "printers/prt00f.txt"`.
 
 ### Changed
 
 - `ferrite cpc` takes a CPC by its name, as `ferrite run` and `ferrite se` do.
 - The SE API and `ferritectl devices` show a display as ready only once the
   program can write to it, no longer while its client still negotiates.
-  `session` tells which displays are free.
+  `session` tells which displays are free: **a script that takes the first
+  display that is not ready has to look at `session` instead.**
+- An activation through the SE API is refused with 422 when `emio.toml` has a
+  mistake, as two entries for one device. Until now it was accepted, and its job
+  failed.
+- Ferrite 1.2.2 and earlier refuse a `cpc.toml` with `devices` in
+  `[device-server]`, and a reset profile with `load_waits_for` (FE0001E). Take
+  the key out before you go back to such a version.
 - A TN3270 client that answers the question for its colors late gets them: the
   display has color and highlighting from then on. Until now such a display
   stayed without them for the whole session.
@@ -55,8 +73,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
   process", as with every image that a run writes. **If a second CPC reads your
   image this way**, serve the 3370 to it by `[device-server]`, or give it a copy
   of the image. CPCs that only read an image share it as before.
-- Each port has places for a number of connections that have nothing yet, such
-  as a TN3270 client without a display. One more closes the one that has been
+- The ports of the TN3270 server, the device server, `tcpnje`, `ctce` and `ctca`
+  with `listen` have places for a number of connections that have nothing yet,
+  such as a TN3270 client without a display. One more closes the one that has been
   silent the longest, and a message names it. A session in use is never closed
   for this.
   ([The numbers](docs/reference/configuration.md#connections-to-a-port))
@@ -122,11 +141,15 @@ What is new in each version of Ferrite, the latest first. Versions follow
   though the Write had ended well. Up to 1 MiB waits so; above that, as when
   the partner can connect to Ferrite and Ferrite never to it, Ferrite ends the
   partner's connection and says so with FE0218W.
-- Blocks that a program writes back to back to a `ctce` device all arrive. If
-  the partner's Read and a Write crossed on the network, the next Write could
-  replace the block before the other program had it, though the first Write
-  had ended well. It concerns two Ferrites, and a Ferrite that reads from a
-  Hercules.
+- Blocks that a program writes back to back to a connected `ctce` device all
+  arrive. If the partner's Read and a Write crossed on the network, the next
+  Write could replace the block before the other program had it, though the
+  first Write had ended well. It concerns two Ferrites, and a Ferrite that
+  reads from a Hercules. Between two Ferrites a block can still come twice, or
+  rarely be lost, while both sides still connect: use `ctca` there ([the
+  reference](docs/reference/devices.md)).
+- `ferrite run --api` no longer ends now and then with FE0300E and exit code 1
+  after the Support Element's power-off.
 - A deck for a `socket-reader` whose end comes just as its 10 minutes run out
   is taken.
 - On Windows an idle connection of a TN3270 client, a console by telnet or a

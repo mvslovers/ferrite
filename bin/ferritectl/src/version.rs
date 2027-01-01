@@ -2,7 +2,7 @@
 //! form of `ferrite --version`:
 //!
 //! ```text
-//! ferritectl 1.2.2 (43a8c87, x86_64-unknown-linux-gnu, rustc 1.89.0)
+//! ferritectl 1.3.0 (43a8c87, x86_64-unknown-linux-gnu, rustc 1.89.0)
 //! ```
 
 /// The build's line.
