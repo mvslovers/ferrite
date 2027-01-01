@@ -197,6 +197,13 @@ pub mod number {
     pub const NO_RUN_LOG: u16 = 239;
     /// A system was up when a signal ended the run (W; D266).
     pub const STILL_UP: u16 = 240;
+    /// The load at power-on waits for a client (I).
+    pub const LOAD_WAITS: u16 = 241;
+    /// The load at power-on no longer waits, and why (I).
+    pub const LOAD_WAIT_ENDED: u16 = 242;
+    /// The load at power-on cannot wait for the device its reset profile
+    /// names (E).
+    pub const LOAD_CANNOT_WAIT: u16 = 243;
 
     /// A command that failed (E).
     pub const COMMAND: u16 = 300;
@@ -387,7 +394,7 @@ pub mod number {
     pub const NOT_ON_IPV6: u16 = 847;
 
     /// All numbers, for the test that they differ.
-    pub const ALL: [u16; 132] = [
+    pub const ALL: [u16; 135] = [
         FAILED,
         IOCP,
         NO_PATH,
@@ -450,6 +457,9 @@ pub mod number {
         RUN_LOG,
         NO_RUN_LOG,
         STILL_UP,
+        LOAD_WAITS,
+        LOAD_WAIT_ENDED,
+        LOAD_CANNOT_WAIT,
         COMMAND,
         CPU,
         LOAD,

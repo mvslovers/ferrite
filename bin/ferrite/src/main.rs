@@ -314,6 +314,14 @@ fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, St
             Err(e) => Err(e),
         })
         .transpose()?;
+    // The display whose client the load at power-on waits for, refused
+    // here where it can have none.
+    let awaited = match &activation {
+        Some(_) => profile
+            .awaited_in(&dir.emio)
+            .map_err(|e| format!("reset profile {reset}: {e}"))?,
+        None => None,
+    };
     let hold = test_hold()?;
     let (events, inputs) = channel();
     let (interrupt, interrupted) = channel();
@@ -442,6 +450,7 @@ fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, St
     signals(interrupt, screen.clone())?;
     // DIAGNOSE X'008', scripts and shell commands.
     let mut service = Service::new(screen.clone(), events.clone());
+    let arrivals = events.clone();
     if !screen.is_window() {
         console(events);
     }
@@ -449,21 +458,36 @@ fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, St
     // are stopped until the program starts them. Each reports when it
     // runs again or no longer runs. Not loaded, all are stopped until the
     // operator loads (D62).
-    match &activation {
-        Some((name, profile)) => {
-            // With its profile's script, unless --no-script (D185).
-            let order = LoadOrder {
-                name: name.clone(),
-                profile: profile.clone(),
-                noscript: no_script,
-            };
-            service.load(&mut se, &dir, &order, false, false)?;
+    //
+    // With its profile's script, unless --no-script (D185).
+    let activation = activation.map(|(name, profile)| LoadOrder {
+        name,
+        profile,
+        noscript: no_script,
+    });
+    // `load_waits_for`: the load comes with the client ([`Input::Arrived`]).
+    let now = match (activation, awaited) {
+        (Some(order), Some(device)) => {
+            match se.wait_for_client(device, order, up.tn3270.as_deref(), arrivals) {
+                Ok(order) => order,
+                Err(e) => {
+                    screen.message(ferrite_command::wait::cannot(&e));
+                    None
+                }
+            }
+        }
+        (order, _) => order,
+    };
+    match &now {
+        Some(order) => {
+            service.load(&mut se, &dir, order, false, false)?;
             se.loaded();
             if let Some(serving) = &serving {
-                serving.loaded(name);
+                serving.loaded(&order.name);
             }
             se.flush();
         }
+        None if awaited.is_some() => {}
         None => {
             let why = if no_load {
                 "--no-load".to_string()
@@ -507,6 +531,8 @@ fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, St
     let started = std::time::Instant::now();
     let mut question = Question::default();
     while let Some(input) = se.take() {
+        // What came before this input, as an order of the SE of --api.
+        se.end_wait_if_overtaken();
         // The line, whether a person typed it (D183), and whether a script
         // gave it (D185: its loads run no script).
         let (line, typed, scripted) = match input {
@@ -553,6 +579,27 @@ fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, St
                 }
                 break;
             }
+            // The client is there that the load at power-on waits for, if
+            // it still does: a `load` may have come before.
+            Input::Arrived => {
+                let why = "one is connected, the load begins";
+                if let Some(order) = se.end_wait(why) {
+                    match service.load(&mut se, &dir, &order, false, true) {
+                        Ok(standing) => {
+                            se.loaded();
+                            if let Some(serving) = &serving {
+                                serving.loaded(&order.name);
+                            }
+                            for w in standing {
+                                screen.message(w);
+                            }
+                        }
+                        Err(e) => screen.message(Message::error(number::COMMAND, e)),
+                    }
+                    se.flush();
+                }
+                continue;
+            }
             Input::Shell { id, output, status } => {
                 service.shell_ended(&mut se, &dir, &load_profile, id, &output, status);
                 se.flush();
@@ -578,6 +625,7 @@ fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, St
             // The usage counts the load's system reset kept (D197, FE0231W).
             Ok(Action::Load(order)) => match service.load(&mut se, &dir, &order, scripted, true) {
                 Ok(standing) => {
+                    se.end_wait("`load` has loaded");
                     se.loaded();
                     if let Some(serving) = &serving {
                         serving.loaded(&order.name);
@@ -604,6 +652,7 @@ fn run_shown(args: &[String], shown: &mut Option<Screen>) -> Result<ExitCode, St
             Err(e) => screen.message(Message::error(number::COMMAND, e)),
         }
         se.flush();
+        se.end_wait_if_overtaken();
         // A command may change a test indicator (D218 Q8).
         se.touch();
     }

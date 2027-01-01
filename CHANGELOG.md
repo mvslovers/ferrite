@@ -14,12 +14,22 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - The 3203 printer, models 4 and 5: `UNIT=3203` for the device and for its
   control unit, with a `print-file`. `ferrite import hercules` attaches it;
   until now it was in the IOCDS and not attached (FE0604W, FE0103W).
+- The load at power-on can wait for a 3270 display. `load_waits_for = "010"` in
+  a reset profile loads once a client is connected to the display 010, so that
+  MVS finds its console and does not stop with the wait state code 007. The
+  message FE0241I says where to connect, and `load` loads at once. Without the
+  key nothing changes.
 
 ### Fixed
 
 - The 3211 takes a load of its character set buffer with exactly the 432
   characters of the train, or any number up to 512, without incorrect
   length. Until now only 512 passed without the flag that suppresses it.
+
+### Changed
+
+- The SE API and `ferritectl devices` show a display as ready only once the
+  program can write to it, no longer while its client still negotiates.
 
 ## [1.2.2] - 2027-01-02
 

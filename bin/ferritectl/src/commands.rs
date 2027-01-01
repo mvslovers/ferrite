@@ -629,6 +629,13 @@ fn job_error(job: &Job) -> String {
 /// hardware messages, which `list` counts and `messages` shows.
 const NOTED: [&str; 1] = ["FE0813W"];
 
+/// The load of a job waits for a client, which the user has to connect
+/// while the command waits for the job (FE0241I).
+const WAITS: &str = "FE0241I";
+
+/// The load of a job no longer waits for a client, and why (FE0242I).
+const WAIT_ENDED: &str = "FE0242I";
+
 /// A job as the command's end: done when it succeeded or still runs as
 /// asked, failed when it failed or was cancelled; unknown when it failed
 /// with `outcome-unknown`, the connection to the CPC process ended while
@@ -651,7 +658,13 @@ fn job_end(job: &Job, value: Value) -> End {
         .filter(|m| NOTED.contains(&m.id.as_str()))
         .map(|m| format!("{} {}", m.id, m.text))
         .collect();
-    let failed = format!("job {} {}{}", job.id, job.state, job_error(job));
+    let mut failed = format!("job {} {}{}", job.id, job.state, job_error(job));
+    // A cancelled job has no error: that a load no longer waits says why.
+    if job.state == JobState::Cancelled
+        && let Some(m) = job.messages.iter().flatten().find(|m| m.id == WAIT_ENDED)
+    {
+        failed.push_str(&format!(": {} {}", m.id, m.text));
+    }
     match outcome {
         Outcome::Failed => {
             end.outcome = outcome;
@@ -757,6 +770,7 @@ pub(crate) fn job_waited(
     };
     let start = Instant::now();
     let mut pause = POLL_FIRST;
+    let mut told = false;
     loop {
         let (now, value): (Job, Value) = match get(c, "getJob", &[&job.id], None) {
             Ok(read) => read,
@@ -772,7 +786,15 @@ pub(crate) fn job_waited(
             }
         };
         match &now.state {
-            JobState::Running | JobState::Cancelling => {}
+            JobState::Running | JobState::Cancelling => {
+                let waits = now.messages.iter().flatten().find(|m| m.id == WAITS);
+                if let Some(m) = waits
+                    && !std::mem::replace(&mut told, true)
+                {
+                    let line = format!("ferritectl: job {}: {} {}\n", now.id, m.id, m.text);
+                    crate::write(std::io::stderr(), &line);
+                }
+            }
             JobState::Succeeded | JobState::Failed | JobState::Cancelled => {
                 return Ok(job_end(&now, value));
             }

@@ -155,6 +155,13 @@ impl Jobs {
             .any(|e| e.job.id == id && e.ended.is_none() && e.cancellable)
     }
 
+    /// Whether the job `id` is asked to end, by its cancel or a power off.
+    pub(crate) fn cancelling(&self, id: &str) -> bool {
+        let table = self.lock();
+        let mut jobs = table.1.iter();
+        jobs.any(|e| e.job.id == id && e.cancel.load(Ordering::SeqCst))
+    }
+
     /// Sets a running job's result, by its operation; it is published
     /// with the job's end.
     pub fn set_result(&self, id: &str, result: toml::Table) {

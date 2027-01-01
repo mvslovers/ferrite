@@ -962,6 +962,9 @@ impl Se {
                         "not a load profile's name".into(),
                     ));
                 }
+                profile
+                    .awaited()
+                    .map_err(|e| member(Pointer::root().child("load_waits_for"), e))?;
                 Parsed::Reset
             }
             File::Profile(Kind::Load, _) => Parsed::Load(parse(text, sent_as_toml)?),

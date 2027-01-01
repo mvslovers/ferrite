@@ -75,6 +75,8 @@ pub struct Up {
     pub written: BTreeMap<u16, PathBuf>,
     /// The steps run, as they grow (the window's rate).
     pub progress: Arc<AtomicU64>,
+    /// The address the TN3270 server listens on, as bound.
+    pub tn3270: Option<String>,
 }
 
 /// What the "cpc" thread is given to do.
@@ -178,6 +180,7 @@ impl InProcess {
                 let up = Up {
                     written: on.written.clone(),
                     progress: Arc::clone(&on.machine.progress),
+                    tn3270: on.tn3270.clone(),
                 };
                 let cpus = on.machine.cpus();
                 let _ = ready.send(Ok((reports.clone(), up, cpus)));
@@ -1040,7 +1043,10 @@ fn devices(
                 state.ready = Some(ready);
                 state.medium = ready.then(shown).flatten();
             } else if let Some(e) = displays.iter().find(|e| e.device == n) {
-                state.ready = Some(e.in_use());
+                // A session has the display from its negotiation on, and the
+                // display is ready once its client has answered the query.
+                let connected = on.machine.connected(n);
+                state.ready = Some(connected.unwrap_or_else(|| e.in_use()));
                 state.lu = Some(e.name.clone());
                 state.session = e.client().map(str::to_owned);
             } else if let Some(c) = on.registry.consoles.iter().find(|c| c.device == n) {
