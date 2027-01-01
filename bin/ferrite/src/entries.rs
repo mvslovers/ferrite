@@ -280,3 +280,59 @@ fn other_slots(dir: &CpcDirectory, slot: &str) -> std::io::Result<BTreeSet<Strin
     }
     Ok(slots)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The reasons of FE0122W that depend on the IOCDS and `emio.toml`
+    /// alone: another address of a disk, a drive of another CPC, a disk
+    /// with one path.
+    #[test]
+    fn why_a_listed_drive_is_not_served() {
+        let source: String = [
+            "ID    MSG1='LISTED'",
+            "CHPID PATH=((00,0,0)),TYPE=BY",
+            "CHPID PATH=((01,1,0)),TYPE=BL",
+            "CHPID PATH=((02,2,0)),TYPE=BL",
+            &format!(
+                "{:<62}X\n               UNIT=2821,UNITADD=((0C,1))",
+                "CNTLUNIT CUNUMBR=000,PATH=00,SHARED=N,"
+            ),
+            "IODEVICE ADDRESS=00C,UNIT=2540R,CUNUMBR=000",
+            &format!(
+                "{:<62}X\n               UNIT=3880,UNITADD=((40,8))",
+                "CNTLUNIT CUNUMBR=040,PATH=(01,02),SHARED=N,"
+            ),
+            "IODEVICE ADDRESS=(140,2),UNIT=3350,CUNUMBR=040",
+            &format!(
+                "{:<62}X\n               UNIT=6310,UNITADD=((50,8))",
+                "CNTLUNIT CUNUMBR=050,PATH=01,SHARED=N,"
+            ),
+            "IODEVICE ADDRESS=150,UNIT=9336,CUNUMBR=050",
+        ]
+        .map(|card| format!("         {card}\n"))
+        .concat();
+        let (iocds, messages) = iocp::compile(&source);
+        let iocds = iocds.unwrap_or_else(|| panic!("{messages:?}"));
+        let emio: config::Emio =
+            toml::from_str("[device.\"141\"]\nbackend = \"ckd-remote\"\nserver = \"h:3990\"\n")
+                .unwrap();
+        let backends = emio.devices().unwrap();
+        let why = |n| not_served(n, "A0", &iocds, &backends, &BTreeMap::new()).to_string();
+        for (n, reason) in [
+            (0x240, "an address of device 140, whose number belongs here"),
+            (0x141, "a drive of another CPC, which serves it itself"),
+            (
+                0x150,
+                "the 9332, 9335 and 9336 have no channel-switch feature",
+            ),
+        ] {
+            assert!(
+                why(n).ends_with(&format!("but not served: {reason}")),
+                "{}",
+                why(n)
+            );
+        }
+    }
+}

@@ -149,7 +149,9 @@ impl DeviceServer {
         };
         let mut numbers = BTreeSet::new();
         for entry in devices {
-            let n = device_number(entry).ok_or_else(|| {
+            // from_str_radix takes a sign too.
+            let digits = entry.bytes().all(|b| b.is_ascii_hexdigit());
+            let n = device_number(entry).filter(|_| digits).ok_or_else(|| {
                 format!("cpc.toml: [device-server] devices: {entry:?} is not 000 to FFF")
             })?;
             if !numbers.insert(n) {
@@ -1899,6 +1901,7 @@ port = 3505
             ("[\"0C7\", \"0c7\"]", "device 0C7 is given twice"),
             ("[\"54\", \"054\"]", "device 054 is given twice"),
             ("[\"1540\"]", "\"1540\" is not 000 to FFF"),
+            ("[\"+154\"]", "\"+154\" is not 000 to FFF"),
             ("[\"USER00\"]", "\"USER00\" is not 000 to FFF"),
             ("[154]", "expected a string"),
         ] {
