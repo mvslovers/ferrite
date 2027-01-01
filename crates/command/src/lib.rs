@@ -14,5 +14,6 @@ pub mod ended;
 pub mod help;
 pub mod inspect;
 pub mod message;
+pub mod rates;
 pub mod script;
 pub mod short;

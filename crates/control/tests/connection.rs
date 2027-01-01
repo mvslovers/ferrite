@@ -59,6 +59,7 @@ impl Cpc for Fake {
                     steps: id,
                     host_ns: None,
                     io_starts: None,
+                    highest: None,
                 }
             }
             OrderKind::PowerOff => {

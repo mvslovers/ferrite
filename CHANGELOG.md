@@ -3,6 +3,16 @@
 What is new in each version of Ferrite, the latest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `maxrates` shows the highest instruction rate and the highest I/O rate since
+  the power-on reset, each over one second and with the time it was reached. It
+  works in `ferrite run`, in scripts, through DIAGNOSE X'008' and with
+  `ferritectl do`. A load and a system reset keep the values. The SE API has
+  them as `highest_rates` of an image, and its document is 1.2.0.
+
 ## [1.2.2] - 2027-01-02
 
 A repair for VM. It concerns you if your CPC has the facility `cp-assist` under

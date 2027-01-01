@@ -157,6 +157,8 @@ pub struct Fake {
     pub counting: AtomicBool,
     /// The `Status` replies it counted.
     pub statuses: AtomicU64,
+    /// The highest rates it keeps (D277); none as an earlier CPC.
+    pub highest: Mutex<Option<control::Highest>>,
 }
 
 /// A device of a fake, attached, on control unit 0 of CHPID 0.
@@ -348,6 +350,7 @@ impl Fake {
             }),
             counting: AtomicBool::new(false),
             statuses: AtomicU64::new(0),
+            highest: Mutex::new(None),
         });
         (fake, rx)
     }
@@ -1005,6 +1008,7 @@ impl control::Cpc for Fake {
                     steps: 0,
                     host_ns,
                     io_starts,
+                    highest: *self.highest.lock().unwrap(),
                 }
             }
             OrderKind::PowerOff => {

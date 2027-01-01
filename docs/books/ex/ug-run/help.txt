@@ -14,6 +14,7 @@ FE0305I The commands, their short forms in parentheses:
         offload <device>           a disk's usage counts owe an offload
         fault <device> ...         errors of a disk's medium: set, list, clear
         status [cpu]               each CPU's state, PSW and rate control
+        maxrates                   the highest rates since the power-on reset
         compare ...                address compares: set, list, end (c)
         rate step|process [cpu N]  execute step by step, or run
         display storage ...        storage in hex and EBCDIC (da, dr, dv)

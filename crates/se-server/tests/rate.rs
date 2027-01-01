@@ -120,6 +120,38 @@ fn the_utilization_and_the_io_rate_from_the_cpc_s_counters() {
     );
 }
 
+/// The highest rates as the CPC keeps them (D277), and none from one that
+/// keeps none.
+#[test]
+fn the_highest_rates_of_the_cpc() {
+    let (fake, _events) = Fake::new();
+    let se = se_with("highest", &[], Some(Arc::clone(&fake)));
+    assert!(se.get(IMAGE).body.get("highest_rates").is_none());
+    let peak = |count, at| {
+        Some(ferrite_control::Peak {
+            count,
+            interval_ns: 1_000_000_000,
+            at,
+        })
+    };
+    let keep = |instructions, io_starts| {
+        *fake.highest.lock().unwrap() = Some(ferrite_control::Highest {
+            instructions,
+            io_starts,
+        });
+    };
+    keep(None, None);
+    assert_eq!(se.get(IMAGE).body["highest_rates"], json!({}));
+    keep(peak(45_312_400, 1_798_812_131), peak(812, 1_798_812_220));
+    assert_eq!(
+        se.get(IMAGE).body["highest_rates"],
+        json!({
+            "mips": 45.312, "mips_at": "2027-01-01T14:02:11Z",
+            "io_rate": 812.0, "io_rate_at": "2027-01-01T14:03:40Z",
+        })
+    );
+}
+
 /// `getHost`: what the host tells, of the schema's kinds and ranges; its
 /// values are the host's own, so none is held. The processors and the
 /// memory are there from the SE's start, `cpu_busy` from its first sample

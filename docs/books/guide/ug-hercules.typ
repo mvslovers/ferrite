@@ -322,6 +322,8 @@ You type these in the window of #cmd("ferrite run"). @ug-run explains them, and
     [#cmd("psw"), #cmd("gpr"), #cmd("cr")], [#cmd("display psw"),
       #cmd("display gpr"), #cmd("display cr")], [In short #cmd("dp"),
       #cmd("dg"), #cmd("dc"). #cmd("status") has the PSW too.],
+    [#cmd("maxrates")], [#cmd("maxrates")], [The highest rates since the
+      power-on reset, each over one second.],
     [#cmd("r") #var("address")], [#cmd("dr") #var("address")],
       [#cmd("display storage real"). The length after a point is the same,
       as in #cmd("dr 1000.20").],

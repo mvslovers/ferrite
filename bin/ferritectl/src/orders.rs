@@ -21,6 +21,7 @@
 
 use ferrite_command::console::Planned;
 use ferrite_command::inspect::register_set;
+use ferrite_command::rates::{self, Reached};
 use ferrite_control::{OrderKind, Shown};
 use ferrite_se_api::{
     Console, ConsoleBackend, ConsoleInputRequest, Cpc, CpuAddress, Device, DeviceNumber, Image,
@@ -189,6 +190,13 @@ fn order(
     let cpu = cpu_named(kind, words);
     let device = |d: u16| DeviceNumber::new(None, d).0;
     match kind {
+        OrderKind::Status
+            if words
+                .first()
+                .is_some_and(|w| w.eq_ignore_ascii_case("maxrates")) =>
+        {
+            max_rates(c, cpc, image)
+        }
         OrderKind::Status => {
             let (state, value): (Image, _) = get(c, id, &[cpc, image], None)?;
             if let Some(a) = cpu
@@ -395,6 +403,46 @@ fn image_end(cpc: &str, image: &Image, only: Option<CpuAddress>, value: Value) -
     End::ok(value, table, plain)
 }
 
+/// `maxrates` (D277): the image's highest rates since the power-on reset,
+/// in the console's words; for a script a record each, `instructions` or
+/// `io`, the rate and its time as the SE gives them.
+fn max_rates(c: &Client, cpc: &str, image: &str) -> Result<End, Fail> {
+    let (state, value): (Image, _) = get(c, "getImage", &[cpc, image], None)?;
+    let Some(h) = state.highest_rates else {
+        return Err(Box::new(End::fail(
+            Outcome::Refused,
+            format!(
+                "the image {} has no highest rates: its CPC has no power-on reset, or one by a version before 1.3.0",
+                state.name
+            ),
+        )));
+    };
+    let reached = |rate: Option<f64>, at: &Option<String>| {
+        Some(Reached {
+            rate: rate?,
+            at: rates::seconds(at.as_deref()?)?,
+        })
+    };
+    let text = rates::local_text(
+        reached(h.mips, &h.mips_at),
+        reached(h.io_rate, &h.io_rate_at),
+    );
+    let plain = [
+        record(&[
+            "instructions".into(),
+            or_dash(h.mips.map(|r| format!("{r:.3}"))),
+            or_dash(h.mips_at),
+        ]),
+        record(&[
+            "io".into(),
+            or_dash(h.io_rate.map(|r| format!("{r:.1}"))),
+            or_dash(h.io_rate_at),
+        ]),
+    ]
+    .concat();
+    Ok(End::ok(value, format!("{text}\n"), plain))
+}
+
 /// A device after a mount.
 fn device_end(device: &Device, value: Value) -> End {
     let file = device.medium.as_ref().map(|m| m.file.path.clone());
@@ -522,6 +570,7 @@ mod tests {
             ("store status", None),
             ("store status cpu 2", Some(2)),
             ("status 3", Some(3)),
+            ("maxrates", None),
         ] {
             let Ok(Planned::Order { kind, words }) = plan(line, CPUS) else {
                 panic!("{line}")

@@ -103,6 +103,17 @@ instructions have been executed since the power-on reset:
 
 An idle MVS shows the PSW #cmd("070E0000 00000000"), the enabled wait.
 
+#idx("maxrates")
+#idx("speed", "the highest")
+The state line has the speed of this moment. #cmd("maxrates") shows the highest
+one since the power-on reset, and the most I/O operations a second, each with the
+time at which it was reached:
+
+#shot("ug-run/maxrates")
+
+Each is measured over one second, so you can compare two runs, or two computers.
+Loading again does not clear the values.
+
 Commands may be typed in small letters. What follows a slash is sent as you
 type it; MVS and CP take small letters for their commands.
 
