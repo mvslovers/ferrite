@@ -20,6 +20,9 @@ What is new in each version of Ferrite, the latest first. Versions follow
   after the last record of a track, ends without an error and transfers
   nothing. It ended with no record found, so that the copy of a standalone
   DDR stopped at the first empty track.
+- A multitrack read or search on a CE cylinder goes on to the next head. It
+  ended with file protected at the second head, so that the drive test of
+  ICKDSF's `ANALYZE` failed on a 3350.
 
 ## [1.2.2] - 2027-01-02
 
