@@ -324,8 +324,12 @@ pub fn build(dir: &CpcDirectory, slot: &str, version: &str, at: Datetime) -> Res
 }
 
 /// `secs` after 1970-01-01T00:00:00Z as a TOML date and time in UTC, to
-/// the second.
+/// the second. The form has four digits for the year, so a later time, as
+/// of a host whose clock is wrong, is the last second of the year 9999.
 pub fn utc(secs: u64) -> Datetime {
+    /// 9999-12-31T23:59:59Z.
+    const LAST: u64 = 253_402_300_799;
+    let secs = secs.min(LAST);
     let days = secs / 86_400;
     let rest = secs % 86_400;
     // Days to a civil date (the proleptic Gregorian calendar).
@@ -390,6 +394,9 @@ mod tests {
         assert_eq!(utc(951_782_400).to_string(), "2000-02-29T00:00:00Z");
         assert_eq!(utc(1_765_531_800).to_string(), "2025-12-12T09:30:00Z");
         assert_eq!(utc(4_107_542_399).to_string(), "2100-02-28T23:59:59Z");
+        for late in [253_402_300_799, 253_402_300_800, u64::MAX] {
+            assert_eq!(utc(late).to_string(), "9999-12-31T23:59:59Z");
+        }
     }
 
     #[test]

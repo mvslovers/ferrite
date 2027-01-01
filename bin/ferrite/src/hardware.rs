@@ -65,6 +65,10 @@ const CPU_ID: &str = ferrite_se::config::DEFAULT_CPU_ID;
 
 /// Main storage without `--storage`, in MiB.
 const STORAGE: u32 = 16;
+/// The most main storage, in MiB, as `storage` in cpc.toml takes it with
+/// extended real addressing: its 26-bit addresses reach 64 MiB (GA22-7000-10,
+/// pp. 1-1, 1-2). The facility is standard, and no option here removes it.
+const MAX_STORAGE: u32 = 64;
 
 /// A kind of device, each with its option.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -356,7 +360,13 @@ impl Options {
     fn machine(&self, name: &str) -> Result<Machine, String> {
         let mut cpc = Cpc {
             name: name.to_string(),
-            storage: in_range("--storage", self.storage.as_deref(), STORAGE, 64, "MiB")?,
+            storage: in_range(
+                "--storage",
+                self.storage.as_deref(),
+                STORAGE,
+                MAX_STORAGE,
+                "MiB",
+            )?,
             cpu_id: CPU_ID.to_string(),
             load_at_power_on: self.load_at_power_on,
             ..Cpc::default()

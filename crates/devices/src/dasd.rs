@@ -3040,7 +3040,7 @@ impl<F: Read + Write + Seek> Dasd<F> {
             return self.switch_track();
         }
         self.spin_to_index();
-        self.indexes += 1;
+        self.indexes = self.indexes.saturating_add(1);
         if self.indexes >= 2 {
             // The heads at the index point, whatever the position says.
             self.spin_hold();

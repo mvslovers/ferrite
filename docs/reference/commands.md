@@ -352,7 +352,7 @@ ferrite cpc new SYSGEN --model 3033 --console 009 --display 0C0,8 \
 | Option | Without it | Meaning |
 |---|---|---|
 | `--model <model>` | none | The processor model, as `model` and, with the number that the model stores, as `cpu_id`: 3115, 3125, 3135, 3138, 3145, 3148, 3155, 3158, 3165, 3168, 3031, 3032, 3033, 3081, 3083, 3084, 3090, 4321, 4331, 4341, 4361 or 4381. Another one is refused: set it in `cpc.toml` |
-| `--storage <MiB>` | 16 | Main storage, 1 to 64 MiB |
+| `--storage <MiB>` | 16 | Main storage, 1 to 64 MiB, which is what extended real addressing reaches |
 | `--cpus <n>` | 1 | The CPUs |
 | `--console <device>[=<type>]` | none | The integrated console, 3215 or 1052; one at most |
 | `--display <device>[,<count>][=<type>]` | none | 3270 displays, 3278-2 to 3278-5 (3278-2 where no type is given) |
@@ -373,7 +373,8 @@ ferrite cpc new SYSGEN --model 3033 --console 009 --display 0C0,8 \
   is, without a write ring. Other tapes are mounted while the CPC runs, by
   `mount`.
 - With `--load-at-power-on`, a display and no console the load waits until
-  a client is connected to the display given first, by
+  a client is connected to the first display of the command line, also if
+  another one has a lower number, by
   [`load_waits_for`](configuration.md#profilesresetnametoml) in `profiles/reset/default.toml`:
   a system without its console stops early.
 - An IOCDS needs a card reader or a tape unit. Where neither is given, an

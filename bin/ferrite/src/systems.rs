@@ -84,6 +84,10 @@ usage: ferrite cpc new <name> --template <template> [--dir <directory>] [<ports>
                                          tape units (3420), with a tape to read
   --reader, --punch, --printer <device>[,<count>][=<type>]
                                          (3505, 3525, 1403)
+  --load <device>                        the tape unit, disk or reader to load from
+  --load-at-power-on                     load without the operator's load; with a
+                                         display and no console once a client is at
+                                         the first --display of the command line
 <device> has three hexadecimal digits, <count> is decimal: 0C0,8 is 0C0 to 0C7.
 
 example:

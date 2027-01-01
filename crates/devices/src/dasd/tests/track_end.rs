@@ -212,3 +212,19 @@ fn without_orientation_it_ends_at_the_index_point() {
         }
     }
 }
+
+/// However many index points a chain of them passes, the next command
+/// finds no record: the count of them does not start again. The
+/// channel ends a chain at the 256th command that transfers nothing.
+#[test]
+fn a_long_chain_keeps_its_index_points() {
+    let mut d = formatted_drive(IBM_3350, 19456);
+    for reads in [254, 255] {
+        let mut chain = vec![ccw(0x07, 0x1000, CC, 6)];
+        chain.extend(vec![ccw(0x5E, 0x3000, CC | SLI, 100); reads]);
+        chain.push(ccw(0x12, 0x2000, 0, 8));
+        let (s, _) = run(&mut d, &chain, &[(0x1000, &seek_arg(0, 2))]);
+        assert_eq!(csw(s).1, END | UC, "{reads}");
+        assert_eq!(sense(&mut d)[..2], [0, NO_RECORD_FOUND], "{reads}");
+    }
+}

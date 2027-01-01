@@ -141,7 +141,8 @@ When the system is on a disk, write the device number of that disk into
 
 If the system has a 3270 display as its console, leave #cmd("--console") out,
 connect a client to the first display before you type #cmd("load"), or let the load wait
-for the client with #cmd("--load-at-power-on").
+for the client with #cmd("--load-at-power-on"). The first display is that of the first
+#cmd("--display") on the command line, also if another one has a lower number.
 
 What the options do not know you add in the files afterwards: a facility in
 #cmd("cpc.toml") (@ug-own-facilities), a second path to a disk in the IOCP source
