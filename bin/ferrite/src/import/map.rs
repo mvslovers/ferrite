@@ -1586,8 +1586,8 @@ impl Mapper<'_> {
                 ),
             }
         }
-        // The 3203 has its control unit in it (GA32-0039-2 p. 8-3203-2): one
-        // for each printer.
+        // The 3203 model 5 has its control unit in it (GA32-0039-2
+        // p. 8-3203-2): one for each printer.
         let (cu, block) = match ty {
             "3211" => ("3811", 16),
             "3203" => ("3203", 1),
@@ -3670,7 +3670,9 @@ mod tests {
             )],
         );
         let units = crate::import::iocp::control_units(&map(&d, None)).unwrap();
-        let of = |unit: &str| -> Vec<(Vec<u16>, Vec<(u8, u16)>)> {
+        // The devices of a control unit and its UNITADD.
+        type Unit = (Vec<u16>, Vec<(u8, u16)>);
+        let of = |unit: &str| -> Vec<Unit> {
             let units = units.iter().filter(|u| u.unit == unit);
             units
                 .map(|u| (u.devices.clone(), u.ranges.clone()))

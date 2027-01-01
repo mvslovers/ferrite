@@ -483,13 +483,14 @@ control unit's `UNIT=3811`; with print position indexing (GA24-3543-0;
 
 ### 3203 printer, models 4 and 5 (`UNIT=3203`)
 
-The control unit is in the printer (GA32-0039-2 p. 8-3203-2), so each 3203
-has its own, which the IOCP must give as the control unit's `UNIT=3203`;
-`MODEL=4` or `MODEL=5`, without it the model 5
-(`crates/devices/src/printer/ibm3211.rs`). The printer's own manuals
-(GA33-1515, GA33-1529) are not at hand; the sources are GX20-0406-0 p. 39,
-SC33-6329-00 (B.2), SC26-4567-02 (11.2.1), GC26-4056-1 pp. 172, 173 and
-SC24-5285-0 p. 195.
+The model 5 has its control unit in it (GA32-0039-2 p. 8-3203-2); the model
+4 was on a processor's integrated attachment (same page), and that it has
+one of its own here too is a choice of Ferrite's. The IOCP must give it as
+the control unit's `UNIT=3203`; `MODEL=4` or `MODEL=5`, without it the
+model 5 (`crates/devices/src/printer/ibm3211.rs`). The printer's own
+manuals (GA33-1515, GA33-1529) are not at hand; the sources are GX20-0406-0
+p. 39, SC33-6329-00 (B.2), SC26-4567-02 (11.2.1), GC26-4056-1 pp. 172, 173
+and SC24-5285-0 p. 195.
 
 - Programs drive it as a 3211: the same writes, carriage commands, buffers
   and sense bytes. Skip to Channel 0 (X'83') and Diagnostic Write (X'05')

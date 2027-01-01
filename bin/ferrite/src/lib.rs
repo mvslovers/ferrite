@@ -5906,8 +5906,8 @@ pub fn power_on_reset_with(
                     ));
                 }
             },
-            // The 3203 models 4 and 5, its control unit in it: a 3203 in the
-            // IOCP (GC28-1027-5 p. D-6). Another one is not attached, and the
+            // The 3203 models 4 and 5 on a control unit 3203 of the IOCP
+            // (GC28-1027-5 p. D-6). Another one is not attached, and the
             // CPC starts without it, as it did when no 3203 was modelled.
             "3203" => match model_of_3203(d, control(d)) {
                 Ok(model) => Some(printer(Ibm3211::new(model), backend, dir)?),
