@@ -863,7 +863,8 @@ impl<N: Fn(Note)> Far<N> {
         };
         match failed {
             // Its reader tells when it has read the rest, so that side is not
-            // shut down: some hosts would drop what they have of it.
+            // shut down: some hosts would drop what they have of it. Windows
+            // does at the partner's reset all the same.
             Failed::Broken(why) => {
                 let _ = stream.shutdown(Shutdown::Write);
                 self.broken = Some((n, stream));
