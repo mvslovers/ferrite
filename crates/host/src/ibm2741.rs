@@ -28,7 +28,7 @@
 //! one line, and sent when it unlocks; beyond that they are dropped and
 //! the bell rings. ATTN is not kept.
 
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -543,12 +543,21 @@ impl Keys {
 }
 
 /// A call's two threads: the keyboard to the line, the line to the
-/// printer; `offers` the telnet options sent first.
-pub(crate) fn connect(stream: TcpStream, call: Call, terminal: Terminal, offers: Vec<u8>) {
+/// printer; `offers` the telnet options sent first. An error is the host's,
+/// and the caller is hung up then.
+pub(crate) fn connect(
+    stream: TcpStream,
+    call: Call,
+    terminal: Terminal,
+    offers: Vec<u8>,
+) -> io::Result<()> {
     let _ = stream.set_nodelay(true);
-    let Ok(reader) = stream.try_clone() else {
-        call.end();
-        return;
+    let reader = match stream.try_clone() {
+        Ok(reader) => reader,
+        Err(e) => {
+            call.end();
+            return Err(e);
+        }
     };
     let mut out = Out::default();
     let break_key = terminal.break_key;
@@ -572,6 +581,7 @@ pub(crate) fn connect(stream: TcpStream, call: Call, terminal: Terminal, offers:
     if started.is_err() {
         ending.end();
     }
+    started
 }
 
 fn keyboard(mut stream: TcpStream, call: &Call, session: &Mutex<Session>, break_key: Option<u8>) {

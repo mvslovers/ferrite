@@ -16,7 +16,7 @@
 //! - A connection that ends is the other end hanging up; this side
 //!   hanging up (Disable on a switched line, a reset) closes it.
 
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::thread;
@@ -62,7 +62,11 @@ pub fn serve(
             loop {
                 let (stream, _) = door.accept();
                 match line.call() {
-                    Some(call) => carry(call, stream),
+                    Some(call) => {
+                        if let Err(e) = carry(call, stream) {
+                            door.failed(&e);
+                        }
+                    }
                     // A call there, or a switched line that does not
                     // answer now: as a busy signal.
                     None => drop(stream),
@@ -78,7 +82,8 @@ pub fn serve(
                     && let Some(stream) = connect(&address, CONNECTING)
                     && let Some(call) = line.call()
                 {
-                    carry(call, stream);
+                    // Without a thread it is called again.
+                    let _ = carry(call, stream);
                 }
                 thread::sleep(RETRY);
             }
@@ -92,7 +97,8 @@ pub fn serve(
                 };
                 match connect(&address, DIALING) {
                     Some(stream) => match line.dialed() {
-                        Some(call) => carry(call, stream),
+                        // Without a thread the call has ended.
+                        Some(call) => drop(carry(call, stream)),
                         // The Dial is over (Halt I/O, its timer).
                         None => drop(stream),
                     },
@@ -112,11 +118,18 @@ fn connect(address: &str, timeout: Duration) -> Option<TcpStream> {
 }
 
 /// Carries `call` over `stream` until one of them ends.
-pub fn carry(call: Call, stream: TcpStream) {
+///
+/// # Errors
+///
+/// The host's, as without a thread: the other end is hung up then.
+pub fn carry(call: Call, stream: TcpStream) -> io::Result<()> {
     let _ = stream.set_nodelay(true);
-    let Ok(mut reading) = stream.try_clone() else {
-        call.end();
-        return;
+    let mut reading = match stream.try_clone() {
+        Ok(reading) => reading,
+        Err(e) => {
+            call.end();
+            return Err(e);
+        }
     };
     let call = Arc::new(call);
     let (sending, ending) = (Arc::clone(&call), Arc::clone(&call));
@@ -158,6 +171,7 @@ pub fn carry(call: Call, stream: TcpStream) {
     if started.is_err() {
         ending.end();
     }
+    started
 }
 
 #[cfg(test)]

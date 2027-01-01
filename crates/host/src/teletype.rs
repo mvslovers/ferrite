@@ -27,7 +27,7 @@
 //!   nothing. The characters the terminal's `skip` names do not reach the
 //!   printer at all (a program's idles).
 
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::thread;
@@ -236,26 +236,33 @@ pub fn serve(
             let answered = lines
                 .iter()
                 .find_map(|(line, t)| line.call().map(|call| (call, t.clone())));
-            match answered {
+            let connected = match answered {
                 Some((call, Station::Teletype(terminal))) => connect(stream, call, terminal),
                 Some((call, Station::Ibm2741(terminal))) => {
-                    crate::ibm2741::connect(stream, call, terminal, offers());
+                    crate::ibm2741::connect(stream, call, terminal, offers())
                 }
                 None => {
                     let _ = stream.write_all(BUSY);
+                    Ok(())
                 }
+            };
+            if let Err(e) = connected {
+                door.failed(&e);
             }
         }
     });
 }
 
 /// A call's two threads: the keyboard to the line, the line to the
-/// printer.
-fn connect(stream: TcpStream, call: Call, terminal: Terminal) {
+/// printer. An error is the host's, and the caller is hung up then.
+fn connect(stream: TcpStream, call: Call, terminal: Terminal) -> io::Result<()> {
     let _ = stream.set_nodelay(true);
-    let Ok(reader) = stream.try_clone() else {
-        call.end();
-        return;
+    let reader = match stream.try_clone() {
+        Ok(reader) => reader,
+        Err(e) => {
+            call.end();
+            return Err(e);
+        }
     };
     let call = Arc::new(call);
     let terminal = Arc::new(terminal);
@@ -274,6 +281,7 @@ fn connect(stream: TcpStream, call: Call, terminal: Terminal) {
     if started.is_err() {
         ending.end();
     }
+    started
 }
 
 fn keyboard(mut stream: TcpStream, call: &Call, terminal: &Terminal) {
