@@ -3,11 +3,12 @@
 //! later as another implementation, and tests run on a duplex in memory.
 
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, TcpStream, ToSocketAddrs};
+use std::net::{TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ferrite_http::endable::Endable;
 use ferrite_se_api::record::{self, Record};
 
 /// One connection to the SE.
@@ -19,7 +20,7 @@ pub struct Connection {
     /// To the SE.
     pub writer: Box<dyn Write + Send>,
     /// Ends the connection both ways, from any thread: a read blocked on
-    /// another thread returns.
+    /// another thread returns, whatever the SE does.
     pub shutdown: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -116,16 +117,32 @@ fn connection(stream: TcpStream, timeout: Duration) -> io::Result<Connection> {
     stream.set_nodelay(true)?;
     stream.set_read_timeout(timeout)?;
     stream.set_write_timeout(timeout)?;
-    let writer = stream.try_clone()?;
-    let ender = stream.try_clone()?;
+    let stream = Arc::new(Endable::new(stream));
+    let ender = Arc::clone(&stream);
     Ok(Connection {
-        reader: Box::new(stream),
-        writer: Box::new(writer),
-        shutdown: Arc::new(move || {
-            // Already shut down, or the peer gone: nothing more to end.
-            let _ = ender.shutdown(Shutdown::Both);
-        }),
+        reader: Box::new(Half(Arc::clone(&stream))),
+        writer: Box::new(Half(stream)),
+        shutdown: Arc::new(move || ender.end()),
     })
+}
+
+/// The reader or the writer of a connection, which share its one handle.
+struct Half(Arc<Endable>);
+
+impl Read for Half {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        (&*self.0).read(buf)
+    }
+}
+
+impl Write for Half {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        (&*self.0).write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        (&*self.0).flush()
+    }
 }
 
 #[cfg(test)]
@@ -142,7 +159,8 @@ mod tests {
         let tcp = Tcp::new(&address);
         assert_eq!(tcp.host(), address);
         let mut c = tcp.connect(Duration::from_secs(30)).unwrap();
-        let (peer, _) = listener.accept().unwrap();
+        // The peer does nothing, not even close: it may hang.
+        let (_peer, _) = listener.accept().unwrap();
         let shutdown = c.shutdown.clone();
         let t = thread::spawn(move || {
             let mut buf = [0; 8];
@@ -150,12 +168,9 @@ mod tests {
         });
         thread::sleep(Duration::from_millis(50));
         shutdown();
-        // Windows does not end a read that already waits when its own side
-        // shuts the connection down: the peer, which sees its end, closes.
-        if cfg!(windows) {
-            drop(peer);
-        }
+        let start = Instant::now();
         assert_eq!(t.join().unwrap().unwrap(), 0);
+        assert!(start.elapsed() < Duration::from_secs(15));
         shutdown();
     }
 

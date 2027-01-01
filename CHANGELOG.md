@@ -75,6 +75,8 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - In a TN3270 client's query reply a structured field with the length 0 reaches
   to the end of the record, as the manual says. It and the rest were not
   understood. A record that holds no query reply is no longer taken for one.
+- On Windows a Support Element ends, and a CPC too, when the other of the two
+  hangs and does not close their connection. Each waited for the other.
 
 ## [1.2.2] - 2027-01-02
 

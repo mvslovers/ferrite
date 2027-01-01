@@ -342,6 +342,7 @@ dependencies = [
 name = "ferrite-control"
 version = "1.2.2"
 dependencies = [
+ "ferrite-http",
  "getrandom 0.4.4",
  "serde",
  "serde_json",
@@ -409,6 +410,7 @@ name = "ferrite-http"
 version = "1.2.2"
 dependencies = [
  "getrandom 0.4.4",
+ "rustix",
 ]
 
 [[package]]

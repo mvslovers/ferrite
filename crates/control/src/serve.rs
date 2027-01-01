@@ -27,6 +27,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, Scope};
 use std::time::{Duration, Instant};
 
+use ferrite_http::endable::Endable;
+
 use crate::files::Token;
 use crate::number::{
     CLOSED, CONNECTED, NOT_A_FRAME, NOT_OPENED, NOT_READING, TAKEN_OVER, TOO_LONG, UNREADABLE,
@@ -141,8 +143,8 @@ struct Current {
     id: u64,
     /// Its peer's port, for the messages.
     port: u16,
-    /// Its stream, to end it.
-    stream: TcpStream,
+    /// Its stream, to end it, whether or not its peer hangs.
+    stream: Arc<Endable>,
     /// What waits to be written to it.
     queue: VecDeque<Out>,
     /// The bytes in the queue.
@@ -158,7 +160,7 @@ struct State {
     current: Option<Current>,
     kept: Kept,
     /// Every connection not ended, by number, to end them at the end.
-    open: Vec<(u64, TcpStream)>,
+    open: Vec<(u64, Arc<Endable>)>,
     /// The next connection's number.
     next: u64,
     /// The reply to the power-off is queued: nothing more is.
@@ -245,7 +247,7 @@ impl Hub {
     /// `why` after them.
     fn detach_current(&self, st: &mut State, why: Message) {
         if let Some(c) = st.current.take() {
-            let _ = c.stream.shutdown(Shutdown::Both);
+            c.stream.end();
             for out in c.queue {
                 st.kept.push(out);
             }
@@ -273,14 +275,14 @@ impl Hub {
     }
 
     /// Notes a connection accepted: its number, or none at the end.
-    fn accepted(&self, stream: &TcpStream) -> Option<u64> {
+    fn accepted(&self, stream: &Arc<Endable>) -> Option<u64> {
         let mut st = self.lock();
         if st.finished {
             return None;
         }
         let id = st.next;
         st.next += 1;
-        st.open.push((id, stream.try_clone().ok()?));
+        st.open.push((id, Arc::clone(stream)));
         Some(id)
     }
 
@@ -292,7 +294,7 @@ impl Hub {
     /// Connection `id` from `port` opened with the right token: it
     /// becomes the current one, with `Opened`, the events kept and those
     /// a connection it takes over had not written (D229 Q4, Q5).
-    fn attach(&self, id: u64, port: u16, stream: TcpStream) -> bool {
+    fn attach(&self, id: u64, port: u16, stream: Arc<Endable>) -> bool {
         let mut st = self.lock();
         if st.ended {
             return false;
@@ -305,7 +307,7 @@ impl Hub {
         queue.extend(kept);
         let said = match st.current.take() {
             Some(old) => {
-                let _ = old.stream.shutdown(Shutdown::Both);
+                old.stream.end();
                 queue.extend(
                     old.queue
                         .into_iter()
@@ -447,7 +449,7 @@ impl Hub {
         st.ended = true;
         st.current = None;
         for (_, s) in &st.open {
-            let _ = s.shutdown(Shutdown::Both);
+            s.end();
         }
         self.changed.notify_all();
         drop(st);
@@ -558,6 +560,7 @@ impl Server {
                         continue;
                     }
                 };
+                let stream = Arc::new(Endable::new(stream));
                 let Some(id) = hub.accepted(&stream) else {
                     break;
                 };
@@ -582,13 +585,13 @@ fn connection<'scope, 'env, C: Cpc + ?Sized>(
     hub: &'env Hub,
     cpc: &'env C,
     token: &Token,
-    stream: &TcpStream,
+    stream: &Arc<Endable>,
     port: u16,
     id: u64,
 ) {
-    let _ = stream.set_nodelay(true);
+    let _ = stream.stream().set_nodelay(true);
     let opening = read_frame(
-        &mut Until::new(stream, Instant::now() + OPENING),
+        &mut Until::new(stream.stream(), Instant::now() + OPENING),
         MAX_OPENING,
     );
     let refused = match opening.as_deref().map(decode_to_cpc) {
@@ -599,12 +602,7 @@ fn connection<'scope, 'env, C: Cpc + ?Sized>(
         Err(ReadError::Closed) => Some("no opening before the connection ended".into()),
         Err(e) => Some(format!("no opening: {e}")),
     };
-    let writer = (
-        stream.set_read_timeout(None),
-        stream.try_clone(),
-        stream.try_clone(),
-    );
-    let (None, (Ok(()), Ok(writer), Ok(current))) = (&refused, writer) else {
+    let (None, Ok(())) = (&refused, stream.stream().set_read_timeout(None)) else {
         // Said before the close, so that a service element that opens
         // once it has seen the close finds the warning before its own
         // FE0702I.
@@ -613,16 +611,17 @@ fn connection<'scope, 'env, C: Cpc + ?Sized>(
             NOT_OPENED,
             format!("a connection from port {port} is closed without an answer: {why}"),
         ));
-        let _ = stream.shutdown(Shutdown::Both);
+        stream.end();
         return;
     };
-    if !hub.attach(id, port, current) {
-        let _ = stream.shutdown(Shutdown::Both);
+    if !hub.attach(id, port, Arc::clone(stream)) {
+        stream.end();
         return;
     }
+    let writer = Arc::clone(stream);
     let spawned = thread::Builder::new()
         .name(format!("se-{port}-out"))
-        .spawn_scoped(s, move || write(hub, id, writer));
+        .spawn_scoped(s, move || write(hub, id, &writer));
     if spawned.is_err() {
         hub.detach(id, || {
             Message::error(
@@ -636,7 +635,7 @@ fn connection<'scope, 'env, C: Cpc + ?Sized>(
 }
 
 /// The orders of connection `id`, each carried out and its reply queued.
-fn orders<C: Cpc + ?Sized>(hub: &Hub, cpc: &C, stream: &TcpStream, port: u16, id: u64) {
+fn orders<C: Cpc + ?Sized>(hub: &Hub, cpc: &C, stream: &Endable, port: u16, id: u64) {
     let not_a_frame = |why: &dyn std::fmt::Display| {
         Message::error(
             NOT_A_FRAME,
@@ -729,13 +728,13 @@ fn orders<C: Cpc + ?Sized>(hub: &Hub, cpc: &C, stream: &TcpStream, port: u16, id
 
 /// The writer of connection `id`: its queue, in order, until it is no
 /// longer the current one or has written the reply to the power-off.
-fn write(hub: &Hub, id: u64, mut stream: TcpStream) {
+fn write(hub: &Hub, id: u64, mut stream: &Endable) {
     while let Some(out) = hub.next(id) {
         if let Err(e) = stream.write_all(&out.frame) {
             return hub.unwritten(id, out, &e);
         }
         if out.kind == Kind::Last {
-            let _ = stream.shutdown(Shutdown::Write);
+            let _ = stream.stream().shutdown(Shutdown::Write);
             return hub.finish();
         }
     }

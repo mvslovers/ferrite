@@ -13,11 +13,13 @@
 use std::collections::VecDeque;
 use std::io::Write;
 use std::mem;
-use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
+
+use ferrite_http::endable::Endable;
 
 use crate::files::Files;
 use crate::number::{
@@ -55,8 +57,9 @@ struct Shared {
 pub struct Remote {
     /// The connection. Its reader and its writer share the one handle: a
     /// clone of it is one that, on Windows, a CPC process started later
-    /// inherits.
-    stream: Arc<TcpStream>,
+    /// inherits. A CPC process that hangs does not keep its drop from
+    /// ending the reader.
+    stream: Arc<Endable>,
     /// Held while an order's frame is written, which is written whole.
     writing: Mutex<()>,
     shared: Arc<Mutex<Shared>>,
@@ -144,7 +147,7 @@ impl Remote {
             ending: None,
             closing: false,
         }));
-        let stream = Arc::new(stream);
+        let stream = Arc::new(Endable::new(stream));
         let reader = thread::Builder::new()
             .name(format!("cpc-{port}"))
             .spawn({
@@ -199,7 +202,7 @@ impl Cpc for Remote {
             }
             if (&*self.stream).write_all(&bytes).is_err() {
                 // The reader sees the end and refuses what is out.
-                let _ = self.stream.shutdown(Shutdown::Both);
+                self.stream.end();
             }
         }
         rx.recv().unwrap_or_else(|_| Err(outcome_unknown(id)))
@@ -210,7 +213,7 @@ impl Drop for Remote {
     /// Closes the connection; the CPC runs on (D229 Q10).
     fn drop(&mut self) {
         lock(&self.shared).closing = true;
-        let _ = self.stream.shutdown(Shutdown::Both);
+        self.stream.end();
         if let Some(r) = self.reader.take() {
             let _ = r.join();
         }
@@ -219,7 +222,7 @@ impl Drop for Remote {
 
 /// The connection's reader: the events to `events` in their order, each
 /// reply to its order, until the connection ends.
-fn read(stream: &TcpStream, shared: &Mutex<Shared>, events: &Sender<Event>) {
+fn read(stream: &Endable, shared: &Mutex<Shared>, events: &Sender<Event>) {
     let mut skipped = false;
     let mut off = false;
     let ending = loop {
@@ -306,7 +309,7 @@ fn read(stream: &TcpStream, shared: &Mutex<Shared>, events: &Sender<Event>) {
     for (id, tx) in waiting {
         let _ = tx.send(Err(outcome_unknown(id)));
     }
-    let _ = stream.shutdown(Shutdown::Both);
+    stream.end();
 }
 
 /// The message that the CPC sent what is not a frame of its kind.
