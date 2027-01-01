@@ -452,7 +452,6 @@ fn calls(
             loop {
                 let sent = call.wait(Duration::from_millis(500).min(unused / 10));
                 let now = Instant::now();
-                eprintln!("TRIAL look: writing since {:?}, moving {:?}, stopped {}, sent {}", shared.held().and_then(|h| h.writing().map(|t| t.elapsed())), moving.elapsed(), stopped(), sent.characters.len());
                 match shared
                     .held()
                     .and_then(|h| h.writing().map(|since| (h, since)))
@@ -815,7 +814,7 @@ impl<N: Fn(Note)> Far<N> {
             return;
         }
         if let Some((_, stream)) = self.connection.take() {
-            let _ = stream.shutdown(Shutdown::Both);
+            self.shared.close(&stream);
             self.tell_lost(UNDRIVEN.to_string());
             let actions = self.station.abandoned();
             self.act(actions);
@@ -877,7 +876,7 @@ impl<N: Fn(Note)> Far<N> {
         // The link has a connection that the partner has given up, or it
         // would not open another: a loss for the station.
         if let Some((_, old)) = self.connection.take() {
-            let _ = old.shutdown(Shutdown::Both);
+            self.shared.close(&old);
             self.tell_lost("the partner opens the link anew".to_string());
             let actions = self.station.lost();
             self.act(actions);
@@ -970,7 +969,7 @@ impl<N: Fn(Note)> Far<N> {
                             .map_err(|e| Failed::Broken(e.to_string())),
                     };
                     if let Err(failed) = written {
-                        let _ = stream.shutdown(Shutdown::Both);
+                        self.shared.close(stream);
                         let connection = self.connection.take();
                         match failed {
                             // Its reader tells when it has read the rest.
@@ -1008,7 +1007,7 @@ impl<N: Fn(Note)> Far<N> {
                 Action::Close => {
                     self.broken = None;
                     if let Some((_, stream)) = self.connection.take() {
-                        let _ = stream.shutdown(Shutdown::Both);
+                        self.shared.close(&stream);
                     }
                 }
             }

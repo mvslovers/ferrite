@@ -29,8 +29,7 @@
 //!   only changes the device and signals the channels.
 
 use std::collections::VecDeque;
-use std::io::Write;
-use std::net::{Shutdown, TcpStream};
+use std::net::TcpStream;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -272,25 +271,26 @@ pub fn session(
     peer: Option<String>,
 ) -> bool {
     let (sender, records) = outbox();
+    let Ok(ending) = stream.try_clone() else {
+        return false;
+    };
+    let client = Client::new(sender, ending);
+    let (ended, unread) = (client.ended(), client.unread());
     // The device's output and the answers to the client, each whole.
     let out = stream.try_clone().map(|s| Arc::new(Mutex::new(s)));
     let writer = out.as_ref().ok().map(Arc::clone).map(|out| {
+        let ended = Arc::clone(&ended);
         thread::spawn(move || {
-            records.write_all(|bytes| out.lock().unwrap().write_all(&bytes));
+            records.write_all(|bytes| outbox::write(&out.lock().unwrap(), &bytes, &ended));
         })
     });
     // An answer is written here and not queued: of a client that sends and
     // does not read, no more is read then.
     let answer = |bytes: &[u8]| {
         if let Ok(out) = &out {
-            let _ = out.lock().unwrap().write_all(bytes);
+            let _ = outbox::write(&out.lock().unwrap(), bytes, &ended);
         }
     };
-    let Ok(ending) = stream.try_clone() else {
-        return false;
-    };
-    let client = Client::new(sender, ending);
-    let unread = client.ended();
     client.send(telnet::escape(
         format!("{}\r\n", console.greeting).as_bytes(),
     ));
@@ -307,7 +307,7 @@ pub fn session(
             None => {
                 let Some(s) = input.as_ref() else { break };
                 let mut buf = [0u8; 4096];
-                match outbox::read(s, &mut buf, &unread) {
+                match outbox::read(s, &mut buf, &ended) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
                         pending.extend(parser.feed(&buf[..n]));
@@ -346,7 +346,7 @@ pub fn session(
     // Gone: the console is free, before the writer is waited for, which
     // ends with the last sender.
     drop(console);
-    let _ = stream.shutdown(Shutdown::Both);
+    outbox::end(&stream, &ended);
     if let Some(w) = writer {
         let _ = w.join();
     }
@@ -359,7 +359,7 @@ mod tests {
     use crate::server::{Event as ServerEvent, Registry, serve};
     use crate::telnet::{IAC, SB, SE, option};
     use ferrite_ccw::{DataTransfer, Device, unit};
-    use std::io::Read;
+    use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpListener};
     use std::sync::mpsc::{Receiver, channel};
     use std::time::{Duration, Instant};

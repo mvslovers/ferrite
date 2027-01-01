@@ -129,8 +129,8 @@ fn place(queue: &Arc<Queue>, conn: &mut Connection<Timed>) -> Option<Place> {
         let gone = conn.stream().gone();
         conn.stream().over = gone;
     }
-    let ended = conn.stream().ended.load(Ordering::SeqCst);
-    (!ended).then(|| queue.beyond())
+    let unread = conn.stream().unread.load(Ordering::SeqCst);
+    (!unread).then(|| queue.beyond())
 }
 
 /// A client's screen, as the server learned it (D167 Q2).
@@ -257,6 +257,8 @@ struct Timed {
     until: Option<Instant>,
     /// Set once the connection of the display's session was ended.
     ended: Arc<AtomicBool>,
+    /// Set if that was because its client does not read.
+    unread: Arc<AtomicBool>,
     /// The client went while its records waited: reads give the end. The
     /// host may still have much of what came before a reset.
     over: bool,
@@ -274,9 +276,10 @@ impl Timed {
         self.stay = Some(stay);
     }
 
-    /// The client has a device; `ended` is set once its connection is ended.
-    fn seated(&mut self, ended: &Arc<AtomicBool>) {
-        self.ended = Arc::clone(ended);
+    /// The client has a device, which has `client`.
+    fn seated(&mut self, client: &outbox::Client) {
+        self.ended = client.ended();
+        self.unread = client.unread();
         self.stay = None;
         // A session waits for a terminal that is cut off, as long as it takes.
         let _ = socket2::SockRef::from(&self.stream).set_keepalive(false);
@@ -300,7 +303,7 @@ impl Timed {
     /// come before the end. A poll and not a non-blocking read: that would
     /// hold for the writer's handle too.
     fn gone(&self) -> bool {
-        if self.ended.load(Ordering::SeqCst) {
+        if self.unread.load(Ordering::SeqCst) {
             return true;
         }
         if matches!(self.stream.take_error(), Ok(Some(_)) | Err(_)) {
@@ -818,6 +821,7 @@ fn session<T: From<Event>>(
         stream: duplicate(&stream)?,
         until: None,
         ended: Arc::clone(stay.ended()),
+        unread: Arc::default(),
         stay: Some(stay),
         over: false,
     });
@@ -955,13 +959,14 @@ fn session<T: From<Event>>(
         let device = seat.device;
         let (outbound, records) = outbox();
         let outbound = outbox::Client::new(outbound, duplicate(&stream)?);
-        let unread = outbound.ended();
-        conn.stream().seated(&unread);
+        let (ended, unread) = (outbound.ended(), outbound.unread());
+        conn.stream().seated(&outbound);
         let detached = Arc::new(AtomicBool::new(false));
         let writer = writer(
             duplicate(&stream)?,
             extended,
             records,
+            Arc::clone(&ended),
             Arc::clone(&detached),
         );
         let group = registry.lock().unwrap().group(device);
@@ -1018,7 +1023,7 @@ fn session<T: From<Event>>(
         // machine has learned of the end.
         drop(seat);
         if !back {
-            let _ = stream.shutdown(Shutdown::Both);
+            outbox::end(&stream, &ended);
             let _ = writer.join();
             return Ok(());
         }
@@ -1089,15 +1094,16 @@ fn choose<'a, T: From<Event>>(
 /// connection fails; then the connection is closed, unless the session
 /// went back to the menu (`detached`).
 fn writer(
-    mut stream: TcpStream,
+    stream: TcpStream,
     extended: bool,
     records: Unread,
+    ended: Arc<AtomicBool>,
     detached: Arc<AtomicBool>,
 ) -> JoinHandle<()> {
     thread::spawn(move || {
-        records.write_all(|record| stream.write_all(&frame(extended, &record)));
+        records.write_all(|record| outbox::write(&stream, &frame(extended, &record), &ended));
         if !detached.load(Ordering::SeqCst) {
-            let _ = stream.shutdown(Shutdown::Both);
+            outbox::end(&stream, &ended);
         }
     })
 }

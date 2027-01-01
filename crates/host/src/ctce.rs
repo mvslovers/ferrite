@@ -144,6 +144,15 @@ enum Message {
     /// the connection to the partner. This side's greeting then, in its
     /// order with the events.
     Renew(u64, Vec<Event>),
+    /// A halt or reset of this side, its bytes counted as outbound, and
+    /// whether it ended a command of this side and one of the partner
+    /// ([`Link::end`]).
+    End {
+        event: Event,
+        counted: usize,
+        own: bool,
+        theirs: bool,
+    },
     /// The partner was reset or halted its command, which ended this side's:
     /// what was sent before is void.
     Void,
@@ -168,19 +177,29 @@ struct Shared {
 
 struct Ctce(Mutex<Sender<Message>>, Arc<Shared>);
 
-impl Link for Ctce {
-    fn send(&self, event: Event) {
-        let size = ctce::encode(&event, 0, self.1.endpoint.device).map_or(0, |f| f.len());
+impl Ctce {
+    /// Queues the message that `of` makes of the bytes counted for `event`.
+    fn queue(&self, event: &Event, of: impl FnOnce(usize) -> Message) {
+        let size = ctce::encode(event, 0, self.1.endpoint.device).map_or(0, |f| f.len());
         let counted = self.1.outbound.queued(size);
-        if self
-            .0
-            .lock()
-            .unwrap()
-            .send(Message::Event(event, counted))
-            .is_err()
-        {
+        if self.0.lock().unwrap().send(of(counted)).is_err() {
             self.1.outbound.written(counted);
         }
+    }
+}
+
+impl Link for Ctce {
+    fn send(&self, event: Event) {
+        self.queue(&event.clone(), |counted| Message::Event(event, counted));
+    }
+
+    fn end(&self, event: Event, own: bool, theirs: bool) {
+        self.queue(&event.clone(), |counted| Message::End {
+            event,
+            counted,
+            own,
+            theirs,
+        });
     }
 
     fn unsent(&self, until: Instant) -> usize {
@@ -386,6 +405,17 @@ impl Next {
                     self.events.push(e);
                 }
             }
+            Message::End {
+                event,
+                counted,
+                own,
+                theirs,
+            } => {
+                shared.outbound.written(counted);
+                if self.renewed {
+                    self.end(event, own, theirs);
+                }
+            }
             Message::Renew(_, greeting) => {
                 *self = Self {
                     renewed: true,
@@ -401,6 +431,35 @@ impl Next {
                 }
             }
             Message::Lost(..) => {}
+        }
+    }
+
+    /// A halt or reset of this side. The command of this side that it ended
+    /// does not go out any more; those that ended before do. If the partner
+    /// has nothing of that command, and had none of its own then, it does not
+    /// learn of the halt: that would end a command it has begun since.
+    fn end(&mut self, event: Event, own: bool, theirs: bool) {
+        let command = |e: &Event| matches!(e, Event::Outstanding { .. } | Event::Written { .. });
+        let mut unknown = self.greeting.is_some();
+        if own {
+            if let Some(at) = self.events.iter().rposition(command) {
+                self.events.remove(at);
+                unknown = true;
+            } else if let Some(greeting) = &mut self.greeting {
+                greeting.retain(|e| !command(e));
+            }
+        }
+        let reset = event == Event::Reset;
+        if theirs || !unknown || (reset && self.greeting.is_none()) {
+            self.events.push(event);
+        } else if reset {
+            // The latch goes with a reset.
+            self.events.retain(|e| !matches!(e, Event::Extended(_)));
+            for e in self.greeting.iter_mut().flatten() {
+                if let Event::Extended(on) = e {
+                    *on = false;
+                }
+            }
         }
     }
 
@@ -475,7 +534,12 @@ fn send(shared: &Shared, rx: &Queue<Message>, tx: &Sender<Message>) {
         watch(&stream, tx, number);
         loop {
             match rx.recv() {
-                Ok(Message::Event(e, counted)) => {
+                Ok(
+                    Message::Event(e, counted)
+                    | Message::End {
+                        event: e, counted, ..
+                    },
+                ) => {
                     let Some(frame) =
                         ctce::encode(&e, counter.wrapping_add(1), shared.endpoint.device)
                     else {
