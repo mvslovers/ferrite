@@ -143,7 +143,7 @@ connected to it when the load began:
 #screen("FE0210W CPU 0: disabled wait, PSW 0002000080000007")
 
 Connect a client to that display, and type #cmd("load") again. If the CPC loads as soon as you run it, the client is
-always too late. Start it with #cmd("--no-load") then; @ug-hercules-first-3270 has the steps.
+always too late. Let the load wait for the client then; @ug-hercules-first-3270 shows how.
 
 *It just stands still*, with two CPUs. #idx("CPU", "two")MVS 3.8j can miss a signal between its CPUs
 while it comes up. That is rare, and an error of its own, which it has on Hercules as well. Give it
