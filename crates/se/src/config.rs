@@ -10,7 +10,7 @@
 //! <cpc>/emio.toml                 device number -> host backend
 //! ```
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf, Prefix};
 
 use serde::{Deserialize, Serialize};
@@ -132,6 +132,34 @@ pub struct DeviceServer {
     /// The address to bind to.
     #[serde(default = "default_bind")]
     pub bind: String,
+    /// The device numbers of the only drives to serve, hexadecimal; absent,
+    /// every drive that can be served (D274). Read by [`Self::drives`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devices: Option<Vec<String>>,
+}
+
+impl DeviceServer {
+    /// The device numbers that `devices` lists, `None` without the key. An
+    /// empty list is not `None`: it serves no drive. An entry that is no
+    /// device number is an error, and so is a number given twice, as `54`
+    /// and `054`.
+    pub fn drives(&self) -> Result<Option<BTreeSet<u16>>, String> {
+        let Some(devices) = &self.devices else {
+            return Ok(None);
+        };
+        let mut numbers = BTreeSet::new();
+        for entry in devices {
+            let n = device_number(entry).ok_or_else(|| {
+                format!("cpc.toml: [device-server] devices: {entry:?} is not 000 to FFF")
+            })?;
+            if !numbers.insert(n) {
+                return Err(format!(
+                    "cpc.toml: [device-server] devices: device {n:03X} is given twice"
+                ));
+            }
+        }
+        Ok(Some(numbers))
+    }
 }
 
 /// Hercules' default port of its shared device server.
@@ -1851,9 +1879,32 @@ port = 3505
             cpc.device_server,
             Some(DeviceServer {
                 port: 3990,
-                bind: "127.0.0.1".into()
+                bind: "127.0.0.1".into(),
+                devices: None,
             })
         );
+        assert_eq!(cpc.device_server.unwrap().drives(), Ok(None));
+        // The drives to serve (D274): an empty list is not a missing one.
+        let drives = |list: &str| {
+            toml::from_str::<DeviceServer>(&format!("devices = {list}"))
+                .map_err(|e| e.to_string())
+                .and_then(|s| s.drives())
+        };
+        assert_eq!(drives("[]"), Ok(Some(BTreeSet::new())));
+        assert_eq!(
+            drives("[\"154\", \"0c7\", \"E\"]"),
+            Ok(Some(BTreeSet::from([0x00E, 0x0C7, 0x154])))
+        );
+        for (list, text) in [
+            ("[\"0C7\", \"0c7\"]", "device 0C7 is given twice"),
+            ("[\"54\", \"054\"]", "device 054 is given twice"),
+            ("[\"1540\"]", "\"1540\" is not 000 to FFF"),
+            ("[\"USER00\"]", "\"USER00\" is not 000 to FFF"),
+            ("[154]", "expected a string"),
+        ] {
+            let e = drives(list).unwrap_err();
+            assert!(e.contains(text), "{e}");
+        }
         let cpc: Cpc = toml::from_str("name = \"X\"\nstorage = 1\n").unwrap();
         assert_eq!(cpc.device_server, None);
         // The SE's names besides the loopback names (D227 (3) (b)).

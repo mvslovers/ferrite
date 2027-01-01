@@ -62,10 +62,16 @@ fn cpc(d: &Path, name: &str, extra: &str, unit: &str, emio: &str) {
 
 /// A 3350 volume of three cylinders.
 fn volume(path: &Path) {
+    volume_of(path, 0x50, 30, 19456);
+}
+
+/// A volume of three cylinders of the device type's last two digits, its
+/// heads and the track size of its image.
+fn volume_of(path: &Path, device_type: u8, heads: u32, track_size: u32) {
     let header = Header {
-        heads: 30,
-        track_size: 19456,
-        device_type: 0x50,
+        heads,
+        track_size,
+        device_type,
         serial: *b"000000000001",
     };
     let file = std::fs::File::options()
@@ -300,6 +306,149 @@ fn shared_dasd_between_two_cpcs() {
     .unwrap();
     assert!(e.contains("is no 3330"), "{e}");
     drop((on_a, on_b));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// `devices` of `[device-server]` (D274): the drives it lists are served
+/// and no other, neither one behind a channel switch nor one on a 3990. A
+/// CPC that asks for a drive left out is refused in the words for a number
+/// that is not there. A listed drive that cannot be served is told with
+/// its reason (FE0122W), and a list that leaves no drive serves none.
+#[test]
+fn only_the_listed_drives_are_served() {
+    let base = Scratch::new("shared-listed");
+    let b = base.join("b");
+    // Each power-on reset has a directory of its own, as the thread of the
+    // server holds the volumes of the last one in this process. In each:
+    // the 3350s 140 and 141 on the 3880 040, 141 without a volume; the
+    // 3380 150 on the 3990 050.
+    let resets = std::cell::Cell::new(0);
+    let reset = |devices: &str, switched: bool| {
+        resets.set(resets.get() + 1);
+        let a = base.join(format!("a{}", resets.get()));
+        let feature = if switched {
+            "[control-unit.\"040\"]\nfeatures = [\"two-channel-switch-pair\"]\n"
+        } else {
+            ""
+        };
+        cpc(
+            &a,
+            "TA",
+            &format!("\n[device-server]\nport = 0\n{devices}\n{feature}"),
+            "3350",
+            "[device.\"140\"]\nbackend = \"ckd\"\npath = \"v140.cckd\"\n\n\
+             [device.\"150\"]\nbackend = \"ckd\"\npath = \"v150.cckd\"\n",
+        );
+        volume(&a.join("v140.cckd"));
+        volume_of(&a.join("v150.cckd"), 0x80, 15, 47616);
+        let path = a.join("iocds/A0.iocp");
+        let mut iocp = std::fs::read_to_string(&path).unwrap();
+        for (from, to) in [
+            ("ADDRESS=(140,1)", "ADDRESS=(140,2)"),
+            (
+                "CUNUMBR=050,PATH=01,SHARED=N,UNIT=3880",
+                "CUNUMBR=050,PATH=01,SHARED=N,UNIT=3990",
+            ),
+            ("ADDRESS=(150,1),UNIT=3350", "ADDRESS=(150,1),UNIT=3380"),
+        ] {
+            assert!(iocp.contains(from), "{iocp}");
+            iocp = iocp.replace(from, to);
+        }
+        std::fs::write(path, iocp).unwrap();
+        power_on_reset(
+            &CpcDirectory::open(&a).unwrap(),
+            "default",
+            std::sync::mpsc::channel().0,
+        )
+    };
+    // What a power-on reset says of the server, and its port.
+    let said = |devices: &str, switched: bool| {
+        let on = reset(devices, switched).unwrap();
+        let notes: Vec<String> = on.notes.iter().map(ToString::to_string).collect();
+        let server = notes.iter().find(|n| n.starts_with("FE0111I")).unwrap();
+        let (port, text) = server
+            .strip_prefix("FE0111I device server on 127.0.0.1:")
+            .and_then(|s| s.split_once(": "))
+            .unwrap();
+        let left: Vec<String> = notes
+            .iter()
+            .filter(|n| n.starts_with("FE0122W"))
+            .cloned()
+            .collect();
+        (on, port.to_string(), text.to_string(), left)
+    };
+    let warning = |n: &str, why: &str| {
+        format!("FE0122W device {n}: in `devices` of [device-server], but not served: {why}")
+    };
+
+    // Without the key both are served, as before there was one.
+    let (on, _, text, left) = said("", true);
+    assert_eq!((text.as_str(), left.len()), ("drives 140, 150", 0));
+    drop(on);
+
+    // Each alone; the other, and a number that is nowhere, are refused in
+    // the same words.
+    for (listed, other, unit) in [("150", "140", "3350"), ("140", "150", "3380")] {
+        let (on, port, text, left) = said(&format!("devices = [\"{listed}\"]"), true);
+        assert_eq!((text, left.len()), (format!("drives {listed}"), 0));
+        for asked in [other, "17F"] {
+            cpc(
+                &b,
+                "TB",
+                "",
+                unit,
+                &format!(
+                    "[device.\"140\"]\nbackend = \"ckd-remote\"\n\
+                     server = \"127.0.0.1:{port}\"\ndevice = \"{asked}\"\n"
+                ),
+            );
+            let e = power_on_reset(
+                &CpcDirectory::open(&b).unwrap(),
+                "default",
+                std::sync::mpsc::channel().0,
+            )
+            .err()
+            .unwrap();
+            assert!(e.ends_with(&format!("device {asked} is not served")), "{e}");
+        }
+        drop(on);
+    }
+
+    // Nothing that is listed can be served, for four reasons: then 150 on
+    // its 3990 is not served either.
+    let (on, _, text, left) = said("devices = [\"140\", \"141\", \"00c\", \"154\"]", false);
+    assert_eq!(
+        text,
+        "no drive to serve (none that `devices` of [device-server] in cpc.toml lists can be \
+         served)"
+    );
+    assert_eq!(
+        left,
+        [
+            warning("00C", "a 2540R is no disk"),
+            warning(
+                "140",
+                "its storage control has no channel-switch feature (`features` of \
+                 [control-unit.\"040\"] in cpc.toml)"
+            ),
+            warning("141", "not attached"),
+            warning("154", "not in the IOCDS A0"),
+        ]
+    );
+    drop(on);
+
+    // An empty list serves none.
+    let (on, _, text, left) = said("devices = []", true);
+    assert_eq!(
+        text,
+        "no drive to serve (`devices` of [device-server] in cpc.toml is empty)"
+    );
+    assert!(left.is_empty(), "{left:?}");
+    drop(on);
+
+    // An entry that is no device number is refused.
+    let e = reset("devices = [\"USER00\"]", true).err().unwrap();
+    assert!(e.contains("\"USER00\" is not 000 to FFF"), "{e}");
     let _ = std::fs::remove_dir_all(&base);
 }
 

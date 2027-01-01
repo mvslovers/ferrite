@@ -1516,7 +1516,8 @@ a reservation through one is seen at the others (below).
 backend `ckd-remote` in its `emio.toml`, a 3370 with `fba-remote`
 ([configuration](configuration.md)). A drive is served when its storage
 control has a channel-switch feature, or is a 3990; of the FBA drives only
-the 3370 has one (below). `ferrite import hercules` puts a served 3380 on a
+the 3370 has one (below). `devices` in `[device-server]` names the only
+drives to serve. `ferrite import hercules` puts a served 3380 on a
 3990 unless `cu=` says otherwise: the model is the server's image, and the
 3990 attaches every 3380 model (a 3880 the larger ones only with a feature,
 which a Hercules configuration does not name). The CPC that has the image

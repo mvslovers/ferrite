@@ -3036,17 +3036,23 @@ struct Servable {
 /// that may be served (those with a channel-switch feature of their
 /// storage control, and a 3990's; a 3370's, D213), on a thread of its own
 /// that takes
-/// each client on a thread; the text of FE0111I. A client's beginning and
-/// end are told through `reports` (FE0217I).
+/// each client on a thread; the text of FE0111I, and the drives served.
+/// With `only`, the list of `devices`, no other drive is served, also when
+/// that leaves none (D274). A client's beginning and end are told through
+/// `reports` (FE0217I).
 fn device_server(
     server: &ferrite_se::config::DeviceServer,
+    only: Option<&BTreeSet<u16>>,
     servable: Vec<Servable>,
     controls: &BTreeMap<u16, Arc<ferrite_ccw::ControlUnit>>,
     signal: &shared::Signal,
     reports: &Sender<Input>,
-) -> Result<String, String> {
+) -> Result<(String, BTreeSet<u16>), String> {
     let mut drives = shared::Drives::new();
     for s in servable {
+        if only.is_some_and(|only| !only.contains(&s.number)) {
+            continue;
+        }
         let Some(unit) = s.control.and_then(|c| controls.get(&c)) else {
             continue;
         };
@@ -3060,14 +3066,24 @@ fn device_server(
         TcpListener::bind(&at).map_err(|e| format!("cpc.toml: [device-server] {at}: {e}"))?;
     // The port the system chose for port 0.
     let at = listener.local_addr().map_or(at, |a| a.to_string());
-    let numbers: Vec<String> = drives.keys().map(|n| format!("{n:03X}")).collect();
-    let text = if numbers.is_empty() {
-        format!(
+    let served: BTreeSet<u16> = drives.keys().copied().collect();
+    let numbers: Vec<String> = served.iter().map(|n| format!("{n:03X}")).collect();
+    let text = match only {
+        _ if !numbers.is_empty() => {
+            format!("device server on {at}: drives {}", numbers.join(", "))
+        }
+        Some(only) if only.is_empty() => format!(
+            "device server on {at}: no drive to serve (`devices` of [device-server] in \
+             cpc.toml is empty)"
+        ),
+        Some(_) => format!(
+            "device server on {at}: no drive to serve (none that `devices` of \
+             [device-server] in cpc.toml lists can be served)"
+        ),
+        None => format!(
             "device server on {at}: no drive to serve (a drive is served with a \
              channel-switch feature of its storage control, or on a 3990)"
-        )
-    } else {
-        format!("device server on {at}: drives {}", numbers.join(", "))
+        ),
     };
     let drives = Arc::new(drives);
     let to = reports.clone();
@@ -3092,7 +3108,7 @@ fn device_server(
             }
         })
         .map_err(|e| format!("device server: {e}"))?;
-    Ok(text)
+    Ok((text, served))
 }
 
 /// A drive of another CPC (D135): connected to `server`, told `Hello` for
@@ -4744,6 +4760,11 @@ pub fn power_on_reset_with(
             .map_err(|e| format!("cpc.toml: control unit {cu:03X}: {e}"))
     };
     let backends = dir.emio.devices()?;
+    // The drives to serve to other CPCs, if `cpc.toml` lists them (D274).
+    let listed = match &dir.cpc.device_server {
+        Some(server) => server.drives()?,
+        None => None,
+    };
     // Before a print or punch file is made.
     volumes_there(dir, &iocds, &backends)?;
     directories_there(dir, &iocds, &backends)?;
@@ -6042,14 +6063,22 @@ pub fn power_on_reset_with(
     notes.extend(entries::left_over(dir, slot, &iocds, &backends));
     // The device server of this CPC's drives (D135).
     if let Some(server) = &dir.cpc.device_server {
-        let served = device_server(
+        let (text, served) = device_server(
             server,
+            listed.as_ref(),
             servable.into_inner(),
             &controls,
             &io_signal,
             &notices,
         )?;
-        notes.push(Message::info(number::DEVICE_SERVER, served));
+        notes.push(Message::info(number::DEVICE_SERVER, text));
+        let left_out: Vec<u16> = listed.iter().flatten().copied().collect();
+        notes.extend(
+            left_out
+                .into_iter()
+                .filter(|n| !served.contains(n))
+                .map(|n| entries::not_served(n, slot, &iocds, &backends, &unattached)),
+        );
     }
     // A ctca of emio.toml for a device that is no adapter.
     if let Some(n) = ctcas.keys().next() {

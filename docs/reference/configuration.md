@@ -57,15 +57,28 @@ only the 3370 is served, the others having one path. Another CPC reaches a
 CKD drive with the backend `ckd-remote` of its `emio.toml`, a 3370 with
 `fba-remote`. The protocol is Ferrite's own: neither a Hercules client nor
 a Hercules server can take part. FE0111I names the address and the drives
-served.
+served. `devices` names the only drives to serve; without it every drive
+that can be served is.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `port` | integer | `3990` | The TCP port; `0`: a free port the system chooses |
 | `bind` | string | `127.0.0.1` | The address to bind to |
+| `devices` | list of strings | none: every drive that can be served | The device numbers of the only drives to serve, as the IOCP source has them, in hexadecimal: `["154", "190"]`. `[]` serves none |
+
+`devices` takes drives out and adds none: a drive listed still needs the
+channel-switch feature or the 3990. One that cannot be served is told with
+the reason (FE0122W), and the CPC starts without serving it, as one list
+may be for several IOCDSs. If none of the list can be served, none is. An
+entry that is not 000 to FFF, or a number given twice (`54` and `054` are
+one number), is refused at the power-on reset. A disk on several channels
+is listed by its device number, not by another of its addresses. Another
+CPC that asks for a drive left out gets the same answer as for one that
+does not exist.
 
 There is no authentication: whoever reaches the port reads and writes
-every drive served. With the default address only the host's own
+every drive served. So name the drives in `devices`: a disk added to the
+CPC later is then not served until you add it there. With the default address only the host's own
 processes reach it. An address beyond the host gives that access to
 everyone who reaches the address, so bind it only on a network you
 trust.
@@ -176,7 +189,8 @@ A channel-switch feature makes Device Reserve, Device Release and, on the
 3880, Unconditional Reserve accepted instead of rejected
 ([devices](devices.md#dasd)). The 3990 accepts them without a feature. A
 drive whose storage control has a channel-switch feature, and a 3990's
-drive, is served by `[device-server]`. The 3380's attachment features are
+drive, is served by `[device-server]`, unless its `devices` leaves the
+drive out. The 3380's attachment features are
 no channel switch. They choose the models the 3880 takes, its Sense ID,
 Read Device Characteristics and, with feature 3005, Set File Mask's access
 authorization ([devices](devices.md#dasd)). The speed matching buffer,

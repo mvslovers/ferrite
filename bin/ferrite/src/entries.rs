@@ -2,6 +2,8 @@
 //! reset: an entry whose device no IOCDS has (FE0121W), a punch or a
 //! printer of the IOCDS that no entry gives a file (FE0104W), and an entry
 //! of a reader's or a punch's TCP port for a device that is none (FE0104W).
+//! And the drives that `[device-server]` of `cpc.toml` lists and that are
+//! not served (FE0122W).
 //!
 //! One `emio.toml` serves all the IOCDSs of a CPC. So an entry whose
 //! device is not in the IOCDS of this power-on reset, but in another
@@ -176,6 +178,60 @@ pub fn no_deck(
         ));
     }
     messages
+}
+
+/// FE0122W for device `n`, which `devices` of `[device-server]` lists and
+/// the device server does not serve, with the reason (D274). The list takes
+/// drives out and gives none a path to another CPC: that is the storage
+/// control's, a channel-switch feature or a 3990.
+pub fn not_served(
+    n: u16,
+    slot: &str,
+    iocds: &Iocds,
+    backends: &BTreeMap<u16, Backend>,
+    unattached: &BTreeMap<u16, String>,
+) -> Message {
+    let why = match iocds.devices.iter().find(|d| d.number == n) {
+        None => match iocds
+            .devices
+            .iter()
+            .find(|d| d.address == Some(n) || d.alternates.contains(&n))
+        {
+            Some(d) => format!(
+                "an address of device {:03X}, whose number belongs here",
+                d.number
+            ),
+            None => format!("not in the IOCDS {slot}"),
+        },
+        Some(_) if unattached.contains_key(&n) => "not attached".into(),
+        Some(d) => match (d.unit.as_str(), backends.get(&n)) {
+            (_, Some(Backend::CkdRemote { .. } | Backend::FbaRemote { .. })) => {
+                "a drive of another CPC, which serves it itself".into()
+            }
+            ("0671" | "3310" | "9332" | "9335" | "9336", _) => crate::one_path(&d.unit).into(),
+            (
+                "2314" | "2319" | "3330" | "3333" | "3340" | "3344" | "3350" | "3370" | "3375"
+                | "3380" | "3390",
+                _,
+            ) => {
+                let units: Vec<String> = d
+                    .control_units
+                    .iter()
+                    .map(|cu| format!("[control-unit.\"{cu:03X}\"]"))
+                    .collect();
+                format!(
+                    "its storage control has no channel-switch feature (`features` of {} in \
+                     cpc.toml)",
+                    units.join(" or ")
+                )
+            }
+            (unit, _) => format!("a {unit} is no disk"),
+        },
+    };
+    Message::warning(
+        number::NOT_SERVED,
+        format!("device {n:03X}: in `devices` of [device-server], but not served: {why}"),
+    )
 }
 
 /// `device 155`, or `devices 155, 160-162`.

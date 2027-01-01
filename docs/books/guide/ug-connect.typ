@@ -352,9 +352,10 @@ the connections is not encrypted.
       #cmd("JOB") statement, those of the releases are in public documents too.],
     [Support Element], [Nothing without the token. With it, everything: the CPC, its
       configuration and its console.],
-    [device server], [Reading and writing of each disk that it serves. These are all disks
-      of a control unit with a channel switch, and all disks on a 3990, volumes of the
-      system among them (@ug-media-shared).],
+    [device server], [Reading and writing of each disk that it serves. These are the
+      disks that #cmd("devices") names. Without it they are all disks of a control unit
+      with a channel switch, and all disks on a 3990, volumes of the system among them
+      (@ug-media-shared).],
     [NJE line], [The place of your partner, for anybody who knows the two names of the line,
       and those of the release are public: files, jobs, commands and messages from a node that
       your system trusts.],

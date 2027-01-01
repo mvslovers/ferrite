@@ -100,6 +100,9 @@ pub mod number {
     /// Entries of `emio.toml` for devices that no IOCDS of the CPC has, or
     /// that the IOCDS as built lacks and its source has (W).
     pub const ENTRY_LEFT_OVER: u16 = 121;
+    /// A drive that `devices` of `[device-server]` lists and the device
+    /// server does not serve, and why (W, D274).
+    pub const NOT_SERVED: u16 = 122;
 
     /// The CPC is up, with its TN3270 port and displays (I).
     pub const UP: u16 = 201;
@@ -387,7 +390,7 @@ pub mod number {
     pub const NOT_ON_IPV6: u16 = 847;
 
     /// All numbers, for the test that they differ.
-    pub const ALL: [u16; 132] = [
+    pub const ALL: [u16; 133] = [
         FAILED,
         IOCP,
         NO_PATH,
@@ -410,6 +413,7 @@ pub mod number {
         IOCDS_UNREADABLE,
         IOCDS_NO_SOURCE,
         ENTRY_LEFT_OVER,
+        NOT_SERVED,
         UP,
         SOCKET_READER,
         INTEGRATED,

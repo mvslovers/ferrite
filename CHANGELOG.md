@@ -3,6 +3,17 @@
 What is new in each version of Ferrite, the latest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `devices` in `[device-server]` of `cpc.toml` names the only disks that a CPC
+  serves to other CPCs, as `devices = ["154"]`. Without it every disk that can
+  be served is, as before: also one that you did not mean, such as MVS/CE's
+  `PUB001` at 190 on its 3990. FE0122W names a disk of the list that is not
+  served, and why.
+  ([The reference](docs/reference/configuration.md#device-server))
+
 ## [1.2.2] - 2027-01-02
 
 A repair for VM. It concerns you if your CPC has the facility `cp-assist` under

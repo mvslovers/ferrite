@@ -757,10 +757,11 @@ So far the two know nothing of each other. As with real machines, there are two 
 
 *A disk that both can reach.* One CPC owns the disk and serves it to the other over TCP/IP. In the example MVSCE has
 the disk #cmd("USER00") of @ug-own-disk at 154. Three things are needed. MVSCE gets a server and, as on the real machine, a
-control unit with a channel switch, in #cmd("cpc.toml"):
+control unit with a channel switch, in #cmd("cpc.toml"). #cmd("devices") names the disk, so that no other is served:
 
 #screen("[device-server]
 port = 3990
+devices = [\"154\"]
 
 [control-unit.\"014\"]
 features = [\"two-channel-switch-pair\"]")

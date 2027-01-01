@@ -813,6 +813,7 @@ its own.]
 
   #screen("[device-server]
 port = 3990
+devices = [\"154\"]
 
 [control-unit.\"014\"]
 features = [\"two-channel-switch-pair\"]")
@@ -822,11 +823,13 @@ features = [\"two-channel-switch-pair\"]")
   channels, and Ferrite serves only disks that could have been shared. The number
   #cmd("014") is that of the control unit in the IOCP source.
 
-  All disks of the control unit are served, which is why #cmd("USER00") has one of its
-  own. A 3990 needs no feature to be connected to several channels, so its disks are
-  always served. With MVS/CE that is #cmd("PUB001") at 190. #cmd("FE0111I") names all
-  disks that are served when the CPC starts. Look at this message, since whoever
-  reaches the port can write to them.
+  #cmd("devices") names the disks to serve, here #cmd("USER00") alone. Do not leave it
+  out: without it all disks are served that could have been shared. These are all disks of a
+  control unit with the feature, and all disks on a 3990, which needs no feature to be
+  connected to several channels. With MVS/CE #cmd("PUB001") at 190 is such a disk.
+  #cmd("FE0111I") names the disks that are served when the CPC starts. Look at this
+  message, since whoever reaches the port can write to them. #cmd("FE0122W") names a disk
+  of your list that is not served, and why.
 
 + Give TWO the same drive in its IOCP source, as in @ug-own-disk, and build it.
 
