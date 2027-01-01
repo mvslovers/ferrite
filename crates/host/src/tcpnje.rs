@@ -501,8 +501,8 @@ fn calls(
 
 /// Reads the control record of a connection that came, on a thread of
 /// its own, and hands the connection on with it.
-fn opening(stream: TcpStream, from: SocketAddr, stay: Stay, tx: Sender<Message>) {
-    thread::spawn(move || {
+fn opening(stream: TcpStream, from: SocketAddr, stay: Stay, tx: Sender<Message>) -> io::Result<()> {
+    listen::start("tcpnje opening", move || {
         let _ = stream.set_nonblocking(false);
         let mut b = [0u8; CONTROL];
         let mut first = stay.first(&stream, Instant::now() + OPEN_WAIT);
@@ -517,7 +517,7 @@ fn opening(stream: TcpStream, from: SocketAddr, stay: Stay, tx: Sender<Message>)
             }
             None => drop(stream),
         }
-    });
+    })
 }
 
 /// The station's thread: the station, the guest's line, the connection.
@@ -663,11 +663,13 @@ impl<N: Fn(Note)> Far<N> {
                             continue;
                         }
                     };
-                    self.failures.over();
                     if let Some(c) = closed {
                         (self.note)(Note::Silent(c.from, c.why()));
                     }
-                    opening(stream, from, stay, self.tx.clone());
+                    match opening(stream, from, stay, self.tx.clone()) {
+                        Ok(()) => self.failures.over(),
+                        Err(e) => self.not_accepted(&e),
+                    }
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                 Err(e) if listen::of_one(&e) => {}
@@ -911,7 +913,12 @@ impl<N: Fn(Note)> Far<N> {
             (Ok(reading), Ok(ending)) => {
                 let held = Held::new(ending, MOST, STUCK);
                 self.shared.connected(Some(Arc::clone(&held)));
-                thread::spawn(move || blocks(reading, n, &held, &tx));
+                let lost = tx.clone();
+                let read = listen::start("tcpnje reader", move || blocks(reading, n, &held, &tx));
+                // Nobody would read it.
+                if let Err(e) = read {
+                    let _ = lost.send(Message::Lost(n, e.to_string()));
+                }
             }
             // Nobody would read it.
             (Err(e), _) | (_, Err(e)) => {
@@ -986,13 +993,17 @@ impl<N: Fn(Note)> Far<N> {
                 Action::Connect => {
                     self.attempt += 1;
                     let (n, e, tx) = (self.attempt, self.endpoint, self.tx.clone());
-                    thread::spawn(move || {
+                    let failed = tx.clone();
+                    let called = listen::start("tcpnje call", move || {
                         let m = match open(&e) {
                             Ok(stream) => Message::Opened(n, stream),
                             Err((why, nak)) => Message::Failed(n, why, nak),
                         };
                         let _ = tx.send(m);
                     });
+                    if let Err(e) = called {
+                        let _ = failed.send(Message::Failed(n, e.to_string(), None));
+                    }
                 }
                 Action::Close => {
                     self.broken = None;

@@ -72,13 +72,28 @@ impl Door {
     }
 
     /// The host gave the last connection and cannot hold it, as without a
-    /// free file descriptor: it is closed, and told as one not accepted.
+    /// free file descriptor or a thread: it is closed, and told as one not accepted.
     pub fn failed(&mut self, e: &io::Error) {
         self.failed = true;
         if let Some(text) = self.failures.text(e) {
             (self.tell)(text);
         }
     }
+}
+
+/// Does `work` on a thread of its own, called `name`. Not
+/// [`std::thread::spawn`], which panics without a thread: in the thread that
+/// accepts connections that would end the port.
+///
+/// # Errors
+///
+/// The host's, if it gives no thread. `work` is dropped then, and the
+/// connection with it.
+pub fn start(name: &str, work: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    thread::Builder::new()
+        .name(name.into())
+        .spawn(work)
+        .map(drop)
 }
 
 /// The errors of a listener that gives no connection: told once until it gives

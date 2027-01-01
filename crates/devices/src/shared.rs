@@ -581,7 +581,7 @@ impl Served {
         let notifier = {
             let (unit, address, writer) =
                 (Arc::clone(&self.unit), self.address, Arc::clone(&writer));
-            std::thread::spawn(move || {
+            std::thread::Builder::new().spawn(move || {
                 while rx.recv().is_ok() {
                     let status = unit
                         .device(address)
@@ -592,6 +592,10 @@ impl Served {
                     }
                 }
             })
+        };
+        // Without a thread the client goes, and its place is free again.
+        let Ok(notifier) = notifier else {
+            return self.gone(interface);
         };
         let mut reader = reader;
         while let Ok(request) = Request::read(&mut reader) {

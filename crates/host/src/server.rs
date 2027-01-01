@@ -24,7 +24,7 @@ use ferrite_devices::ds3270::{
 };
 
 use crate::linecon::{self, LineConsole};
-use crate::listen::Door;
+use crate::listen::{self, Door};
 use crate::menu::{self, Choice};
 use crate::outbox::{self, Unread, outbox};
 use crate::room::{MOST, Room, Stay};
@@ -755,9 +755,12 @@ pub fn serve<T: From<Event> + Send + 'static>(
             };
             let registry = Arc::clone(&registry);
             let (events, at) = (events.clone(), at.clone());
-            thread::spawn(move || {
+            let served = listen::start("tn3270 session", move || {
                 let _ = session(stream, stay, &at, &registry, &events);
             });
+            if let Err(e) = served {
+                door.failed(&e);
+            }
         }
     })
 }

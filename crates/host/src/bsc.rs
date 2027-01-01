@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use ferrite_devices::ibm2703::{Call, Line};
 
-use crate::listen::Door;
+use crate::listen::{self, Door};
 
 /// How long a leased line waits before it calls its other end again.
 pub const RETRY: Duration = Duration::from_secs(1);
@@ -119,9 +119,9 @@ pub fn carry(call: Call, stream: TcpStream) {
         return;
     };
     let call = Arc::new(call);
-    let sending = Arc::clone(&call);
+    let (sending, ending) = (Arc::clone(&call), Arc::clone(&call));
     let mut writing = stream;
-    thread::spawn(move || {
+    let started = listen::start("line sender", move || {
         loop {
             let sent = sending.wait(Duration::from_millis(500));
             // A connection that cannot be written ends its read too, which
@@ -136,22 +136,28 @@ pub fn carry(call: Call, stream: TcpStream) {
             }
         }
     });
-    thread::spawn(move || {
-        let mut buf = [0u8; 4096];
-        loop {
-            match reading.read(&mut buf) {
-                Ok(0) | Err(_) => {
-                    // The other end hung up (or this side did: then the
-                    // call is over already and this does nothing).
-                    call.end();
-                    return;
-                }
-                Ok(n) => {
-                    call.receive(&buf[..n]);
+    let started = started.and_then(|()| {
+        listen::start("line receiver", move || {
+            let mut buf = [0u8; 4096];
+            loop {
+                match reading.read(&mut buf) {
+                    Ok(0) | Err(_) => {
+                        // The other end hung up (or this side did: then the
+                        // call is over already and this does nothing).
+                        call.end();
+                        return;
+                    }
+                    Ok(n) => {
+                        call.receive(&buf[..n]);
+                    }
                 }
             }
-        }
+        })
     });
+    // Without a thread the other end is hung up.
+    if started.is_err() {
+        ending.end();
+    }
 }
 
 #[cfg(test)]

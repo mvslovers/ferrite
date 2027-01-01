@@ -596,24 +596,24 @@ fn not_accepted(listener: &TcpListener, e: &io::Error) -> Message {
 /// Serves each connection to `listener` on a thread of its own.
 fn accept(listener: &TcpListener, se: &Arc<Se>, http: &Arc<http::Http>) {
     let mut told: Option<std::time::Instant> = None;
-    // It was told, and no connection came since.
+    // It was told, and no connection was served since.
     let mut lasts = false;
+    let mut tell = |lasts: &mut bool, e: &io::Error| {
+        if !*lasts && told.is_none_or(|t| t.elapsed() >= TOLD_EVERY) {
+            *lasts = true;
+            told = Some(std::time::Instant::now());
+            se.say_hardware(cpc::message(&not_accepted(listener, e)));
+        }
+    };
     loop {
         let stream = match listen::accept(listener) {
-            Ok(stream) => {
-                lasts = false;
-                stream
-            }
+            Ok(stream) => stream,
             Err(e) => {
                 // One client that went before it was accepted is no reason to
                 // wait; another error can last, as without a free file
                 // descriptor.
                 if !listen::of_one(&e) {
-                    if !lasts && told.is_none_or(|t| t.elapsed() >= TOLD_EVERY) {
-                        lasts = true;
-                        told = Some(std::time::Instant::now());
-                        se.say_hardware(cpc::message(&not_accepted(listener, &e)));
-                    }
+                    tell(&mut lasts, &e);
                     std::thread::sleep(ACCEPT_PAUSE);
                 }
                 continue;
@@ -621,9 +621,14 @@ fn accept(listener: &TcpListener, se: &Arc<Se>, http: &Arc<http::Http>) {
         };
         let se = Arc::clone(se);
         let http = Arc::clone(http);
-        let _ = std::thread::Builder::new()
+        let served = std::thread::Builder::new()
             .name("se-connection".into())
             .spawn(move || http.connection(&se, stream.into()));
+        match served {
+            Ok(_) => lasts = false,
+            // The connection is closed.
+            Err(e) => tell(&mut lasts, &e),
+        }
     }
 }
 
