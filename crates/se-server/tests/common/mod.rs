@@ -134,6 +134,8 @@ pub struct Fake {
     pub slow: Mutex<(Duration, Duration)>,
     pub orders: Mutex<Vec<OrderKind>>,
     pub later: AtomicBool,
+    /// How long the reply to a start takes, and whether it is a refusal.
+    pub start: Mutex<(Duration, bool)>,
     pub drop_next: AtomicBool,
     /// Its CPU was started since its last status, which says stopped: the
     /// alters of storage and keys are refused.
@@ -323,6 +325,7 @@ impl Fake {
             slow: Mutex::new((Duration::ZERO, Duration::ZERO)),
             orders: Mutex::new(Vec::new()),
             later: AtomicBool::new(false),
+            start: Mutex::default(),
             drop_next: AtomicBool::new(false),
             started_since: AtomicBool::new(false),
             dir: Mutex::new(None),
@@ -418,6 +421,14 @@ impl control::Cpc for Fake {
                 });
             }
             OrderKind::Start { .. } => {
+                let (time, refused) = *self.start.lock().unwrap();
+                thread::sleep(time);
+                if refused {
+                    return Err(Refused {
+                        id: order.id,
+                        text: "not now".into(),
+                    });
+                }
                 self.cpu.lock().unwrap().state = State::Operating;
                 self.report(Report::Running);
                 done(Vec::new())

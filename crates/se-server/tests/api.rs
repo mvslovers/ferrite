@@ -2763,6 +2763,35 @@ fn what_else_ends_the_wait_of_a_load() {
     assert_eq!(loads(&fake), 0);
 }
 
+/// A client that comes while a start is out at the CPC: the load waits for
+/// the CPC's reply. Done, the start has ended the wait; refused, it has
+/// not, and the load begins.
+#[test]
+fn a_start_that_is_out_holds_the_load() {
+    for refused in [false, true] {
+        let (se, fake) = se_with_display(&format!("waits-start-{refused}"));
+        let job = waits(&se);
+        *fake.start.lock().unwrap() = (Duration::from_millis(600), refused);
+        let state = thread::scope(|s| {
+            let start = s.spawn(|| {
+                let at = "/api/v1/cpcs/TEST/images/TEST/start";
+                se.post(at, &json!({"cpu": 0})).status()
+            });
+            thread::sleep(Duration::from_millis(100));
+            client(&fake, true);
+            thread::sleep(Duration::from_millis(300));
+            assert!(!start.is_finished());
+            assert_eq!(loads(&fake), 0);
+            let now = se.get(&format!("/api/v1/jobs/{job}")).body;
+            assert_eq!(now["state"], "running", "{now}");
+            assert_eq!(start.join().unwrap(), if refused { 409 } else { 200 });
+            se.ended(&job)["state"].clone()
+        });
+        assert_eq!(state, if refused { "succeeded" } else { "cancelled" });
+        assert_eq!(loads(&fake), usize::from(refused));
+    }
+}
+
 /// A device that no client connects to: refused before the power-on
 /// reset where `emio.toml` tells, else once the CPC has its devices.
 #[test]

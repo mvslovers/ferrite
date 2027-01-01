@@ -578,6 +578,10 @@ pub(crate) struct State {
     /// A CPU was started while it waited, which ends the wait also where
     /// the CPU no longer runs.
     wait_overtaken: bool,
+    /// The starts and restarts that are out at the CPC: until their
+    /// replies the wait decides nothing, neither for a client nor that it
+    /// has ended, as the CPC may refuse them.
+    starts_out: u32,
     /// Counts the CPCs held, so that the events of one let go change
     /// nothing.
     generation: u64,
@@ -627,6 +631,7 @@ impl State {
             busy_job: None,
             waiting: None,
             wait_overtaken: false,
+            starts_out: 0,
             generation: 0,
             pending: image::Pending::default(),
             rates: image::Rates::default(),

@@ -208,8 +208,9 @@ impl Se {
         disruptive: bool,
     ) -> Result<Image, Problem> {
         self.refresh();
+        let starts = matches!(order, CpuOrder::Start | CpuOrder::Restart);
         let (cpc, kind) = {
-            let s = self.state();
+            let mut s = self.state();
             if disruptive && let Some(busy) = &s.busy_job {
                 return Err(self.busy(busy));
             }
@@ -246,10 +247,20 @@ impl Se {
                 CpuOrder::Reset { clear } => OrderKind::Reset { clear },
                 CpuOrder::Rate(rate) => OrderKind::Rate { cpu: named, rate },
             };
+            // So that the load of an activation that waits does not come in
+            // between, over what the start begins.
+            s.starts_out += u32::from(starts);
             (cpc, kind)
         };
         let id = self.next_order();
-        let reply = self.give(&*cpc, id, kind.clone())?;
+        let reply = self.give(&*cpc, id, kind.clone());
+        if starts {
+            // One that the CPC refuses leaves the load waiting.
+            let mut s = self.state();
+            s.starts_out -= 1;
+            s.wait_overtaken |= reply.is_ok() && s.waiting.is_some();
+        }
+        let reply = reply?;
         let (messages, pending) = match reply {
             ReplyKind::Done { messages, pending } => (messages, pending),
             other => {
@@ -263,9 +274,6 @@ impl Se {
         }
         {
             let mut s = self.state();
-            if matches!(order, CpuOrder::Start | CpuOrder::Restart) && s.waiting.is_some() {
-                s.wait_overtaken = true;
-            }
             s.pending.given(id, &pending);
             s.mark_pending();
         }

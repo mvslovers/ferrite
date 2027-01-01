@@ -558,7 +558,10 @@ impl ResetProfile {
         let Some(text) = &self.load_waits_for else {
             return Ok(None);
         };
-        device_number(text).map(Some).ok_or_else(|| {
+        // `from_str_radix` takes a sign too.
+        let digits = text.bytes().all(|b| b.is_ascii_hexdigit());
+        let number = device_number(text).filter(|_| digits);
+        number.map(Some).ok_or_else(|| {
             format!("load_waits_for = {text:?}: not a device number, 000 to FFF hexadecimal")
         })
     }
@@ -2075,6 +2078,7 @@ port = 3505
             ),
             ("00E", "device 00E has the backend print-file"),
             ("1000", "not a device number"),
+            ("+10", "not a device number"),
             ("CONS", "not a device number"),
             ("", "not a device number"),
         ] {

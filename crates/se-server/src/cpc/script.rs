@@ -441,6 +441,8 @@ impl<'a> Task<'a> {
         // Its job has it now, for who waits for the job.
         self.se.jobs.told(&self.se.events, id, vec![m]);
         self.progress(&format!("waiting for a client on {device:03X}"));
+        let mut took = false;
+        let mut started = false;
         let arrived = loop {
             let next = Instant::now().checked_add(wait::LOOK);
             let waited = self
@@ -453,9 +455,15 @@ impl<'a> Task<'a> {
             match look() {
                 Ok((_, there)) => {
                     // A start is no disruptive operation: the SE takes it
-                    // while the load waits.
-                    let s = self.se.state();
-                    if there || s.wait_overtaken || s.system_operating() {
+                    // while the load waits. Until the CPC has replied to
+                    // one, it is open who has the system.
+                    let mut s = self.se.state();
+                    started = s.wait_overtaken || s.system_operating();
+                    if s.starts_out == 0 && (there || started) {
+                        took = s.waiting.as_ref() == Some(id);
+                        if took {
+                            s.waiting = None;
+                        }
                         break Ok(there);
                     }
                 }
@@ -463,13 +471,12 @@ impl<'a> Task<'a> {
             }
         };
         let mut s = self.se.state();
-        let took = s.waiting.as_ref() == Some(id);
-        if took {
+        if s.waiting.as_ref() == Some(id) {
             s.waiting = None;
+            took = true;
         }
         // From here on it is a load, which cannot be cancelled.
         let cancelled = self.se.jobs.end_cancel(id);
-        let started = s.wait_overtaken || s.system_operating();
         drop(s);
         if !took {
             // The load that took its place has said so.
