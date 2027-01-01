@@ -117,7 +117,7 @@ and a CPC not loaded are not up.
 | `quit force` | ends | ends |
 | Ctrl-C (the window's key, or SIGINT) | does not end the run (FE0222W) | ends (FE0223I) |
 | SIGTERM, SIGHUP, SIGQUIT (Ctrl-\ with `--plain` on a terminal) | end as `quit force` (FE0223I) | the same |
-| The end of standard input (`--plain`) | the run goes on while a CPU runs | ends when no CPU runs any more |
+| The end of standard input (`--plain`) | the run goes on while a CPU runs | ends when no CPU runs any more; goes on while the load at power-on waits for a client ([`load_waits_for`](configuration.md#profilesresetnametoml)) |
 
 During the end, the first further Ctrl-C or signal names the disk images
 not closed yet (FE0224W), and the end goes on. The next one ends the run
@@ -1033,6 +1033,27 @@ steps of its body (`text/plain`, the script named `of job N`) or of a file
 of the CPC directory (`{"file": ...}`: a relative path inside it, else
 422; not there, 404) as a job; steps that do not parse, or none at all,
 are 422.
+
+#### A load that waits for a client
+
+With [`load_waits_for`](configuration.md#profilesresetnametoml) in the reset
+profile, the job of an activation goes on after the power-on reset until a
+client is connected to that display. Its progress is `waiting for a client on
+010`, and its message FE0241I, which `ferritectl activate` shows, has the
+address and the LU name.
+
+- **A load takes its place.** `load` is not refused as `object-busy` here. The
+  activation's job ends as `cancelled`, FE0242I among its messages naming the
+  load's job. A load that is refused (a profile or a file not there, a device
+  not attached) leaves it waiting.
+- The job can be cancelled while it waits. The CPC is then reset, not loaded.
+  A power off ends it as it ends every job, and the start of one CPU
+  (`start` with `cpu`) ends the wait too.
+- The other disruptive operations, a start, restart or reset of the system
+  among them, are 409 `object-busy`, unlike `start`, `restart` and `reset` at
+  the prompt of `ferrite run`.
+- The wait is the SE's: when `ferrite se` ends, the wait ends, and the CPC
+  stays reset.
 
 A script runs in the SE, as `ferrite run`'s do (Scripts and Load
 scripts, below), with these differences:

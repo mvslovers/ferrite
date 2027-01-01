@@ -51,6 +51,7 @@ use std::time::Instant;
 use ferrite_command::console::{self as commands, Action, LoadOrder, Orders};
 use ferrite_command::message::number as said;
 use ferrite_command::script::{self, Replies, Script, Step};
+use ferrite_command::wait;
 use ferrite_control::{self as control, OrderKind, ReplyKind, Severity};
 use ferrite_se::config::{CpcDirectory, DEFAULT_LOAD};
 use ferrite_se_api::{
@@ -378,6 +379,109 @@ impl<'a> Task<'a> {
         // From now on its cancel ends the script.
         self.se.jobs.allow_cancel(&self.running.id);
         Ok(self.run(&script, mark, Some(&order.name), directory))
+    }
+
+    /// The load by `order` waits until a client is connected to `device`
+    /// (`load_waits_for` of the reset profile), for as long as it takes:
+    /// none, and the load follows; or how the activation ends. Its job can
+    /// be cancelled meanwhile, and a `load` takes its place
+    /// ([`Se::start_disruptive`]): whoever takes `waiting` under the
+    /// state's lock has ended the wait, so that there is one load at most.
+    fn wait_for_client(
+        &mut self,
+        device: u16,
+        order: &LoadOrder,
+    ) -> Result<Option<Ended>, Problem> {
+        let cannot = |why: &str| {
+            let m = wait::cannot(why);
+            Problem {
+                title: Some("The load cannot wait for a client".into()),
+                detail: Some(m.text),
+                message_id: Some(format!("FE{:04}E", m.number)),
+                ..Problem::default()
+            }
+        };
+        let look = || -> Result<(control::DeviceState, bool), Problem> {
+            let reply = self.se.ordered(OrderKind::Devices {
+                device: Some(device),
+            })?;
+            let ReplyKind::Devices(mut one) = reply else {
+                return Err(cannot(&format!("the CPC replied with {reply:?}")));
+            };
+            let state = one
+                .pop()
+                .ok_or_else(|| cannot(&format!("no device {device:03X}")))?;
+            let there = wait::arrived(&state).map_err(|why| cannot(&why))?;
+            Ok((state, there))
+        };
+        let (state, there) = look()?;
+        if there {
+            return Ok(None);
+        }
+        let id = &self.running.id;
+        let m = {
+            let mut s = self.se.state();
+            s.waiting = Some(id.clone());
+            self.se.jobs.allow_cancel(id);
+            let at = s.held.as_ref().and_then(|h| h.tn3270.clone());
+            message(&wait::waits(
+                &state,
+                &order.name,
+                at.as_deref(),
+                "a load loads at once, and the cancel of this job ends the wait",
+            ))
+        };
+        self.se.say(m.clone());
+        // Its job has it now, for who waits for the job.
+        self.se.jobs.told(&self.se.events, id, vec![m]);
+        self.progress(&format!("waiting for a client on {device:03X}"));
+        let arrived = loop {
+            let next = Instant::now().checked_add(wait::LOOK);
+            let waited = self
+                .se
+                .events
+                .wait_for(u64::MAX, &|_| false, next, &|| self.running.cancelled());
+            if matches!(waited, Waited::Ended) {
+                break Ok(false);
+            }
+            match look() {
+                Ok((_, there)) => {
+                    // A start is no disruptive operation: the SE takes it
+                    // while the load waits.
+                    if there || self.se.state().system_operating() {
+                        break Ok(there);
+                    }
+                }
+                Err(p) => break Err(p),
+            }
+        };
+        let mut s = self.se.state();
+        let took = s.waiting.as_ref() == Some(id);
+        if took {
+            s.waiting = None;
+        }
+        // From here on it is a load, which cannot be cancelled.
+        let cancelled = self.se.jobs.end_cancel(id);
+        let started = s.system_operating();
+        drop(s);
+        if !took {
+            // The load that took its place has said so.
+            return Ok(Some(Ended::Cancelled));
+        }
+        let (why, ended) = if cancelled {
+            let why = match self.why_ended() {
+                "a power off" => "the CPC is powered off",
+                why => why,
+            };
+            (why, Some(Ended::Cancelled))
+        } else if started {
+            ("a CPU was started", Some(Ended::Cancelled))
+        } else {
+            arrived?;
+            ("one is connected, the load begins", None)
+        };
+        self.tell(&wait::ended(device, why));
+        Ok(ended)
     }
 
     /// Why the script was ended: its job's cancel or a power off.
@@ -713,6 +817,24 @@ impl Se {
         })
     }
 
+    /// Whether the CPC can do the load `order`, as far as that shows
+    /// without doing it: the device it loads from is attached, or the
+    /// control file is there.
+    fn loadable(&self, directory: &CpcDirectory, order: &LoadOrder) -> Result<(), String> {
+        let n = match (&order.profile.address, &order.profile.ldipl) {
+            (Some(number), None) => u16::from_str_radix(number, 16)
+                .map_err(|_| format!("address {number:?} is not hexadecimal"))?,
+            (None, Some(control)) if directory.resolve(control).is_file() => return Ok(()),
+            (None, Some(control)) => return Err(format!("{control} is not there")),
+            _ => return Err("the load profile gives either address or ldipl".into()),
+        };
+        match self.ordered(OrderKind::Devices { device: Some(n) }) {
+            Ok(ReplyKind::Devices(all)) if all.iter().any(|d| d.attached) => Ok(()),
+            Ok(_) => Err(format!("the power-on reset did not attach device {n:03X}")),
+            Err(p) => Err(p.detail.unwrap_or_default()),
+        }
+    }
+
     /// The path of the CPC's image, the target of its jobs: a load, a
     /// script, a dump. Such a job names an image the CPC has.
     pub(super) fn image_target(&self) -> String {
@@ -722,7 +844,9 @@ impl Se {
 
     /// Starts the job `operation` on `target` if the CPC can take a
     /// disruptive job: 409 `object-busy` while one runs, `wrong-state`
-    /// where no CPC process serves; the CPC is busy with it.
+    /// where no CPC process serves; the CPC is busy with it. A load takes
+    /// the place of an activation whose load waits for a client: that job
+    /// ends, cancelled, and says so (FE0242I).
     fn start_disruptive(
         &self,
         operation: &str,
@@ -732,13 +856,33 @@ impl Se {
     ) -> Result<(Running, api::Job), Problem> {
         self.refresh();
         let mut s = self.state();
-        if let Some(busy) = &s.busy_job {
+        let waits = s.waiting.clone().filter(|w| {
+            operation == "load" && s.busy_job.as_ref() == Some(w) && !self.jobs.cancelling(w)
+        });
+        if let Some(busy) = &s.busy_job
+            && waits.is_none()
+        {
             return Err(self.busy(busy));
         }
         self.serving(&s)?;
         let (running, job) = self
             .jobs
             .start(&self.events, operation, target, origin, cancellable);
+        if let Some(waits) = waits {
+            s.waiting = None;
+            let m = message(&control::Message::info(
+                said::LOAD_WAIT_ENDED,
+                format!(
+                    "the load of job {waits} no longer waits for a client: the load of job {} \
+                     takes its place",
+                    running.id
+                ),
+            ));
+            self.say(m.clone());
+            self.jobs.told(&self.events, &waits, vec![m]);
+            self.jobs.interrupt(&waits);
+            self.events.wake();
+        }
         s.busy_job = Some(running.id.clone());
         self.publish_status(&s);
         Ok((running, job))
@@ -841,6 +985,14 @@ impl Se {
                 "a clear load clears what store status stores: store status goes with a \
                  normal load",
             ));
+        }
+        // It takes the place of a load that waits for a client only if it
+        // is one that can be done; else that one goes on waiting.
+        let waits = self.state().waiting.is_some();
+        if waits {
+            let at = if from.is_some() { "address" } else { "profile" };
+            self.loadable(&directory, &order)
+                .map_err(|e| member(at, format!("{e}; the load at power-on still waits")))?;
         }
         let (running, job) = self.start_disruptive("load", &self.image_target(), origin, false)?;
         self.spawn_task("load", running, move |_, task| {
@@ -960,6 +1112,13 @@ impl Se {
         let order = load
             .map(|name| Self::load_order(&directory, &name, "load", false))
             .transpose()?;
+        // The display whose client that load waits for.
+        let awaited = match &order {
+            Some(_) => reset_profile
+                .awaited_in(&directory.emio)
+                .map_err(|e| member("reset_profile", e))?,
+            None => None,
+        };
         // The images, looked at before the state's lock is taken.
         let there = self.images_there();
         self.refresh();
@@ -1023,6 +1182,11 @@ impl Se {
             };
             if task.running.cancelled() {
                 return Ok(Ended::Cancelled);
+            }
+            if let Some(device) = awaited
+                && let Some(ended) = task.wait_for_client(device, &order)?
+            {
+                return Ok(ended);
             }
             task.load(&directory, &order, None, false)
         })?;

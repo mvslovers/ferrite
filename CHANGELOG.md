@@ -3,6 +3,21 @@
 What is new in each version of Ferrite, the latest first. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The load at power-on can wait for a 3270 display. `load_waits_for = "010"` in
+  a reset profile loads once a client is connected to the display 010, so that
+  MVS finds its console and does not stop with the wait state code 007. The
+  message FE0241I says where to connect, and `load` loads at once. Without the
+  key nothing changes.
+
+### Changed
+
+- The SE API and `ferritectl devices` show a display as ready only once the
+  program can write to it, no longer while its client still negotiates.
+
 ## [1.2.2] - 2027-01-02
 
 A repair for VM. It concerns you if your CPC has the facility `cp-assist` under

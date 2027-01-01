@@ -570,6 +570,11 @@ pub(crate) struct State {
     last_reset: Option<LastReset>,
     /// The disruptive job in progress (D240 Q3).
     busy_job: Option<String>,
+    /// The activation whose load waits for a client (`load_waits_for`), by
+    /// its job. Who takes it under this lock has the wait alone: the
+    /// activation, once the client is there or it is cancelled, or a
+    /// `load`, whose job takes its place.
+    waiting: Option<String>,
     /// Counts the CPCs held, so that the events of one let go change
     /// nothing.
     generation: u64,
@@ -617,6 +622,7 @@ impl State {
             operated: false,
             last_reset: None,
             busy_job: None,
+            waiting: None,
             generation: 0,
             pending: image::Pending::default(),
             rates: image::Rates::default(),
@@ -1780,7 +1786,13 @@ impl Se {
             .jobs
             .get(id)
             .map_or_else(|| "a disruptive job".to_string(), |j| j.operation);
-        let way = if operation == "addImage" && self.jobs.cancellable(id) {
+        let way = if operation == "activate" && self.jobs.cancellable(id) {
+            format!(
+                "wait for its end, cancel it (DELETE {}/jobs/{id}), which ends its wait for a \
+                 client or its script, or power off, which ends it",
+                api::V1
+            )
+        } else if operation == "addImage" && self.jobs.cancellable(id) {
             format!(
                 "wait for its end, or cancel it while it fetches the release (DELETE {}/jobs/{id})",
                 api::V1
