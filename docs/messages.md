@@ -37,8 +37,8 @@ standard output. The numbers are defined in
 |---|---|
 | FE0101W, FE0101E | A message of the IOCP compiler, with its own identifier (`ICPnnnI`) |
 | FE0102W | A device without an S/370 path (no path with a channel number), not attached |
-| FE0103W | A device of a type not modelled yet, not attached |
-| FE0104W | A device without its volume or backend in `emio.toml`, not attached; a 2703 line without its terminal (a BSC line without its other end) is attached, and no call comes; a card punch or a printer (2540P, 3525, 1403, 3211, 3287) without its `punch-file`, `socket-punch` or `print-file` is attached and works, and what it punches or prints is lost; an entry with another backend is named, as is a `socket-reader` or `socket-punch` whose device is no card reader or punch, but not one of a type not modelled, which FE0103W names |
+| FE0103W | A device of a type not modelled yet, not attached; so is a 3203 of a model other than 4 and 5, or on a control unit that is not a 3203 |
+| FE0104W | A device without its volume or backend in `emio.toml`, not attached; a 2703 line without its terminal (a BSC line without its other end) is attached, and no call comes; a card punch or a printer (2540P, 3525, 1403, 3203, 3211, 3287) without its `punch-file`, `socket-punch` or `print-file` is attached and works, and what it punches or prints is lost; an entry with another backend is named, as is a `socket-reader` or `socket-punch` whose device is no card reader or punch, but not one of a type not modelled, which FE0103W names |
 | FE0105W | A device with paths in channel sets 0 and 1: attached in set 0 only |
 | FE0106W | Devices in a channel set that has no CPU (`cpus` in `cpc.toml`): attached, reachable once a CPU connects the set (CONNECT CHANNEL SET) |
 | FE0107I | An installed facility (`facilities` in `cpc.toml`) that Ferrite does not do completely by its manual, by decision, or that fits certain systems only (`cp-assist`): what, in short. [Facilities](reference/facilities.md) has more of it under the facility's name |

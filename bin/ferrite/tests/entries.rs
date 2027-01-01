@@ -159,6 +159,9 @@ fn a_punch_or_printer_with_another_backend_loses_its_output_too() {
     );
     let mut iocp = source(&["00E"]);
     iocp += "         IODEVICE ADDRESS=00D,UNIT=2540P,CUNUMBR=000\n";
+    iocp += "         CNTLUNIT CUNUMBR=001,PATH=00,SHARED=N,UNIT=3203,              X\n";
+    iocp += "               UNITADD=((40,1))\n";
+    iocp += "         IODEVICE ADDRESS=040,UNIT=3203,CUNUMBR=001\n";
     slot(&dir, "A0", &iocp);
     assert_eq!(
         warnings(&dir, false),
@@ -167,6 +170,7 @@ fn a_punch_or_printer_with_another_backend_loses_its_output_too() {
              socket-punch: attached, what it punches is lost",
             "FE0104W device 00E: its backend in emio.toml is punch-file, not print-file: attached, \
              what it prints is lost",
+            "FE0104W device 040: no print-file in emio.toml: attached, what it prints is lost",
         ]
     );
 }

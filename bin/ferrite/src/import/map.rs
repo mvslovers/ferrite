@@ -255,7 +255,6 @@ fn not_modelled(ty: &str) -> Option<(&'static str, &'static str, &'static str)> 
         "9347" => ("9347", "9347", "not yet"),
         "8809" => ("8809", "8809", "not yet"),
         "1442" => ("1442", "1442", "not yet"),
-        "3203" => ("3203", "3203", "not yet"),
         _ => return None,
     })
 }
@@ -1225,7 +1224,7 @@ impl Mapper<'_> {
             "3215" | "1052" => self.telnet_console(s, set, number, ty, args),
             "3505" | "2501" => self.reader(s, set, number, ty, args),
             "3525" => self.punch(s, set, number, args),
-            "1403" | "3211" => self.printer(s, set, number, ty, args),
+            "1403" | "3203" | "3211" => self.printer(s, set, number, ty, args),
             "3420" | "3410" | "3480" => self.tape(s, set, number, ty, args),
             "CTCE" => self.ctce(s, set, number, args),
             "CTCT" => self.ctct(s, set, number, args),
@@ -1575,8 +1574,8 @@ impl Mapper<'_> {
                     Kind::NotMapped,
                     s,
                     format!(
-                        "{a}: Ferrite's 1403 has its carriage tape, its 3211 the program's \
-                         FCB (66 lines until one is loaded)"
+                        "{a}: Ferrite's 1403 has its carriage tape, its 3203 and 3211 the \
+                         program's FCB (66 lines until one is loaded)"
                     ),
                 ),
                 _ if file.is_none() => file = Some(a.clone()),
@@ -1587,8 +1586,14 @@ impl Mapper<'_> {
                 ),
             }
         }
-        let cu = if ty == "3211" { "3811" } else { "2821" };
-        self.add(s, set, number, ty, cu, 16, Class::Output);
+        // The 3203 has its control unit in it (GA32-0039-2 p. 8-3203-2): one
+        // for each printer.
+        let (cu, block) = match ty {
+            "3211" => ("3811", 16),
+            "3203" => ("3203", 1),
+            _ => ("2821", 16),
+        };
+        self.add(s, set, number, ty, cu, block, Class::Output);
         let f = file.unwrap_or_default();
         let piped = f.starts_with('|');
         let path = if sockdev || piped {
@@ -3655,6 +3660,33 @@ mod tests {
     }
 
     #[test]
+    fn each_3203_has_its_own_control_unit() {
+        let d = scratch(
+            "printers-3203",
+            &[(
+                "hercules.cnf",
+                "000E 3203 prt/prt00e.txt\n000F 3203 prt/prt00f.txt\n\
+                 0010 1403 prt/prt010.txt\n0011 1403 prt/prt011.txt\n",
+            )],
+        );
+        let units = crate::import::iocp::control_units(&map(&d, None)).unwrap();
+        let of = |unit: &str| -> Vec<(Vec<u16>, Vec<(u8, u16)>)> {
+            let units = units.iter().filter(|u| u.unit == unit);
+            units
+                .map(|u| (u.devices.clone(), u.ranges.clone()))
+                .collect()
+        };
+        assert_eq!(
+            of("3203"),
+            [
+                (vec![0x00E], vec![(0x0E, 1)]),
+                (vec![0x00F], vec![(0x0F, 1)])
+            ]
+        );
+        assert_eq!(of("2821"), [(vec![0x010, 0x011], vec![(0x10, 2)])]);
+    }
+
+    #[test]
     fn unit_record() {
         let d = scratch(
             "unit-record",
@@ -3724,7 +3756,12 @@ mod tests {
             b(0x002),
             "backend=Str(\"print-file\") path=Str(\"printers/prt00e-002.txt\")"
         );
+        assert_eq!(
+            b(0x03E),
+            "backend=Str(\"print-file\") path=Str(\"printers/x.txt\")"
+        );
         assert_eq!(c.devices[&0x002].cu, "3811");
+        assert_eq!(c.devices[&0x03E].cu, "3203");
         assert_eq!(c.devices[&0x00E].cu, "2821");
         // The 1403 with the UCS feature (D193 Q3); the 3211 has no such key.
         let h = |n: u16| text(&Some(c.devices[&n].hardware.clone()));
@@ -3737,9 +3774,8 @@ mod tests {
                 .count(),
             1
         );
-        assert_eq!(c.devices[&0x03E].unit, "3203");
         assert_eq!(notes(&c, Kind::NoFile).len(), 1);
-        assert_eq!(notes(&c, Kind::NotModelled).len(), 1);
+        assert_eq!(notes(&c, Kind::NotModelled).len(), 0);
         let not = notes(&c, Kind::NotMapped).join("\n");
         assert!(not.contains("crlf") && not.contains("fcb=legacy"), "{not}");
         assert!(

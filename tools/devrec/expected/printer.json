@@ -1,0 +1,262 @@
+{
+ "differences": [
+  {
+   "case": "no-op",
+   "path": "cc",
+   "ferrite": 1,
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: an immediate command without chaining ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "unfold",
+   "path": "cc",
+   "ferrite": 1,
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: an immediate command without chaining ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "fold",
+   "path": "cc",
+   "ferrite": 1,
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: an immediate command without chaining ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "block data check",
+   "path": "cc",
+   "ferrite": 1,
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: an immediate command without chaining ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "allow data check",
+   "path": "cc",
+   "ferrite": 1,
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: an immediate command without chaining ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "command 6B: raise cover",
+   "path": "cc",
+   "ferrite": 1,
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: an immediate command without chaining ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "skip to 1",
+   "path": "cc",
+   "ferrite": 1,
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: an immediate command without chaining ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "space 2 to channel 9",
+   "path": "cc",
+   "ferrite": 1,
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: an immediate command without chaining ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "skip to a channel not in the form",
+   "path": "cc",
+   "ferrite": 1,
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: an immediate command without chaining ends at initial selection, so START I/O ends with cc 1 and the CSW's status stored (GA22-7000-10 pp. 13-13, 13-29); Ferrite does so, Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "skip to a channel not in the form",
+   "path": "sense",
+   "ferrite": "0810",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: the sense is data check and line position (GA24-3543-0 pp. 19, 24, the 3211's, whose sense bytes are the 3203's: SC33-6329-00, B.2); Hercules gives equipment check too"
+  },
+  {
+   "case": "command 05: diagnostic write",
+   "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "sense": "8000",
+    "status": "0200"
+   },
+   "kind": "hercules",
+   "why": "The 3203 has no such command (GX20-0406-0 p. 39), on both command reject; a printer's unit check for it comes at initial selection, so START I/O ends with cc 1 (GA24-3543-0 p. 17, the 3211's), and so on Ferrite; Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "command 06: check read",
+   "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "sense": "8000",
+    "status": "0200"
+   },
+   "kind": "ferrite",
+   "why": "Ferrite does not model this diagnostic command, which the 3203 has (GX20-0406-0 p. 39), as on its 3211: command reject at initial selection; Hercules takes it"
+  },
+  {
+   "case": "command 07: diagnostic gate",
+   "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "sense": "8000",
+    "status": "0200"
+   },
+   "kind": "ferrite",
+   "why": "Ferrite does not model this diagnostic command, which the 3203 has (GX20-0406-0 p. 39), as on its 3211: command reject at initial selection; Hercules takes it"
+  },
+  {
+   "case": "command 83: skip to 0",
+   "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "sense": "8000",
+    "status": "0200"
+   },
+   "kind": "hercules",
+   "why": "The 3203 has no such command (GX20-0406-0 p. 39), on both command reject; a printer's unit check for it comes at initial selection, so START I/O ends with cc 1 (GA24-3543-0 p. 17, the 3211's), and so on Ferrite; Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "command E4: sense id",
+   "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "sense": "8000",
+    "status": "0200"
+   },
+   "kind": "hercules",
+   "why": "The 3203 has no such command (GX20-0406-0 p. 39), on both command reject; a printer's unit check for it comes at initial selection, so START I/O ends with cc 1 (GA24-3543-0 p. 17, the 3211's), and so on Ferrite; Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "command E9: write and skip to 13",
+   "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "sense": "8000",
+    "status": "0200"
+   },
+   "kind": "hercules",
+   "why": "The 3203 has no such command (GX20-0406-0 p. 39), on both command reject; a printer's unit check for it comes at initial selection, so START I/O ends with cc 1 (GA24-3543-0 p. 17, the 3211's), and so on Ferrite; Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "command EB: ucs gate load",
+   "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "sense": "8000",
+    "status": "0200"
+   },
+   "kind": "hercules",
+   "why": "The 3203 has no such command (GX20-0406-0 p. 39), on both command reject; a printer's unit check for it comes at initial selection, so START I/O ends with cc 1 (GA24-3543-0 p. 17, the 3211's), and so on Ferrite; Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "command F3: load ucs and fold",
+   "path": "*",
+   "ferrite": {
+    "cc": 1,
+    "sense": "8000",
+    "status": "0200"
+   },
+   "kind": "hercules",
+   "why": "The 3203 has no such command (GX20-0406-0 p. 39), on both command reject; a printer's unit check for it comes at initial selection, so START I/O ends with cc 1 (GA24-3543-0 p. 17, the 3211's), and so on Ferrite; Hercules gives cc 0 and an interruption"
+  },
+  {
+   "case": "sense",
+   "path": "*",
+   "ferrite": {
+    "cc": 0,
+    "status": "0c00",
+    "stored": "000000000000"
+   },
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: the 3203 has six sense bytes, the 3211's (GA24-3543-0 p. 18; SC33-6329-00, B.2); Hercules gives two, with incorrect length"
+  },
+  {
+   "case": "read fcb",
+   "path": "*",
+   "ferrite": {
+    "cc": 0,
+    "status": "0c00",
+    "stored": "010000020009000c00000010"
+   },
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: the 3203 has the Diagnostic Read FCB (GX20-0406-0 p. 39); Hercules rejects it"
+  },
+  {
+   "case": "read ucsb",
+   "path": "*",
+   "ferrite": {
+    "cc": 0,
+    "status": "0c00",
+    "stored": "c1c2c3c4c5c6c7c8c9d1d2d3d4d5d6d7d8d9e2e3e4e5e6e7e8e9f0f1f2f3f4f5f6f7f8f9c1c2c3c4c5c6c7c8c9d1d2d3d4d5d6d7d8d9e2e3e4e5e6e7e8e9f0f1f2f3f4f5f6f7f8f9c1c2c3c4c5c6c7c8c9d1d2d3d4d5d6d7d8d9e2e3e4e5e6e7e8e9f0f1f2f3f4f5f6f7f8f9c1c2c3c4c5c6c7c8c9d1d2d3d4d5d6d7d8d9e2e3e4e5e6e7e8e9f0f1f2f3f4f5f6f7f8f9c1c2c3c4c5c6c7c8c9d1d2d3d4d5d6d7d8d9e2e3e4e5e6e7e8e9f0f1f2f3f4f5f6f7f8f9c1c2c3c4c5c6c7c8c9d1d2d3d4d5d6d7d8d9e2e3e4e5e6e7e8e9f0f1f2f3f4f5f6f7f8f9c1c2c3c4c5c6c7c8c9d1d2d3d4d5d6d7d8d9e2e3e4e5e6e7c0101010101010101010000000000000001010101010101010100000000000000000101010101010101000000000000010101010101010101010000000000000"
+   },
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: the 3203 has the Diagnostic Read UCS Buffer (GX20-0406-0 p. 39), and its buffer has 304 bytes (GC26-4056-1 p. 172); Hercules rejects it"
+  },
+  {
+   "case": "write 133 no sli",
+   "path": "status",
+   "ferrite": "0c40",
+   "kind": "ferrite",
+   "why": "Ferrite gives incorrect length for more than the 132 positions of the line, a model choice, as on its 3211 and 1403; Hercules gives none"
+  },
+  {
+   "case": "load ucsb: 239",
+   "path": "status",
+   "ferrite": "0e40",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: a printer that asks for more bytes than the count gives gets incorrect length (GA22-7000-10 p. 13-70), beside the load check of a load that ends before the buffer is full (GA24-3543-0 p. 19, the 3211's); Hercules gives the load check alone"
+  },
+  {
+   "case": "load ucsb: 240",
+   "path": "status",
+   "ferrite": "0e40",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: a printer that asks for more bytes than the count gives gets incorrect length (GA22-7000-10 p. 13-70), beside the load check of a load that ends before the buffer is full (GA24-3543-0 p. 19, the 3211's); Hercules gives the load check alone"
+  },
+  {
+   "case": "load ucsb: 303",
+   "path": "status",
+   "ferrite": "0e40",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: a printer that asks for more bytes than the count gives gets incorrect length (GA22-7000-10 p. 13-70), beside the load check of a load that ends before the buffer is full (GA24-3543-0 p. 19, the 3211's); Hercules gives the load check alone"
+  },
+  {
+   "case": "load ucsb: 305",
+   "path": "status",
+   "ferrite": "0c40",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: more bytes than the buffer's 304 (GC26-4056-1 p. 172) give incorrect length, as on the 3211 (GA24-3543-0 p. 14); Hercules gives none"
+  },
+  {
+   "case": "a code not on the train",
+   "path": "*",
+   "ferrite": {
+    "cc": 0,
+    "sense": "0840",
+    "status": "0e00"
+   },
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: a code that is not on the train gives data check and print check (GA24-3543-0 p. 14, the 3211's; GC20-1807-7 p. 223 for the check of the 3203); Hercules does not compare the line with its buffer"
+  },
+  {
+   "case": "the print file",
+   "path": "lines[9]",
+   "ferrite": "YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: the line has 132 print positions (GA27-3145-2 p. 5-1, the model 3's); Hercules prints the 133rd byte"
+  },
+  {
+   "case": "the print file",
+   "path": "lines[36]",
+   "ferrite": "A B",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: a code that is not on the train prints as a blank (GA24-3543-0 p. 14, the 3211's); Hercules prints it"
+  },
+  {
+   "case": "the print file",
+   "path": "lines[37]",
+   "ferrite": "C D",
+   "kind": "hercules",
+   "why": "Hercules deviates from the manual: a code that is not on the train prints as a blank (GA24-3543-0 p. 14, the 3211's); Hercules prints it"
+  }
+ ]
+}

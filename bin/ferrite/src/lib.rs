@@ -37,7 +37,10 @@ use ferrite_devices::fba::{self, FbaDrive};
 use ferrite_devices::ibm2703::{self, Ibm2703, Line, Pace};
 use ferrite_devices::ibm3480::Ibm3480;
 use ferrite_devices::printer::ibm3287::{self, Ibm3287};
-use ferrite_devices::printer::{Output, Printer, ibm3211::Ibm3211};
+use ferrite_devices::printer::{
+    Output, Printer,
+    ibm3211::{self, Ibm3211},
+};
 use ferrite_devices::punch::{CardPunch, Model as PunchModel};
 use ferrite_devices::reader::{Card, CardReader};
 use ferrite_devices::shared::{self, Alternate, Link, Remote, Served};
@@ -3617,6 +3620,30 @@ pub fn line_hardware(
     Ok((control, h.switched.unwrap_or(true)))
 }
 
+/// The model of the 3203 `device` on a control unit of the type
+/// `control_unit`, the model 5 without `MODEL=`; or why it is not modelled.
+fn model_of_3203(
+    device: &iocp::Device,
+    control_unit: Option<&str>,
+) -> Result<ibm3211::Model, String> {
+    let model = match device.model.as_deref() {
+        Some("4") => ibm3211::Model::Ibm3203M4,
+        None | Some("" | "5") => ibm3211::Model::Ibm3203M5,
+        Some(model) => {
+            return Err(format!(
+                "MODEL={model} of the 3203 is not modelled, only 4 and 5"
+            ));
+        }
+    };
+    match control_unit {
+        Some("3203") => Ok(model),
+        cu => Err(format!(
+            "the 3203 attaches to a control unit 3203, not to a {}",
+            cu.unwrap_or("control unit of no type")
+        )),
+    }
+}
+
 /// Whether the 1403 `device` has the universal-character-set feature, by
 /// its hardware in `cpc.toml` (D193): `ucs = true`; without it, or with
 /// `ucs = false`, the 1403 is the N1 without the feature.
@@ -5879,6 +5906,21 @@ pub fn power_on_reset_with(
                     ));
                 }
             },
+            // The 3203 models 4 and 5, its control unit in it: a 3203 in the
+            // IOCP (GC28-1027-5 p. D-6). Another one is not attached, and the
+            // CPC starts without it, as it did when no 3203 was modelled.
+            "3203" => match model_of_3203(d, control(d)) {
+                Ok(model) => Some(printer(Ibm3211::new(model), backend, dir)?),
+                Err(why) => {
+                    notes.push(Message::warning(
+                        number::NOT_MODELLED,
+                        format!("device {:03X}: {why}, not attached", d.number),
+                    ));
+                    unattached.insert(d.number, why);
+                    not_modelled.insert(d.number);
+                    continue;
+                }
+            },
             unit => {
                 let why = format!("UNIT={unit} is not modelled yet");
                 notes.push(Message::warning(
@@ -6058,7 +6100,7 @@ pub fn power_on_reset_with(
     // A writer for each storage control with images to pack.
     machine.start_writers();
     notes.extend(shadow_notes(&shadows));
-    notes.extend(entries::without_file(&iocds, &backends));
+    notes.extend(entries::without_file(&iocds, &backends, &not_modelled));
     notes.extend(entries::no_deck(&iocds, &backends, &not_modelled));
     notes.extend(entries::left_over(dir, slot, &iocds, &backends));
     // The device server of this CPC's drives (D135).

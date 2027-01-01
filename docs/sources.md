@@ -48,7 +48,7 @@ Sources for the assists and for what the control programs expect of them.
 | LY20-0892 | VM/SP Release 5 System Logic and Problem Determination Guide, Volume 1 (CP) | -4 (Dec 1986) |
 | GA24-3947 | IBM 4381 Processor Model Groups 1 and 2 Functional Characteristics (no ECPS in its text) | -1 (Mar 1984) |
 | SC19-6203 | VM/SP System Programmer's Guide (IUCV, chapter 15: "an operation exception in the real hardware", p. 149; DIAGNOSE X'008', pp. 279-284) | -3 (Release 4, Dec 1984) |
-| GC20-1807 | IBM Virtual Machine Facility/370 System Programmer's Guide, Release 6 (DIAGNOSE, pp. 182-186, 198-199) | -7 |
+| GC20-1807 | IBM Virtual Machine Facility/370 System Programmer's Guide, Release 6 (DIAGNOSE, pp. 182-186, 198-199; the 3203's buffers, p. 223) | -7 |
 | — | Hercules Emulator V4.00 User Reference Guide (DIAG8CMD 5.27, SHCMDOPT 5.69, SH 8.158, the command groups of Appendix D; published documentation, in the TK5 release) | V4.00 (draft of 2015-11-21) |
 | SC24-5288 | VM/SP System Facilities for Programmers (IUCV, chapter 2: the opcode B2F0, p. 124) | -0 (Release 5, Dec 1986) |
 | SC24-5435 | VM/ESA CP Programming Services for 370 (chapter 3, IUCV) | -01 |
@@ -76,7 +76,7 @@ facility counts.
 
 | Form number | Title | Edition used |
 |---|---|---|
-| GC28-1027 | MVS/XA Input/Output Configuration Program User's Guide and Reference | -7 (Sep 1989) |
+| GC28-1027 | MVS/XA Input/Output Configuration Program User's Guide and Reference | -7 (Sep 1989); -5 (Oct 1985) for the 3203 (p. D-6) |
 | GC24-3964 | 4381 Processor IOCP User's Guide and Reference | -3 (Feb 1986) |
 | GA22-7060 | IBM 3033 Processor Complex Functional Characteristics | -3 (Jan 1979) |
 | GA22-7011 | IBM System/370 Model 158 Functional Characteristics (power-on, stopped state, the Load function; the alter/display frame and store status) | -4 (Apr 1976) |
@@ -109,7 +109,7 @@ facility counts.
 | GA27-3004 | General Information - Binary Synchronous Communications (BSC's control characters and procedures) | -2 (Oct 1970) |
 | A27-3004 | General Information - Binary Synchronous Communications, the first edition (the CRC polynomials, p. 11) | -0 |
 | GA27-3005 | IBM 2780 Data Transmission Terminal Component Description | -3 (1971) |
-| GA27-3145 | IBM 3776/3777 Component Description (ch. 6, 3780 compatibility, in place of the 3780's GA27-3063) | -2 (1981) |
+| GA27-3145 | IBM 3776/3777 Component Description (ch. 6, 3780 compatibility, in place of the 3780's GA27-3063; the 3203 model 3, p. 5-1) | -2 (1981) |
 | GC23-0002 | OS/VS2 MVS SPL: JES2 (VS2 3.7; RMTnnn, LINEnnn, /*SIGNON) | -0 (1976) |
 | README.COMMADPT | Hercules' published "Preliminary 2703 BSC Support" (the TCP convention of a BSC line; its documentation only, no code) | SDL Hyperion |
 | GC28-0645 | OS/VS2 TSO Terminal User's Guide, Release 3.8 (App. C, the Teletype Models 33 and 35; the 2741, pp. 147-155) | -4 (Jun 1978, TNL GN28-4753) |
@@ -152,6 +152,14 @@ facility counts.
 | GA24-3312 | IBM 2821 Control Unit Description | -9 (Oct 1982) |
 | GA24-3073 | IBM 1403 Printer Component Description | -8 |
 | GA24-3543 | IBM 3211 Printer and 3811 Control Unit Component Description | -0 (Jun 1970) |
+| GX20-0406 | IBM Enterprise Systems Architecture/370 Reference Summary (the 3203's commands, p. 39) | -0 (Feb 1989) |
+| SC33-6329 | IBM VSE/ESA Handbook (the 3203's sense bytes, B.2) | -00 (1997) |
+| GC26-4056 | MVS/370 System Programming Library: Data Management (the 3203's UCS images, pp. 172, 173; its index byte, p. 181) | -1 (Oct 1983) |
+| GC28-3830 | OS/VS2 System Programming Library: Data Management (the 3203's index byte, p. 140) | -4 (Oct 1981) |
+| SC26-4567 | MVS/DFP 3.3 System Programming Reference (the 3203's index byte, 11.2.1) | -02 (Dec 1991) |
+| SC24-5285 | VM/SP CP for System Programming, Release 5 (the 3203's buffers, pp. 195, 199) | -0 (Dec 1986) |
+| GA22-7001 | IBM System/370 System Summary (the 3203, p. 7-43) | -6 (Dec 1976) |
+| GA32-0039 | IBM Input/Output Device Summary (the 3203's speeds, p. 8-3203-1; its control unit, p. 8-3203-2) | -2 (Jul 1984) |
 | GA21-9124 | IBM 3504/3505 Card Reader and 3525 Card Punch Subsystem | -5 (Oct 1974) |
 | GA24-3550 | IBM 3215 Console Printer-Keyboard | -1 (Feb 1971) |
 | GA24-3557 | IBM System/370 Model 145 Functional Characteristics: the console printer-keyboard (the 3215's commands, status and sense, pp. 13-20; HALT I/O, p. 47) | -3 (Aug 1972) |

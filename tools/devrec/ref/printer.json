@@ -1,0 +1,374 @@
+{
+ "backend": "hercules",
+ "cases": {
+  "a chain": {
+   "_csws": [
+    "000010100c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "a code not on the train": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "a code not on the train, blocked": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "allow data check": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "block data check": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "command 05: diagnostic write": {
+   "_csws": [
+    "000010080e000000"
+   ],
+   "cc": 0,
+   "sense": "8000",
+   "status": "0e00"
+  },
+  "command 06: check read": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "command 07: diagnostic gate": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "command 6B: raise cover": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "command 83: skip to 0": {
+   "_csws": [
+    "000010080e000000"
+   ],
+   "cc": 0,
+   "sense": "8000",
+   "status": "0e00"
+  },
+  "command E4: sense id": {
+   "_csws": [
+    "000010080e000000"
+   ],
+   "cc": 0,
+   "sense": "8000",
+   "status": "0e00"
+  },
+  "command E9: write and skip to 13": {
+   "_csws": [
+    "0000100802000000"
+   ],
+   "cc": 0,
+   "sense": "8000",
+   "status": "0200"
+  },
+  "command EB: ucs gate load": {
+   "_csws": [
+    "000010080e000000"
+   ],
+   "cc": 0,
+   "sense": "8000",
+   "status": "0e00"
+  },
+  "command F3: load ucs and fold": {
+   "_csws": [
+    "000010080e000000"
+   ],
+   "cc": 0,
+   "sense": "8000",
+   "status": "0e00"
+  },
+  "fold": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "load fcb": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "load fcb: again": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "load fcb: an index byte": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "load fcb: channel 13": {
+   "_csws": [
+    "000010080e000000"
+   ],
+   "cc": 0,
+   "sense": "0200",
+   "status": "0e00"
+  },
+  "load fcb: no last line": {
+   "_csws": [
+    "000010080e000000"
+   ],
+   "cc": 0,
+   "sense": "0200",
+   "status": "0e00"
+  },
+  "load ucsb: 239": {
+   "_csws": [
+    "000010080e000000"
+   ],
+   "cc": 0,
+   "sense": "0200",
+   "status": "0e00"
+  },
+  "load ucsb: 240": {
+   "_csws": [
+    "000010080e000000"
+   ],
+   "cc": 0,
+   "sense": "0200",
+   "status": "0e00"
+  },
+  "load ucsb: 303": {
+   "_csws": [
+    "000010080e000000"
+   ],
+   "cc": 0,
+   "sense": "0200",
+   "status": "0e00"
+  },
+  "load ucsb: 304": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "load ucsb: 305": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "lower case, folded": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "no-op": {
+   "_csws": [
+    "000010080c000001"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "read fcb": {
+   "_csws": [
+    "000010080e000000"
+   ],
+   "cc": 0,
+   "sense": "8000",
+   "status": "0e00",
+   "stored": "eeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "read plb": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00",
+   "stored": "e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8"
+  },
+  "read ucsb": {
+   "_csws": [
+    "000010080e000000"
+   ],
+   "cc": 0,
+   "sense": "8000",
+   "status": "0e00",
+   "stored": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "sense": {
+   "_csws": [
+    "000010080c400004"
+   ],
+   "cc": 0,
+   "status": "0c40",
+   "stored": "0000eeeeeeee"
+  },
+  "skip to 1": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "skip to a channel not in the form": {
+   "_csws": [
+    "000010080e000000"
+   ],
+   "cc": 0,
+   "sense": "1810",
+   "status": "0e00"
+  },
+  "space 2 to channel 9": {
+   "_csws": [
+    "000010080e000000"
+   ],
+   "cc": 0,
+   "sense": "0100",
+   "status": "0e00"
+  },
+  "the print file": {
+   "lines": [
+    "Before 42",
+    "LINE 1",
+    "LINE 2",
+    "",
+    "LINE 4",
+    "",
+    "LINE 6",
+    "",
+    "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+    "YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY",
+    "",
+    "\f",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "A.B",
+    "C.D",
+    "FOLDED",
+    "",
+    "",
+    "\f",
+    ""
+   ]
+  },
+  "unfold": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "write 132 no sli": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "write 133 no sli": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "write and skip to 2": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "write and space 1": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "write and space 2 to channel 12": {
+   "_csws": [
+    "000010080d000000"
+   ],
+   "cc": 0,
+   "status": "0d00"
+  },
+  "write before a load": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  },
+  "write without spacing": {
+   "_csws": [
+    "000010080c000000"
+   ],
+   "cc": 0,
+   "status": "0c00"
+  }
+ },
+ "device": "printer",
+ "provenance": {
+  "binary": "hercules",
+  "date": "2027-01-01",
+  "host": "Linux x86_64",
+  "interface": "a file",
+  "masked": "Hercules ends a command with channel end and device end in one interruption\nand Ferrite with two, as the real printer, so that the status of a case is\nthat of its CSWs together; the CSWs one by one are kept for reading only\n(keys that begin with `_`). The first two sense bytes, all that Hercules\ngives, are read after each unit check. The print file is compared as lines\nand form feeds, without the blanks at the ends of its lines.",
+  "version": "4.9.1.11619-SDL-g6c9007d5"
+ }
+}

@@ -104,11 +104,20 @@ pub fn left_over(
 
 /// FE0104W for each punch and printer of `iocds` that `backends` gives no
 /// file (or a punch no other end over TCP): it is attached and works, and its
-/// cards or lines are dropped.
-pub fn without_file(iocds: &Iocds, backends: &BTreeMap<u16, Backend>) -> Vec<Message> {
+/// cards or lines are dropped. Of a device of `not_modelled` FE0103W has said
+/// that it is not attached.
+pub fn without_file(
+    iocds: &Iocds,
+    backends: &BTreeMap<u16, Backend>,
+    not_modelled: &BTreeSet<u16>,
+) -> Vec<Message> {
     let mut messages = Vec::new();
     // One without an address is not attached at all (FE0102W).
-    for d in iocds.devices.iter().filter(|d| d.address.is_some()) {
+    for d in iocds
+        .devices
+        .iter()
+        .filter(|d| d.address.is_some() && !not_modelled.contains(&d.number))
+    {
         let backend = backends.get(&d.number);
         let (kind, what) = match d.unit.as_str() {
             "2540P" | "3525"
@@ -119,7 +128,9 @@ pub fn without_file(iocds: &Iocds, backends: &BTreeMap<u16, Backend>) -> Vec<Mes
             {
                 ("punch-file or socket-punch", "punches")
             }
-            "1403" | "3211" | "3287" if !matches!(backend, Some(Backend::PrintFile { .. })) => {
+            "1403" | "3203" | "3211" | "3287"
+                if !matches!(backend, Some(Backend::PrintFile { .. })) =>
+            {
                 ("print-file", "prints")
             }
             _ => continue,
@@ -160,7 +171,10 @@ pub fn no_deck(
             continue;
         };
         let reader = matches!(d.unit.as_str(), "3505" | "2540R" | "2540" | "2501");
-        let told = matches!(d.unit.as_str(), "2540P" | "3525" | "1403" | "3211" | "3287");
+        let told = matches!(
+            d.unit.as_str(),
+            "2540P" | "3525" | "1403" | "3203" | "3211" | "3287"
+        );
         let of = match backend {
             Backend::SocketReader { .. } if !reader && !told => "card reader",
             Backend::SocketPunch { .. } if !told => "card punch",
