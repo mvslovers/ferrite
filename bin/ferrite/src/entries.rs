@@ -216,8 +216,13 @@ pub fn not_served(
                 | "3380" | "3390",
                 _,
             ) => {
-                let units: Vec<String> = d
-                    .control_units
+                // Those it answers through: a second control unit of
+                // another kind is no path to it.
+                let units: BTreeSet<u16> = crate::device_paths(d, iocds)
+                    .into_iter()
+                    .map(|(cu, ..)| cu)
+                    .collect();
+                let units: Vec<String> = units
                     .iter()
                     .map(|cu| format!("[control-unit.\"{cu:03X}\"]"))
                     .collect();
@@ -289,7 +294,10 @@ mod tests {
 
     /// The reasons of FE0122W that depend on the IOCDS and `emio.toml`
     /// alone: another address of a disk, a drive of another CPC, a disk
-    /// with one path.
+    /// with one path, and a disk without a channel switch, whose reason
+    /// names the control units it answers through: both, or the first
+    /// alone where the second is of another kind (FE0114W), a 3990, which
+    /// takes no feature.
     #[test]
     fn why_a_listed_drive_is_not_served() {
         let source: String = [
@@ -297,6 +305,7 @@ mod tests {
             "CHPID PATH=((00,0,0)),TYPE=BY",
             "CHPID PATH=((01,1,0)),TYPE=BL",
             "CHPID PATH=((02,2,0)),TYPE=BL",
+            "CHPID PATH=((03,3,0)),TYPE=BL",
             &format!(
                 "{:<62}X\n               UNIT=2821,UNITADD=((0C,1))",
                 "CNTLUNIT CUNUMBR=000,PATH=00,SHARED=N,"
@@ -312,6 +321,20 @@ mod tests {
                 "CNTLUNIT CUNUMBR=050,PATH=01,SHARED=N,"
             ),
             "IODEVICE ADDRESS=150,UNIT=9336,CUNUMBR=050",
+            &format!(
+                "{:<62}X\n               UNIT=3880,UNITADD=((60,8))",
+                "CNTLUNIT CUNUMBR=060,PATH=01,SHARED=N,"
+            ),
+            &format!(
+                "{:<62}X\n               UNIT=3880,UNITADD=((60,8))",
+                "CNTLUNIT CUNUMBR=061,PATH=02,SHARED=N,"
+            ),
+            &format!(
+                "{:<62}X\n               UNIT=3990,UNITADD=((60,8))",
+                "CNTLUNIT CUNUMBR=062,PATH=03,SHARED=N,"
+            ),
+            "IODEVICE ADDRESS=160,UNIT=3380,CUNUMBR=(060,061)",
+            "IODEVICE ADDRESS=161,UNIT=3380,CUNUMBR=(060,062)",
         ]
         .map(|card| format!("         {card}\n"))
         .concat();
@@ -328,6 +351,16 @@ mod tests {
             (
                 0x150,
                 "the 9332, 9335 and 9336 have no channel-switch feature",
+            ),
+            (
+                0x160,
+                "its storage control has no channel-switch feature (`features` of \
+                 [control-unit.\"060\"] or [control-unit.\"061\"] in cpc.toml)",
+            ),
+            (
+                0x161,
+                "its storage control has no channel-switch feature (`features` of \
+                 [control-unit.\"060\"] in cpc.toml)",
             ),
         ] {
             assert!(
