@@ -858,12 +858,47 @@ impl Write for Requests {
     }
 }
 
+/// The answers of the server, which come in the order of the requests.
+#[derive(Default)]
+struct Replies {
+    /// Those that have come and are not taken yet.
+    come: VecDeque<Reply>,
+    /// How many are still to come.
+    due: usize,
+    /// How many of these, the first ones, a reset has made void.
+    void: usize,
+}
+
+impl Replies {
+    /// Notes `request`, about to be sent. A reset has no answer, and nobody
+    /// waits any more for the answers to what was sent before it: left in
+    /// the queue, each would be taken for the next request's.
+    fn expect(&mut self, request: &Request) {
+        if matches!(request, Request::Reset) {
+            self.come.clear();
+            self.void = self.due;
+        } else {
+            self.due += 1;
+        }
+    }
+
+    /// Takes an answer that has come, unless a reset made it void.
+    fn arrive(&mut self, reply: Reply) {
+        self.due = self.due.saturating_sub(1);
+        if self.void > 0 {
+            self.void -= 1;
+        } else {
+            self.come.push_back(reply);
+        }
+    }
+}
+
 /// The connection of a client's device to its server: the writer, the
 /// replies the reader thread has taken, the status owed (device end,
 /// control-unit end), and whether the connection holds.
 pub struct Link {
     writer: Mutex<Requests>,
-    replies: Mutex<VecDeque<Reply>>,
+    replies: Mutex<Replies>,
     arrived: Condvar,
     owed: AtomicU8,
     connected: AtomicBool,
@@ -875,7 +910,7 @@ impl Link {
     pub fn new(writer: Requests) -> Arc<Self> {
         Arc::new(Self {
             writer: Mutex::new(writer),
-            replies: Mutex::new(VecDeque::new()),
+            replies: Mutex::default(),
             arrived: Condvar::new(),
             owed: AtomicU8::new(0),
             connected: AtomicBool::new(true),
@@ -884,6 +919,10 @@ impl Link {
     }
 
     fn send(&self, request: &Request) -> bool {
+        self.replies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .expect(request);
         let mut w = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
         let sent = w.write_all(&request.encode()).and_then(|()| w.flush());
         if sent.is_err() {
@@ -911,7 +950,7 @@ impl Link {
         let deadline = Instant::now() + limit;
         let mut replies = self.replies.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
-            if let Some(r) = replies.pop_front() {
+            if let Some(r) = replies.come.pop_front() {
                 return Some(r);
             }
             let now = Instant::now();
@@ -933,6 +972,7 @@ impl Link {
         self.replies
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .come
             .pop_front()
     }
 
@@ -967,7 +1007,7 @@ impl Link {
                     self.replies
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .push_back(reply);
+                        .arrive(reply);
                     self.arrived.notify_all();
                     if hello {
                         continue;
@@ -1287,6 +1327,7 @@ impl Device for Remote {
                 .replies
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
+                .come
                 .is_empty()
     }
 
@@ -2398,6 +2439,56 @@ mod tests {
                 });
             }
         });
+    }
+
+    /// A system reset while the server's answer is outstanding, to a later
+    /// command or to the program's ending, whether it has come already or
+    /// comes after the reset: it is not taken for the answer to the next
+    /// request, and the connection stays. The reset releases the
+    /// reservation, as the server takes it after what was sent before.
+    #[test]
+    fn a_reset_makes_the_answers_outstanding_void() {
+        const READ_HOME_ADDRESS: u8 = 0x1A;
+        const SENSE_ID: u8 = 0xE4;
+        let reserve = storage(&[ccw(0xB4, 0x2000, 0, 24)], &[]);
+        let id = [0xFF, 0x38, 0x80, 0x01, 0x33, 0x50, 0x00];
+        for ending in [false, true] {
+            for come in [false, true] {
+                let what = format!("ending {ending}, come {come}");
+                let (cu, mut remote, _local, _end) = served_telling(quiet());
+                assert_eq!(ended(program(&reserve, &mut remote)), END, "{what}");
+                let held = || cu.device(0).busy_elsewhere() != 0;
+                assert!(held(), "{what}");
+                remote.execute(0x07, &mut Args(vec![0, 0, 0, 0, 0, 1]));
+                let _ = remote.deferred();
+                // The server cannot answer while its control unit is held.
+                let unit = (!come).then(|| cu.device(0));
+                if ending {
+                    assert!(remote.commit_later(), "{what}");
+                    remote.chain_end();
+                } else {
+                    let status = remote.execute(READ_HOME_ADDRESS, &mut Args(vec![0; 5]));
+                    assert_eq!(status, 0, "{what}");
+                }
+                let link = Arc::clone(&remote.link);
+                let queued = || link.replies.lock().unwrap().come.len();
+                if come {
+                    eventually("the answer", || queued() == 1);
+                }
+                remote.reset();
+                assert_eq!(queued(), 0, "{what}");
+                drop(unit);
+                for _ in 0..2 {
+                    let mut data = Args(vec![0; 7]);
+                    assert_eq!(remote.execute(SENSE_ID, &mut data), END, "{what}");
+                    assert_eq!(data.0, id, "{what}");
+                    assert_eq!(remote.commit(), None, "{what}");
+                    remote.chain_end();
+                }
+                assert!(!held(), "{what}");
+                assert!(Arc::ptr_eq(&link, &remote.link) && remote.operational());
+            }
+        }
     }
 
     /// A server that does not run: connecting fails at once, and the

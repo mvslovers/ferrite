@@ -142,6 +142,10 @@ earlier version.
   had the disk reserved, both CPCs found it busy until the one with the old
   connection was ended. This is so for `ckd-remote` and `fba-remote`, in 1.2.2
   and earlier too; the CPC that uses the disk needs the new version.
+- A load or a system reset while the CPC waits for a disk of another CPC no
+  longer confuses what comes after it. The answer to the command that the reset
+  ended was taken for the next command's, and so on: a read could end well with
+  the data of the one before.
 - A `ctca` over TCP finds out within two minutes that the other side's host is
   gone. The side with `listen` then takes its next connection, which it did
   not while it waited for the one before.
