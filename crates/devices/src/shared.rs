@@ -1215,6 +1215,13 @@ impl Remote {
         self.started = false;
         unit::CHANNEL_END | unit::DEVICE_END | unit::UNIT_CHECK
     }
+
+    /// The connection was lost at the program's ending: unit check in it,
+    /// with the sense of [`Remote::cut_off`].
+    fn not_ended(&mut self) -> u8 {
+        self.lost = true;
+        unit::UNIT_CHECK
+    }
 }
 
 impl Device for Remote {
@@ -1358,7 +1365,7 @@ impl Device for Remote {
         }
         match self.link.wait(ANSWER) {
             Some(Reply::Ended { status }) => status,
-            _ => Some(unit::UNIT_CHECK),
+            _ => Some(self.not_ended()),
         }
     }
 
@@ -1384,7 +1391,7 @@ impl Device for Remote {
             None if self.link.connected.load(Ordering::SeqCst) => None,
             None => {
                 self.committing = false;
-                Some(Some(unit::UNIT_CHECK))
+                Some(Some(self.not_ended()))
             }
         }
     }
@@ -2394,7 +2401,11 @@ mod tests {
                 1,
                 |r| {
                     assert_eq!(r.execute(HOME, &mut Args(vec![])), END);
-                    r.commit().unwrap_or(0)
+                    let status = r.commit().unwrap_or(0);
+                    let mut sense = Args(vec![0xFF]);
+                    assert_eq!(r.execute(0x04, &mut sense), END);
+                    assert_eq!(sense.0, [INTERVENTION_REQUIRED]);
+                    status
                 },
                 unit::UNIT_CHECK,
             ),
@@ -2488,6 +2499,32 @@ mod tests {
                 assert!(!held(), "{what}");
                 assert!(Arc::ptr_eq(&link, &remote.link) && remote.operational());
             }
+        }
+    }
+
+    /// The connection ends while the program's ending waits for the
+    /// server's writer: unit check, intervention required in the sense.
+    #[test]
+    fn the_end_of_the_connection_ends_the_wait_for_the_commit() {
+        let (cu, mut remote, _local, end) = served_telling(quiet());
+        remote.execute(0x07, &mut Args(vec![0, 0, 0, 0, 0, 1]));
+        let unit = cu.device(0);
+        assert!(remote.commit_later());
+        remote.chain_end();
+        assert_eq!(remote.committed(), None);
+        end.shutdown(Shutdown::Both).unwrap();
+        // Windows ends the reader's wait only when the server closes.
+        drop(unit);
+        eventually("the connection's end", || {
+            !remote.link.connected.load(Ordering::SeqCst)
+        });
+        // On Windows the server's answer may come before its end.
+        let committed = remote.committed().expect("no wait goes on");
+        if !cfg!(windows) {
+            assert_eq!(committed, Some(unit::UNIT_CHECK));
+            let mut sense = Args(vec![0xFF]);
+            assert_eq!(remote.execute(0x04, &mut sense), END);
+            assert_eq!(sense.0, [INTERVENTION_REQUIRED]);
         }
     }
 
