@@ -1857,10 +1857,12 @@ differs.
 The connection carries Ferrite's own protocol, Ferrite to Ferrite only.
 Hercules' shared device protocol is not documented, so neither a Hercules
 client nor a Hercules server can take part. When a server does not answer
-within a second, does not take a request within a second, or its
+within a second, or within 5 seconds while the CPC that reaches the drive has
+it reserved, does not take a request within a second, or its
 connection is lost, the drive is not operational (cc 3) to the CPC that
 reaches it; a connection that does not come about within a second is not
-waited for. The command that got no answer ends with unit check, and
+waited for. During the wait the CPU stands, and the channels of its channel
+set with it. The command that got no answer ends with unit check, and
 intervention required in the sense. The CPC connects again at the next START
 I/O, TEST I/O or HALT I/O, tried at most once a second. Its old connection is
 ended, which is a system reset of its interface at the server: a reservation

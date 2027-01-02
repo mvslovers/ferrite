@@ -86,9 +86,13 @@ earlier version.
 - A CPC that uses a disk of another CPC **loses its reservation** when its
   host sleeps, or its network is down, for more than two minutes. Before, the
   disk stayed reserved until that host came back. A shorter interruption loses
-  it too if an I/O instruction gets no answer within a second. The CPC connects
+  it too if an I/O instruction gets no answer within 5 seconds. The CPC connects
   again by itself, **and its programs are not told that the reservation is
-  gone.** FE0218W tells the operator that the connection was lost.
+  gone**, while the other CPC can write. FE0218W tells the operator that the
+  connection was lost.
+- While a CPC has a disk of another CPC reserved, it waits up to 5 seconds for
+  an answer, so that a short interruption does not cost the reservation. Its
+  CPU stands meanwhile. Without a reservation it waits one second, as before.
 - A `tcpnje` link whose partner takes nothing of a write for 5 minutes is
   given up (FE0218W). Before, it stood until the partner read again or the
   line was reset. A partner that reads slowly keeps the link.

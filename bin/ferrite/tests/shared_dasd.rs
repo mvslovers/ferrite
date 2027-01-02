@@ -929,8 +929,9 @@ fn pass(mut from: TcpStream, mut to: &TcpStream, stalled: &AtomicBool) {
     }
 }
 
-/// A server that stands for some seconds while its client has the drive
-/// reserved (N42): the client's program gets unit check with intervention
+/// A server that stands while its client has the drive reserved (N42). For
+/// two seconds: the client's program waits, and the reservation stays. For
+/// longer than the client waits: its program gets unit check with intervention
 /// required, then the drive is not operational. The client connects again,
 /// and every connection it gave up ends, with it the reservation: the
 /// drive is free for both CPCs. The connections left open kept it reserved
@@ -973,6 +974,18 @@ fn a_server_that_stands_leaves_no_reservation_behind() {
     };
     assert_eq!(ended(run(on_b_io, &reserve).0), END);
     assert!(busy(&run(on_a_io, &seek_ccw).0));
+
+    // Two seconds cost B time alone: it has the reservation still.
+    relay.stalled.store(true, Ordering::SeqCst);
+    let stalled = Arc::clone(&relay.stalled);
+    let goes_on = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
+        stalled.store(false, Ordering::SeqCst);
+    });
+    assert_eq!(ended(run(on_b_io, &seek_ccw).0), END);
+    goes_on.join().unwrap();
+    assert!(busy(&run(on_a_io, &seek_ccw).0));
+    assert_eq!(relay.open.load(Ordering::SeqCst), 1);
 
     relay.stalled.store(true, Ordering::SeqCst);
     let check = END | unit::UNIT_CHECK;

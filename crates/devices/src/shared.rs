@@ -19,7 +19,8 @@
 //! the device's answer to it (GA22-7000-10 p. 13-7); every later command
 //! and the program's ending go through the channel's waiting path
 //! ([`Device::waiting`], [`Device::commit_later`]), so that the CPU goes on
-//! meanwhile. A round trip has a bound ([`ANSWER`]): beyond it, or with the
+//! meanwhile. A round trip has a bound ([`ANSWER`], and [`RESERVED_ANSWER`]
+//! while the client holds the drive reserved): beyond it, or with the
 //! connection lost, the client's device is not operational (model choice,
 //! N42).
 //!
@@ -49,6 +50,14 @@ pub const VERSION: u16 = 4;
 /// command of a program, TEST I/O): beyond it the device is not
 /// operational (model choice, N42).
 pub const ANSWER: Duration = Duration::from_secs(1);
+
+/// [`ANSWER`] while this CPC holds the drive reserved. Giving the
+/// connection up gives up the reservation, and the program is not told, so
+/// that two CPCs could write; a short silence costs time instead (model
+/// choice, N42). Lost packets are sent again after some 0.2, 0.6, 1.4 and
+/// 3 s, and a guest misses an interruption of a disk after 15 s. The CPU
+/// and the channels of its set stand meanwhile, once for a connection.
+pub const RESERVED_ANSWER: Duration = Duration::from_secs(5);
 
 /// Signals the I/O system of a CPC that a device changed.
 pub type Signal = Arc<dyn Fn() + Send + Sync>;
@@ -1039,6 +1048,12 @@ pub struct Remote {
     started: bool,
     /// A command of the program waits for its answer.
     awaiting: bool,
+    /// The command sent last.
+    command: u8,
+    /// The drive is reserved to this CPC: Device Reserve or Unconditional
+    /// Reserve ended well, and no Device Release, reset or new connection
+    /// came after it.
+    reserved: bool,
     /// The command just sent: the channel's first look finds it waiting,
     /// even if its answer is already there; the answer's signal makes the
     /// channel look again.
@@ -1124,6 +1139,8 @@ impl Remote {
             device,
             started: false,
             awaiting: false,
+            command: 0,
+            reserved: false,
             fresh: false,
             committing: false,
             deferred: None,
@@ -1174,6 +1191,27 @@ impl Remote {
         }
     }
 
+    /// How long an answer that is needed at once is waited for.
+    fn patience(&self) -> Duration {
+        if self.reserved {
+            RESERVED_ANSWER
+        } else {
+            ANSWER
+        }
+    }
+
+    /// Notes what the command sent last, ended with `status`, did to this
+    /// CPC's reservation. All three commands read the sense bytes too.
+    fn note_reservation(&mut self, status: u8) {
+        if status & unit::CHANNEL_END != 0 && status & unit::UNIT_CHECK == 0 {
+            match self.command {
+                0xB4 | 0x14 => self.reserved = true,
+                0x94 => self.reserved = false,
+                _ => {}
+            }
+        }
+    }
+
     /// Moves what the device moved on the server, as it did, and takes the
     /// status.
     fn apply(&mut self, reply: Reply, data: &mut dyn DataTransfer) -> u8 {
@@ -1186,6 +1224,7 @@ impl Remote {
         else {
             return self.cut_off();
         };
+        self.note_reservation(status);
         for m in moved {
             match m {
                 Moved::Fetch(n) => {
@@ -1269,12 +1308,13 @@ impl Device for Remote {
             count: count as u32,
             data: bytes,
         };
+        self.command = command;
         if !self.link.send(&request) {
             return self.cut_off();
         }
         if !self.started {
             // The first command: START I/O waits for the device's answer.
-            match self.link.wait(ANSWER) {
+            match self.link.wait(self.patience()) {
                 Some(reply) => {
                     let status = self.apply(reply, data);
                     // Busy, the device's or its storage director's (D217),
@@ -1342,7 +1382,9 @@ impl Device for Remote {
         // The answer of the command halted is not wanted.
         if self.awaiting {
             self.awaiting = false;
-            let _ = self.link.wait(ANSWER);
+            if let Some(Reply::Executed { status, .. }) = self.link.wait(self.patience()) {
+                self.note_reservation(status);
+            }
         }
         unit::CHANNEL_END | unit::DEVICE_END
     }
@@ -1353,6 +1395,7 @@ impl Device for Remote {
         self.committing = false;
         self.lost = false;
         self.unanswered = false;
+        self.reserved = false;
         self.link.send(&Request::Reset);
     }
 
@@ -1363,7 +1406,7 @@ impl Device for Remote {
         if !self.link.send(&Request::End { later: false }) {
             return None;
         }
-        match self.link.wait(ANSWER) {
+        match self.link.wait(self.patience()) {
             Some(Reply::Ended { status }) => status,
             _ => Some(self.not_ended()),
         }
@@ -1400,7 +1443,7 @@ impl Device for Remote {
         if !self.link.send(&Request::Test) {
             return 0;
         }
-        match self.link.wait(ANSWER) {
+        match self.link.wait(self.patience()) {
             Some(Reply::Tested { status }) => status,
             _ => 0,
         }
@@ -1425,6 +1468,7 @@ impl Device for Remote {
                 self.started = false;
                 self.awaiting = false;
                 self.committing = false;
+                self.reserved = false;
                 return true;
             }
         }
@@ -2449,6 +2493,115 @@ mod tests {
                     assert!(link.ready().is_none(), "{what}");
                 });
             }
+        });
+    }
+
+    /// A client connected to a server that answers each request well, and
+    /// after `late` the one that comes `before` others.
+    fn late(before: usize, late: Duration) -> Remote {
+        let (mut server, client) = pair();
+        let link = Link::new(Requests::new(client.try_clone().unwrap()).unwrap());
+        let pumped = Arc::clone(&link);
+        std::thread::spawn(move || pumped.pump(client));
+        std::thread::spawn(move || {
+            let mut n = 0;
+            while let Ok(request) = Request::read(&mut server) {
+                let reply = match request {
+                    Request::Execute { .. } => Reply::Executed {
+                        status: END,
+                        moved: Vec::new(),
+                        deferred: None,
+                        elapsed: 0,
+                    },
+                    Request::Test => Reply::Tested { status: 0 },
+                    Request::End { .. } => Reply::Ended { status: None },
+                    _ => continue,
+                };
+                if n == before {
+                    std::thread::sleep(late);
+                }
+                n += 1;
+                if server.write_all(&reply.encode()).is_err() {
+                    return;
+                }
+            }
+        });
+        Remote::new(link, 0x148, Arc::new(|| {}))
+    }
+
+    /// An answer that comes after two seconds (N42): while this CPC holds
+    /// the drive reserved it is waited for, at a program's first command,
+    /// TEST I/O, the ending and the halt of a later command, and the
+    /// connection stays. Without a reservation, and after a release or a
+    /// reset, the connection is given up after [`ANSWER`]; with one, after
+    /// [`RESERVED_ANSWER`].
+    #[test]
+    fn a_reservation_makes_the_client_patient() {
+        let run = |r: &mut Remote, command: u8| {
+            assert_eq!(r.execute(command, &mut Args(vec![0; 24])), END);
+            assert_eq!(r.commit(), None);
+            r.chain_end();
+        };
+        let home = |r: &mut Remote| {
+            r.execute(0x1A, &mut Args(vec![0; 5]));
+        };
+        let test = |r: &mut Remote| {
+            r.busy_elsewhere();
+        };
+        let commit = |r: &mut Remote| {
+            r.execute(0x1A, &mut Args(vec![0; 5]));
+            r.commit();
+        };
+        let halt = |r: &mut Remote| {
+            r.execute(0x1A, &mut Args(vec![0; 5]));
+            assert_eq!(r.execute(0x1A, &mut Args(vec![0; 5])), 0);
+            r.halt();
+        };
+        // The commands run before, each with its ending; whether a reset
+        // follows them; what waits for the late answer, and the requests
+        // it sends before that one.
+        type Act<'a> = &'a (dyn Fn(&mut Remote) + Sync);
+        type Case<'a> = (&'a [u8], bool, Act<'a>, usize);
+        let held: [Case<'_>; 5] = [
+            (&[0xB4], false, &home, 0),
+            (&[0x14], false, &test, 0),
+            (&[0xB4], false, &commit, 1),
+            (&[0xB4], false, &halt, 1),
+            (&[0x94, 0xB4, 0x1A], false, &home, 0),
+        ];
+        let free: [Case<'_>; 4] = [
+            (&[], false, &home, 0),
+            (&[0x1A], false, &test, 0),
+            (&[0xB4, 0x94], false, &commit, 1),
+            (&[0xB4], true, &home, 0),
+        ];
+        std::thread::scope(|all| {
+            let try_one = |(first, reset, act, within): Case<'_>,
+                           by: Duration,
+                           gives_up: Option<Duration>| {
+                let what = format!("{first:02X?} reset {reset} {by:?}");
+                let mut r = late(2 * first.len() + within, by);
+                for &command in first {
+                    run(&mut r, command);
+                }
+                if reset {
+                    r.reset();
+                }
+                let began = Instant::now();
+                act(&mut r);
+                let took = began.elapsed();
+                assert!(took >= gives_up.unwrap_or(by), "{what}: {took:?}");
+                assert_eq!(r.operational(), gives_up.is_none(), "{what}");
+            };
+            let two = Duration::from_secs(2);
+            for case in held {
+                all.spawn(move || try_one(case, two, None));
+            }
+            for case in free {
+                all.spawn(move || try_one(case, two, Some(ANSWER)));
+            }
+            let never = Duration::from_secs(8);
+            all.spawn(move || try_one(held[0], never, Some(RESERVED_ANSWER)));
         });
     }
 
