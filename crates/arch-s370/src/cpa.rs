@@ -647,17 +647,15 @@ static VMSP: Release = Release {
     ccwnxt19_tm: true,
 };
 
-/// The 64-byte lines of `len` bytes at the real address `real`, each a
-/// bit by its number modulo 64; every bit for 64 lines or more.
-fn lines(real: u32, len: u32) -> u64 {
-    if len == 0 {
-        return 0;
-    }
-    let (first, last) = (real >> 6, (real + len - 1) >> 6);
-    if last - first >= 63 {
-        return u64::MAX;
-    }
-    (first..=last).fold(0, |bits, l| bits | 1 << (l & 63))
+/// The chains a plan keeps its stores in, by the number of their 64-byte
+/// line modulo this.
+const CHAINS: usize = 64;
+/// The end of a chain.
+const NONE: u32 = u32::MAX;
+
+/// The chain of the 64-byte line `line`.
+fn chain(line: u32) -> usize {
+    line as usize % CHAINS
 }
 
 /// A store an assisted instruction makes: up to 16 bytes at a real
@@ -667,9 +665,23 @@ pub(crate) struct Store {
     pub(crate) real: u32,
     len: u8,
     bytes: [u8; 16],
+    /// The store planned before this one in the chain of the line of its
+    /// first byte, and in that of its last byte's line where that is
+    /// another ([`Plan::latest`]).
+    before: [u32; 2],
 }
 
 impl Store {
+    /// The lines of the first and the last byte.
+    fn lines(&self) -> (u32, u32) {
+        (self.real >> 6, (self.real + u32::from(self.len) - 1) >> 6)
+    }
+
+    /// Which of [`Self::before`] goes on in `chain`, one it is in.
+    fn link(&self, in_chain: usize) -> usize {
+        usize::from(chain(self.real >> 6) != in_chain)
+    }
+
     pub(crate) fn bytes(&self) -> &[u8] {
         &self.bytes[..usize::from(self.len)]
     }
@@ -684,6 +696,12 @@ thread_local! {
     /// as each CPU's thread makes its own plans one at a time; a plan made
     /// while another holds the vector gets one of its own.
     static STORES: Cell<Vec<Store>> = const { Cell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The planned stores this thread's fetches looked at.
+    static LOOKED: Cell<usize> = const { Cell::new(0) };
 }
 
 /// The thread's vector of stores, empty, for a new plan.
@@ -717,10 +735,11 @@ pub(crate) struct Plan<'a> {
     cpu: &'a Cpu,
     mem: &'a MainStorage,
     stores: Vec<Store>,
-    /// The 64-byte lines the stores planned so far are in, each a bit by
-    /// its line number modulo 64 ([`lines`]): a fetch from none of them
-    /// needs no look at the stores.
-    touched: u64,
+    /// The store planned last in each chain: a store is in the chain of
+    /// each 64-byte line it has bytes in ([`chain`]), linked to the one
+    /// before it there. So a fetch looks only at the stores that can be
+    /// over it, however many are planned: ZAPSEGS plans some thousand.
+    latest: [u32; CHAINS],
     gpr: [u32; 16],
     cc: u8,
     address: u32,
@@ -776,7 +795,7 @@ impl<'a> Plan<'a> {
             cpu,
             mem,
             stores: take_stores(),
-            touched: 0,
+            latest: [NONE; CHAINS],
             gpr: *cpu.gpr,
             cc: cpu.psw.cc,
             address: cpu.psw.address,
@@ -831,23 +850,42 @@ impl<'a> Plan<'a> {
         self.mem.read(abs, buf).ok()?;
         self.cpu
             .implicit_referenced(abs, buf.len(), Referenced::ImplicitFetch);
-        // The stores planned so far over it, in their order. Neither a
-        // store nor a fetch crosses a 4K boundary, so their ranges of real
-        // addresses do not wrap.
-        if self.touched & lines(real, len) == 0 {
-            return Some(());
-        }
+        // The stores planned so far over it, line by line: of each byte the
+        // one planned last. Neither a store nor a fetch crosses a 4K
+        // boundary, so their ranges of real addresses do not wrap.
         let end = real + len;
-        for s in &self.stores {
-            let s_end = s.real + u32::from(s.len);
-            if s.real < end && real < s_end {
-                let from = s.real.max(real);
-                let to = s_end.min(end);
-                buf[(from - real) as usize..(to - real) as usize]
-                    .copy_from_slice(&s.bytes[(from - s.real) as usize..(to - s.real) as usize]);
-            }
+        let mut from = real;
+        while from < end {
+            let line = from >> 6;
+            let to = ((line + 1) << 6).min(end);
+            self.planned_over(from, &mut buf[(from - real) as usize..(to - real) as usize]);
+            from = to;
         }
         Some(())
+    }
+
+    /// The bytes of the planned stores over `buf`, which has those at the
+    /// real address `real` and is within one 64-byte line.
+    fn planned_over(&self, real: u32, buf: &mut [u8]) {
+        let line = real >> 6;
+        let mut at = self.latest[chain(line)];
+        // The bytes of `buf` still to be found, a bit each from the right.
+        let mut open = u64::MAX >> (64 - buf.len());
+        while at != NONE && open != 0 {
+            let s = &self.stores[at as usize];
+            #[cfg(test)]
+            LOOKED.with(|looked| looked.set(looked.get() + 1));
+            let from = s.real.max(real);
+            let to = (s.real + u32::from(s.len)).min(real + buf.len() as u32);
+            for byte in from..to {
+                let n = (byte - real) as usize;
+                if open & 1 << n != 0 {
+                    buf[n] = s.bytes[(byte - s.real) as usize];
+                    open &= !(1 << n);
+                }
+            }
+            at = s.before[s.link(chain(line))];
+        }
     }
 
     fn byte(&self, real: u32) -> Option<u8> {
@@ -886,12 +924,22 @@ impl<'a> Plan<'a> {
         }
         let mut bytes = [0u8; 16];
         bytes[..data.len()].copy_from_slice(data);
-        self.touched |= lines(real, len);
-        self.stores.push(Store {
+        if data.is_empty() {
+            return Some(());
+        }
+        let mut store = Store {
             real,
             len: data.len() as u8,
             bytes,
-        });
+            before: [NONE; 2],
+        };
+        let number = self.stores.len() as u32;
+        let (first, last) = store.lines();
+        store.before[0] = std::mem::replace(&mut self.latest[chain(first)], number);
+        if last != first {
+            store.before[1] = std::mem::replace(&mut self.latest[chain(last)], number);
+        }
+        self.stores.push(store);
         Some(())
     }
 
@@ -1342,7 +1390,16 @@ impl<'a> Plan<'a> {
     /// things in the plan (CP's FRET traces and saves the registers before
     /// its tests).
     fn back_to(&mut self, mark: &Mark) {
-        self.stores.truncate(mark.stores);
+        while self.stores.len() > mark.stores {
+            let Some(store) = self.stores.pop() else {
+                break;
+            };
+            let (first, last) = store.lines();
+            self.latest[chain(first)] = store.before[0];
+            if last != first {
+                self.latest[chain(last)] = store.before[1];
+            }
+        }
         self.gpr = mark.gpr;
         self.cc = mark.cc;
     }
@@ -3653,5 +3710,59 @@ mod tests {
                 (cr0, cleared)
             );
         }
+    }
+
+    /// A fetch sees the stores planned before it, of each byte the last, as
+    /// if they had been done: within a line and across one, lines of one
+    /// chain, and after a step back to a mark.
+    #[test]
+    fn a_fetch_sees_the_planned_stores_in_their_order() {
+        let mem = MainStorage::new(64 * 1024);
+        let cpu = Cpu::new();
+        let mut plan = Plan::new(&cpu, &mem);
+        let mut done = vec![0u8; 64 * 1024];
+        let mut seed = 1u32;
+        let mut next = |below: u32| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) % below
+        };
+        // Two places a chain's 4096 bytes apart, 200 bytes each.
+        let place = |next: &mut dyn FnMut(u32) -> u32| 0x3F00 + 0x1000 * next(2) + next(200);
+        let mut mark = None;
+        for n in 0..4000u32 {
+            let (at, len) = (place(&mut next), next(17));
+            let data: Vec<u8> = (0..len).map(|b| (n + b) as u8 | 1).collect();
+            plan.store(at, &data).unwrap();
+            done[at as usize..][..data.len()].copy_from_slice(&data);
+            match n % 50 {
+                20 => mark = Some((plan.mark(), done.clone())),
+                35 => {
+                    let (to, then) = mark.take().unwrap();
+                    plan.back_to(&to);
+                    done = then;
+                }
+                _ => {}
+            }
+            let (at, len) = (place(&mut next), 1 + next(56));
+            let mut buf = vec![0u8; len as usize];
+            plan.fetch(at, &mut buf).unwrap();
+            assert_eq!(buf, done[at as usize..][..buf.len()], "store {n}, {at:X}");
+        }
+    }
+
+    /// The stores a fetch looks at are those of its line's chain, not all:
+    /// after a fill of 64K bytes, as ZAPSEGS has them, a sixty-fourth.
+    #[test]
+    fn a_fetch_looks_at_the_stores_of_its_chain_alone() {
+        let mem = MainStorage::new(1024 * 1024);
+        let cpu = Cpu::new();
+        let mut plan = Plan::new(&cpu, &mem);
+        plan.fill(0x1_0000, 0x1_0000, 0x08).unwrap();
+        // A line of the same chain without a store over it: the whole chain
+        // is looked at.
+        LOOKED.set(0);
+        plan.word(0x2_0000).unwrap();
+        let looked = LOOKED.get();
+        assert_eq!((plan.stores.len(), looked), (4096, 64));
     }
 }
