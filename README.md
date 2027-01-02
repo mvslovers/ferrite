@@ -162,8 +162,8 @@ is **not** intended for production work and comes with no support for it.
 
 ## Contributors
 
-Thanks to **Bob Polmanter**, who helps Ferrite along with his tests, his
-timings and his fault reports.
+Thanks to **Bob Polmanter**, whose good ideas have moved Ferrite forward.
+His experience, his tests and his fault reports have been a great help.
 
 ## License
 
