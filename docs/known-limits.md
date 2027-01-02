@@ -22,6 +22,19 @@ system.
 - **Ferrite's shared disks are Ferrite's own**: Hercules can neither
   serve them nor use them, and must not run on the same images at the
   same time.
+- **A system is not told that it lost its reservation** of a disk of another
+  CPC ([#262](https://github.com/mvslovers/ferrite/issues/262)). It is lost
+  when the other CPC does not answer an I/O instruction within 5 seconds, and
+  after about two minutes in which a host sleeps or the network is down, even
+  if no I/O was under way. The CPC connects again by itself, and the system
+  goes on without the reservation, while the other CPC may write. FE0218W
+  tells the operator: then look at what both systems had under way on the
+  disk.
+- **Two decks sent at once to a `socket-reader`** can become one file, so that
+  the cards of the second reach the wrong user, or the second waits until the
+  operator starts the reader (seen with VM/370). Send the next deck only when
+  the system has read the last: a second is enough for a small one
+  ([#257](https://github.com/mvslovers/ferrite/issues/257)).
 - **On Windows**, closing the console window ends the run at once, as
   pulling the plug does: use `quit`. Other programs cannot read an image
   while a run has it open.
