@@ -10,6 +10,15 @@ What is new in each version of Ferrite, the latest first. Versions follow
 - `cp-assist` is faster where CP clears the shadow tables of a guest with many
   segments, such as MVS under VM/370. (#245)
 
+### Fixed
+
+- `cp-assist` and `cp-assist-vmsp` cost an MVS guest under VM CP time, in the
+  worst case measured two to three times as much. The assist started the guest
+  while an I/O interruption for CP was pending, MVS heard late that its I/O had
+  ended, and switched between address spaces far more often. The assist now
+  leaves it to CP to take the interruption first. You need to change nothing.
+  (#245)
+
 ## [1.3.0] - 2027-01-02
 
 New commands and hardware: a CPC from options on the command line, a list of

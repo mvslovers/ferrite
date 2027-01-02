@@ -7,8 +7,9 @@
 
 use ferrite_arch_s370::compare::{Action, Compare, Reference, Referenced, Space};
 use ferrite_arch_s370::{
-    Cpu, HostClock, ProgramException, Psw, Reset, RunState, S370_FACILITIES, Step,
+    ChannelType, Cpu, HostClock, ProgramException, Psw, Reset, RunState, S370_FACILITIES, Step,
 };
+use ferrite_ccw::loopback::Loopback;
 use ferrite_mem::MainStorage;
 
 const PROGRAM: u32 = 0x1000;
@@ -5335,6 +5336,110 @@ fn dsp1_dispatches_through_unlock() {
         (cpu.psw.address, cpu.psw.cc, cpu.gpr[1]),
         (dsp12_exit(2), 0, 0)
     );
+}
+
+/// CP's START I/O to the device X'00E', whose ending is pending at once,
+/// with channel 0 enabled in CR2. Nothing is left of the count after it
+/// (D97), as where a user ran since; the time in which a program in the
+/// problem state takes no I/O interruption (D139) has not passed.
+fn io_pending(cpu: &mut Cpu, mem: &MainStorage) {
+    // SIO X'00E'; the CCW writes one byte.
+    put(mem, 0xF800, &[0x9C, 0x00, 0x00, 0x0E]);
+    put(mem, 0xF808, &[0x01, 0, 0xF8, 0x10, 0, 0, 0, 1]);
+    words(mem, 72, &[0xF808]);
+    cpu.io.untimed();
+    let device = Box::new(Loopback::new(1));
+    cpu.io.attach(0x00E, ChannelType::ByteMultiplexer, device);
+    cpu.cr[2] = 0x8000_0000;
+    let psw = cpu.psw;
+    let timer = cpu.cpu_timer;
+    cpu.psw.address = 0xF800;
+    assert_eq!(cpu.step(mem), Step::Executed);
+    assert_eq!(cpu.psw.cc, 0);
+    cpu.psw = psw;
+    cpu.cpu_timer = timer;
+    assert!(cpu.io_hold > 0 && cpu.io_hold_until > cpu.tod.base);
+    cpu.io_hold = 0;
+}
+
+/// USER to go on through UNLOCK with DSP1, USER2 first on the run list.
+fn through_unlock(mem: &MainStorage) {
+    put(mem, USER + 0x58, &[0x00, 0x0C, 0x00, 0x00]);
+    words(mem, SCHRL, &[USER2]);
+    words(mem, USER2, &[USER]);
+    words(mem, USER, &[SCHRL]);
+}
+
+/// An I/O interruption that CP's window would take is left to it, by DSP1
+/// and DSP2 and for both CPs: CP opens the window before it looks at the
+/// CPEXBLOKs, whether one is stacked or not (LY20-0892-4 p. 310).
+#[test]
+fn dsp1_and_dsp2_leave_a_pending_io_interruption_to_cp_s_window() {
+    for program in [&DSP1, &DSP2] {
+        for stacked in [false, true] {
+            let setup = |cpu: &mut Cpu, mem: &MainStorage| {
+                through_unlock(mem);
+                if stacked {
+                    stacked_cpex(cpu, mem);
+                }
+                io_pending(cpu, mem);
+            };
+            dispatch_declines(program, setup);
+            vmsp_dispatch_declines(program, setup);
+        }
+    }
+    // CP's window then, its SSM: the interruption comes there.
+    let (mut cpu, mem) = cp(&DSP2, true, |cpu, mem| {
+        dispatching(cpu, mem);
+        io_pending(cpu, mem);
+        put(mem, PROGRAM + 6, &[0x80, 0x00, 0x0F, 0x00]); // SSM X'F00'
+        put(mem, 0xF00, &[0x02]);
+    });
+    assert_eq!(cpu.step(&mem), Step::Executed);
+    assert_eq!(cpu.step(&mem), Step::Executed);
+    assert_eq!(cpu.step(&mem), Step::IoInterruption(0x00E));
+}
+
+/// What the window would not take leaves DSP1 and DSP2 as they are.
+#[test]
+fn dsp1_and_dsp2_go_on_where_cp_s_window_takes_nothing() {
+    type Setup = fn(&mut Cpu, &MainStorage);
+    let cases: [Setup; 3] = [
+        // The channel disabled in CR2.
+        |cpu, _| cpu.cr[2] = 0x7FFF_FFFF,
+        // In the count after CP's START I/O (D97).
+        |cpu, _| cpu.io_hold = 100,
+        // An external interruption alone, which the user's PSW takes at
+        // once.
+        |cpu, _| {
+            cpu.cr[2] = 0;
+            cpu.cr[0] |= 0x80;
+            cpu.interval_timer_pending = true;
+        },
+    ];
+    for program in [&DSP1, &DSP2] {
+        for case in cases {
+            let setup = |cpu: &mut Cpu, mem: &MainStorage| {
+                through_unlock(mem);
+                io_pending(cpu, mem);
+                case(cpu, mem);
+            };
+            let (cpu, mem) = dispatch(program, setup);
+            dispatched_user2(&cpu, &mem);
+            let (cpu, _) = vmsp_dispatch(program, setup);
+            assert!(cpu.psw.problem);
+        }
+        // A stacked IOBLOK comes before the window.
+        let setup = |cpu: &mut Cpu, mem: &MainStorage| {
+            through_unlock(mem);
+            stacked_io(cpu, mem);
+            io_pending(cpu, mem);
+        };
+        let (cpu, _) = dispatch(program, setup);
+        assert_eq!(cpu.psw.address, 0x1D00);
+        let (cpu, _) = vmsp_dispatch(program, setup);
+        assert_eq!(cpu.psw.address, 0x1D00);
+    }
 }
 
 #[test]
