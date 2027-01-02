@@ -1788,6 +1788,30 @@ impl Cpu {
         // Disabled for every channel: no condition, and the summary made
         // with the masks before stays, for when they are the masks again.
         let masks = self.io_masks()?;
+        self.io_condition_by(set, now, masks)
+    }
+
+    /// Whether CP's dispatcher would be interrupted for I/O where it opens
+    /// its window for interruptions: by control register 2 and a system
+    /// mask that enables every channel, in the supervisor state, so not
+    /// while the count after a START I/O lasts (D97). The CP assist asks,
+    /// whose CPU is disabled then (`cpa.rs`, DSP1 and DSP2).
+    pub(crate) fn io_in_window(&self) -> bool {
+        if self.io_hold != 0 {
+            return false;
+        }
+        let channels = if self.psw.ec { 0x02 } else { 0xFE };
+        self.io.set_of(self.cpu_address).is_some_and(|set| {
+            self.io_condition_by(set, self.tod.base, self.io_masks_of(channels))
+                .is_some()
+        })
+    }
+
+    /// The condition of highest priority in the channel set `set` at `now`
+    /// for a CPU enabled as `masks` says ([`Self::io_masks`]), whatever
+    /// its PSW and the holds.
+    #[inline]
+    fn io_condition_by(&self, set: u16, now: u64, masks: u64) -> Option<(u16, Completion)> {
         let generation = self.io.0.generation.load(Ordering::Relaxed);
         let summary = &self.io_summary;
         if summary.generation.get() == generation
@@ -1837,9 +1861,13 @@ impl Cpu {
     #[inline]
     fn io_masks(&self) -> Option<u64> {
         let channels = self.psw.system_mask & if self.psw.ec { 0x02 } else { 0xFE };
-        (channels != 0).then(|| {
-            u64::from(self.psw.ec) << 40 | u64::from(channels) << 32 | u64::from(self.cr[2])
-        })
+        (channels != 0).then(|| self.io_masks_of(channels))
+    }
+
+    /// [`Self::io_masks`]' value with the bits `channels` of a system mask.
+    #[inline]
+    fn io_masks_of(&self, channels: u8) -> u64 {
+        u64::from(self.psw.ec) << 40 | u64::from(channels) << 32 | u64::from(self.cr[2])
     }
 
     /// [`Self::io_condition`] when the summary does not answer: the
@@ -1857,7 +1885,7 @@ impl Cpu {
         let config = self.io.set(set);
         let mut next: Option<u64> = None;
         for (&n, channel) in &config.channels {
-            if !self.io_enabled(n) {
+            if !enabled_by(masks, n) {
                 continue;
             }
             for (&u, d) in &channel.devices {
@@ -1901,13 +1929,8 @@ impl Cpu {
     }
 
     fn io_enabled(&self, channel: u8) -> bool {
-        let io_mask = self.psw.system_mask & 0x02 != 0;
-        let cr2 = || channel >= 32 || self.cr[2] & (0x8000_0000 >> channel) != 0;
-        if !self.psw.ec && channel < 6 {
-            self.psw.system_mask & (0x80 >> channel) != 0
-        } else {
-            io_mask && cr2()
-        }
+        self.io_masks()
+            .is_some_and(|masks| enabled_by(masks, channel))
     }
 
     /// Clears the interruption condition of a device of this CPU's channel
@@ -1996,6 +2019,19 @@ struct Instruction<'w> {
     /// What looks at the references of the program that SIO or SIOF
     /// starts (D218's io compares).
     watch: Option<&'w dyn ferrite_ccw::Watch>,
+}
+
+/// Whether a CPU enabled as `masks` says ([`Cpu::io_masks`]) is enabled
+/// for the channel (pp. 6-13, 6-14): [`Cpu::io_condition`] has the rule.
+#[inline]
+fn enabled_by(masks: u64, channel: u8) -> bool {
+    let ec = masks >> 40 != 0;
+    let (system_mask, cr2) = ((masks >> 32) as u8, masks as u32);
+    if !ec && channel < 6 {
+        system_mask & (0x80 >> channel) != 0
+    } else {
+        system_mask & 0x02 != 0 && (channel >= 32 || cr2 & (0x8000_0000 >> channel) != 0)
+    }
 }
 
 /// SIO, SIOF, TIO, CLRIO, HIO, HDV for an existing device of the channel

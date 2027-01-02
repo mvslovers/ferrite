@@ -2638,9 +2638,10 @@ impl Cpu {
     /// else a stacked CPEXBLOK, else the first runnable user of the run
     /// list, whose PSW it loads. Not done, CP's own path: for a user traced
     /// by PER (CE does not issue it for one), the SPMODE V=R user, and
-    /// where DMKVATAB would do more than ZAPSEGS. CP's window for
-    /// interruptions between the two chains' tests is not opened, as in the
-    /// manual. At each exit the registers, cc and stores of CP's own code
+    /// where DMKVATAB would do more than ZAPSEGS, and where an I/O
+    /// interruption is pending that CP's window for interruptions, between
+    /// the two chains' tests, would take; the instruction itself opens no
+    /// window. At each exit the registers, cc and stores of CP's own code
     /// there (CE's assembly). The VM/SP line's DSP2 is R5's DMKDSP: no test
     /// of R11 for PER at UNLOCK, the third base register set at UNLOCK1,
     /// and the differences [`Release`] names.
@@ -2678,8 +2679,20 @@ impl Cpu {
         if p.cc != 0 {
             return self.dsp2_iob(p, rq, unlock1);
         }
-        // WINDOW: R5's MVC TIMER,X40FFS (its SSMs are not done, as CP's
-        // comment there says of ECPS).
+        // WINDOW: CP enables the CPU for interruptions here, before it looks
+        // at the chain of CPEXBLOKs (LY20-0892-4 p. 310; the entry into the
+        // guest after it, SY20-0886-1 p. 1-134). An I/O interruption it
+        // would take there is left to it: the instruction is a no-op,
+        // nothing is stored yet, and CP's own code takes it. The user
+        // dispatched with it pending would run on without it, as a CPU in
+        // the problem state takes none for a time after its START I/O
+        // (`Cpu::io_hold_until`). It is left to CP also where that time is
+        // over, as CP would take it here in any case.
+        if self.io_in_window() {
+            return None;
+        }
+        // R5's MVC TIMER,X40FFS. Its SSMs, the window itself, are not done
+        // by the assist.
         if release.dsp2_r5 {
             p.set_word(TIMER, p.word(X40FFS)?)?;
         }
