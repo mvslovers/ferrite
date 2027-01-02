@@ -85,7 +85,10 @@ earlier version.
 - A disk of `[device-server]` takes 16 other CPCs at a time.
 - A CPC that uses a disk of another CPC **loses its reservation** when its
   host sleeps, or its network is down, for more than two minutes. Before, the
-  disk stayed reserved until that host came back. It connects again by itself.
+  disk stayed reserved until that host came back. A shorter interruption loses
+  it too if an I/O instruction gets no answer within a second. The CPC connects
+  again by itself, **and its programs are not told that the reservation is
+  gone.** FE0218W tells the operator that the connection was lost.
 - A `tcpnje` link whose partner takes nothing of a write for 5 minutes is
   given up (FE0218W). Before, it stood until the partner read again or the
   line was reset. A partner that reads slowly keeps the link.
@@ -133,6 +136,12 @@ earlier version.
 - On Windows several FBA devices can have one plain image, each with its part
   by `origin` and `blocks`, also when they write it. The power-on reset ended
   with FE0001E and error 33.
+- A disk of another CPC no longer stays reserved after that CPC did not answer
+  for a second, as when its host was busy or the network was interrupted. The CPC
+  that uses the disk connected again and left its old connection open. If it
+  had the disk reserved, both CPCs found it busy until the one with the old
+  connection was ended. This is so for `ckd-remote` and `fba-remote`, in 1.2.2
+  and earlier too; the CPC that uses the disk needs the new version.
 - A `ctca` over TCP finds out within two minutes that the other side's host is
   gone. The side with `listen` then takes its next connection, which it did
   not while it waited for the one before.

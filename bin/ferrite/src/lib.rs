@@ -3211,7 +3211,7 @@ fn remote_drive(
             let _ = stream.set_nodelay(true);
             let reader = stream.try_clone().map_err(|e| e.to_string())?;
             let requests = shared::Requests::new(stream).map_err(|e| e.to_string())?;
-            let link = Link::new(Box::new(requests));
+            let link = Link::new(requests);
             let (pumped, lost, at) = (Arc::clone(&link), to.clone(), server.clone());
             // A connection that is refused was none.
             let (welcome, welcomed) = std::sync::mpsc::channel();

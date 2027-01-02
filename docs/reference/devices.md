@@ -1860,8 +1860,14 @@ client nor a Hercules server can take part. When a server does not answer
 within a second, does not take a request within a second, or its
 connection is lost, the drive is not operational (cc 3) to the CPC that
 reaches it; a connection that does not come about within a second is not
-waited for. It connects again at the next START I/O, TEST I/O or HALT I/O,
-tried at most once a second. There is no authentication: whoever reaches
+waited for. The command that got no answer ends with unit check, and
+intervention required in the sense. The CPC connects again at the next START
+I/O, TEST I/O or HALT I/O, tried at most once a second. Its old connection is
+ended, which is a system reset of its interface at the server: a reservation
+is released as soon as the server learns of it. No sense tells a program that
+its reservation is gone: once the drive is operational again, the program's
+commands run without it, and another CPC may have written meanwhile. FE0218W
+and FE0217I tell the operator. There is no authentication: whoever reaches
 the server's port reads and writes every drive it serves, which is why it
 binds to the host's own address by default.
 

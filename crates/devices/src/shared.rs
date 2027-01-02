@@ -834,9 +834,15 @@ impl Requests {
 
     fn ended<T>(&self, result: io::Result<T>) -> io::Result<T> {
         if result.is_err() {
-            let _ = self.0.shutdown(Shutdown::Both);
+            self.end();
         }
         result
+    }
+
+    /// Ends the connection both ways, for the reader's handle too.
+    fn end(&self) {
+        // Already ended, or the server gone: nothing more to end.
+        let _ = self.0.shutdown(Shutdown::Both);
     }
 }
 
@@ -856,7 +862,7 @@ impl Write for Requests {
 /// replies the reader thread has taken, the status owed (device end,
 /// control-unit end), and whether the connection holds.
 pub struct Link {
-    writer: Mutex<Box<dyn Write + Send>>,
+    writer: Mutex<Requests>,
     replies: Mutex<VecDeque<Reply>>,
     arrived: Condvar,
     owed: AtomicU8,
@@ -866,7 +872,7 @@ pub struct Link {
 
 impl Link {
     /// A link that writes to `writer`.
-    pub fn new(writer: Box<dyn Write + Send>) -> Arc<Self> {
+    pub fn new(writer: Requests) -> Arc<Self> {
         Arc::new(Self {
             writer: Mutex::new(writer),
             replies: Mutex::new(VecDeque::new()),
@@ -886,7 +892,21 @@ impl Link {
         sent.is_ok()
     }
 
-    /// The next reply, waiting for it up to `limit`.
+    /// Gives the connection up, as a lost one (N42). It has to end, and
+    /// not only be used no more: the reader's thread holds it too, and a
+    /// server that runs again would serve it on, with the reservation it
+    /// has, which then locks out this CPC's next connection as well.
+    fn end(&self) {
+        self.connected.store(false, Ordering::SeqCst);
+        self.writer
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .end();
+    }
+
+    /// The next reply, waiting for it up to `limit`. Without one the
+    /// connection is ended: the reply that comes later would be taken for
+    /// the next request's.
     fn wait(&self, limit: Duration) -> Option<Reply> {
         let deadline = Instant::now() + limit;
         let mut replies = self.replies.lock().unwrap_or_else(PoisonError::into_inner);
@@ -896,6 +916,8 @@ impl Link {
             }
             let now = Instant::now();
             if now >= deadline || !self.connected.load(Ordering::SeqCst) {
+                drop(replies);
+                self.end();
                 return None;
             }
             replies = self
@@ -1213,10 +1235,7 @@ impl Device for Remote {
                     self.started = status & unit::BUSY == 0;
                     status
                 }
-                None => {
-                    self.link.connected.store(false, Ordering::SeqCst);
-                    self.cut_off()
-                }
+                None => self.cut_off(),
             }
         } else {
             self.awaiting = true;
@@ -1683,7 +1702,7 @@ mod tests {
         );
         let (server, client) = pair();
         std::thread::spawn(move || serve(&drives, server, &tell));
-        let link = Link::new(Box::new(client.try_clone().unwrap()));
+        let link = Link::new(Requests::new(client.try_clone().unwrap()).unwrap());
         let end = client.try_clone().unwrap();
         let pumped = Arc::clone(&link);
         std::thread::spawn(move || pumped.pump(client));
@@ -1858,7 +1877,7 @@ mod tests {
     /// client's I/O system asks: both are presented, in one status (D217).
     #[test]
     fn owed_replies_add_up() {
-        let link = Link::new(Box::new(std::io::sink()));
+        let link = Link::new(Requests::new(pair().1).unwrap());
         let replies = [
             Reply::Owed {
                 status: unit::DEVICE_END,
@@ -2084,7 +2103,7 @@ mod tests {
         );
         let (server, client) = pair();
         std::thread::spawn(move || serve(&drives, server, &quiet()));
-        let link = Link::new(Box::new(client.try_clone().unwrap()));
+        let link = Link::new(Requests::new(client.try_clone().unwrap()).unwrap());
         let pumped = Arc::clone(&link);
         std::thread::spawn(move || pumped.pump(client));
         assert_eq!(
@@ -2202,7 +2221,7 @@ mod tests {
         ] {
             let (server, client) = pair();
             std::thread::spawn(move || serve(&Drives::new(), server, &quiet()));
-            let link = Link::new(Box::new(client.try_clone().unwrap()));
+            let link = Link::new(Requests::new(client.try_clone().unwrap()).unwrap());
             let pumped = Arc::clone(&link);
             std::thread::spawn(move || pumped.pump(client));
             link.send(&Request::Hello {
@@ -2220,7 +2239,7 @@ mod tests {
     #[test]
     fn a_lost_server() {
         let (server, client) = pair();
-        let link = Link::new(Box::new(client.try_clone().unwrap()));
+        let link = Link::new(Requests::new(client.try_clone().unwrap()).unwrap());
         let pumped = Arc::clone(&link);
         let pump = std::thread::spawn(move || pumped.pump(client));
         let mut remote = Remote::new(Arc::clone(&link), 0x148, Arc::new(|| {}));
@@ -2245,7 +2264,7 @@ mod tests {
         let stream = connect(&address).unwrap();
         let (mut server, _) = listener.accept().unwrap();
         let reader = stream.try_clone().unwrap();
-        let link = Link::new(Box::new(Requests::new(stream).unwrap()));
+        let link = Link::new(Requests::new(stream).unwrap());
         let (pumped, (ended, end)) = (Arc::clone(&link), channel());
         std::thread::spawn(move || {
             pumped.pump(reader);
@@ -2298,6 +2317,89 @@ mod tests {
         assert!(!remote.operational());
     }
 
+    /// A server that takes a request and does not answer it within ANSWER
+    /// (N42), at each place where the client waits for the answer: the
+    /// client ends the connection, so that the server learns of it and
+    /// releases the interface, and the drive is not operational. The
+    /// answer that comes too late is none to the next request.
+    #[test]
+    fn a_server_that_does_not_answer() {
+        const HOME: u8 = 0x1A;
+        let answered = |status| Reply::Executed {
+            status,
+            moved: Vec::new(),
+            deferred: None,
+            elapsed: 0,
+        };
+        let check = END | unit::UNIT_CHECK;
+        // What the client does, and the requests answered before.
+        type Case = (&'static str, usize, fn(&mut Remote) -> u8, u8);
+        let cases: [Case; 5] = [
+            (
+                "hello",
+                0,
+                |r| u8::from(Remote::hello(&r.link, 0x148).is_err()),
+                1,
+            ),
+            (
+                "the first command",
+                0,
+                |r| r.execute(HOME, &mut Args(vec![])),
+                check,
+            ),
+            ("TEST I/O", 0, Device::busy_elsewhere, 0),
+            (
+                "the commit",
+                1,
+                |r| {
+                    assert_eq!(r.execute(HOME, &mut Args(vec![])), END);
+                    r.commit().unwrap_or(0)
+                },
+                unit::UNIT_CHECK,
+            ),
+            (
+                "a later command's halt",
+                1,
+                |r| {
+                    assert_eq!(r.execute(HOME, &mut Args(vec![])), END);
+                    assert_eq!(r.execute(HOME, &mut Args(vec![])), 0);
+                    r.halt()
+                },
+                END,
+            ),
+        ];
+        std::thread::scope(|all| {
+            for (what, before, act, status) in cases {
+                all.spawn(move || {
+                    let (mut server, client) = pair();
+                    let link = Link::new(Requests::new(client.try_clone().unwrap()).unwrap());
+                    let pumped = Arc::clone(&link);
+                    std::thread::spawn(move || pumped.pump(client));
+                    let serving = std::thread::spawn(move || {
+                        for _ in 0..before {
+                            Request::read(&mut server).unwrap();
+                            server.write_all(&answered(END).encode()).unwrap();
+                        }
+                        Request::read(&mut server).unwrap();
+                        server
+                            .set_read_timeout(Some(Duration::from_secs(10)))
+                            .unwrap();
+                        // The connection's end comes, and no request.
+                        let end = server.read(&mut [0]);
+                        let _ = server.write_all(&answered(END).encode());
+                        end
+                    });
+                    let mut remote = Remote::new(Arc::clone(&link), 0x148, Arc::new(|| {}));
+                    assert_eq!(act(&mut remote), status, "{what}");
+                    assert!(!remote.operational(), "{what}");
+                    let end = serving.join().unwrap();
+                    assert!(matches!(end, Ok(0)), "{what}: {end:?}");
+                    assert!(link.ready().is_none(), "{what}");
+                });
+            }
+        });
+    }
+
     /// A server that does not run: connecting fails at once, and the
     /// drive's first connection with it.
     #[test]
@@ -2329,7 +2431,7 @@ mod tests {
         ];
         for answer in answers {
             let (server, client) = pair();
-            let link = Link::new(Box::new(client.try_clone().unwrap()));
+            let link = Link::new(Requests::new(client.try_clone().unwrap()).unwrap());
             let signals = Arc::new(AtomicUsize::new(0));
             let counted = Arc::clone(&signals);
             *link.signal.lock().unwrap() = Some(Arc::new(move || {

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use ferrite_arch_s370::{ChannelType, Cpu, Psw, Step};
 use ferrite_ccw::{ControlUnit, unit};
 use ferrite_devices::dasd::{Dasd, IBM_3350};
-use ferrite_devices::shared::{Drives, Image, Link, Remote, Served, Tell, accept, first};
+use ferrite_devices::shared::{Drives, Image, Link, Remote, Requests, Served, Tell, accept, first};
 use ferrite_media::ckd::{CkdImage, Header};
 use ferrite_mem::MainStorage;
 
@@ -77,7 +77,7 @@ fn cpcs() -> Cpcs {
         let first = first(&mut &server).unwrap();
         accept(&drives, first, server.try_clone().unwrap(), server, &tell)
     });
-    let link = Link::new(Box::new(client.try_clone().unwrap()));
+    let link = Link::new(Requests::new(client.try_clone().unwrap()).unwrap());
     let pumped = Arc::clone(&link);
     std::thread::spawn(move || pumped.pump(client));
     assert!(Remote::hello(&link, 0x140).is_ok());

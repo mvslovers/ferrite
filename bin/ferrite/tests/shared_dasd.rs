@@ -10,7 +10,11 @@ mod scratch;
 
 use free_port::free_port;
 use scratch::Scratch;
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use ferrite::{load, power_on_reset};
@@ -131,6 +135,7 @@ const END: u8 = unit::CHANNEL_END | unit::DEVICE_END;
 fn ended(s: Start) -> u8 {
     match s {
         Start::Completed(c) => c.unit,
+        Start::Immediate { unit, .. } => unit,
         other => panic!("{other:?}"),
     }
 }
@@ -811,8 +816,6 @@ fn a_clients_unit_check_holds_the_servers_director() {
 fn why_a_server_gives_no_connection_is_told_once() {
     use ferrite_cpc::Input;
     use ferrite_devices::shared::{Reply, Request};
-    use std::io::Write;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let calls = std::sync::Arc::new(AtomicUsize::new(0));
@@ -866,4 +869,152 @@ fn why_a_server_gives_no_connection_is_told_once() {
     // The loss is told by the thread that reads, beside the first try.
     warnings.sort();
     assert_eq!(warnings, [lost, why]);
+}
+
+/// Passes connections on to the device server at a port, and holds
+/// everything while it is stalled, the connections' ends too: to its
+/// clients the server then looks as one whose process is stopped or whose
+/// network is down.
+struct Relay {
+    port: u16,
+    stalled: Arc<AtomicBool>,
+    /// The connections made whose end the server has not answered yet.
+    open: Arc<AtomicUsize>,
+}
+
+impl Relay {
+    fn to(server: u16) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let relay = Self {
+            port: listener.local_addr().unwrap().port(),
+            stalled: Arc::default(),
+            open: Arc::default(),
+        };
+        let (stalled, open) = (Arc::clone(&relay.stalled), Arc::clone(&relay.open));
+        std::thread::spawn(move || {
+            for client in listener.incoming() {
+                let client = client.unwrap();
+                let server = TcpStream::connect(("127.0.0.1", server)).unwrap();
+                open.fetch_add(1, Ordering::SeqCst);
+                let forth = (client.try_clone().unwrap(), server.try_clone().unwrap());
+                let held = Arc::clone(&stalled);
+                std::thread::spawn(move || pass(forth.0, &forth.1, &held));
+                let (held, open) = (Arc::clone(&stalled), Arc::clone(&open));
+                std::thread::spawn(move || {
+                    pass(server, &client, &held);
+                    open.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+        relay
+    }
+}
+
+/// Passes what `from` sends on to `to`, its end too, but for the time that
+/// `stalled` is set.
+fn pass(mut from: TcpStream, mut to: &TcpStream, stalled: &AtomicBool) {
+    let _ = to.set_nodelay(true);
+    let mut buf = [0; 4096];
+    loop {
+        let n = from.read(&mut buf).unwrap_or(0);
+        while stalled.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // An end that is gone takes nothing more; what it sent is read on.
+        let _ = to.write_all(&buf[..n]);
+        if n == 0 {
+            let _ = to.shutdown(Shutdown::Write);
+            return;
+        }
+    }
+}
+
+/// A server that stands for some seconds while its client has the drive
+/// reserved (N42): the client's program gets unit check with intervention
+/// required, then the drive is not operational. The client connects again,
+/// and every connection it gave up ends, with it the reservation: the
+/// drive is free for both CPCs. The connections left open kept it reserved
+/// until the client's process ended.
+#[test]
+fn a_server_that_stands_leaves_no_reservation_behind() {
+    let base = Scratch::new("stands");
+    let (a, b) = (base.join("a"), base.join("b"));
+    let port = free_port();
+    cpc(
+        &a,
+        "TA",
+        &format!(
+            "\n[device-server]\nport = {port}\n\n[control-unit.\"040\"]\n\
+             features = [\"two-channel-switch-pair\"]\n"
+        ),
+        "3350",
+        "[device.\"140\"]\nbackend = \"ckd\"\npath = \"v140.cckd\"\n",
+    );
+    volume(&a.join("v140.cckd"));
+    let reports = || std::sync::mpsc::channel().0;
+    let on_a = power_on_reset(&CpcDirectory::open(&a).unwrap(), "default", reports()).unwrap();
+    let relay = Relay::to(port);
+    let remote = format!(
+        "[device.\"140\"]\nbackend = \"ckd-remote\"\nserver = \"127.0.0.1:{}\"\n\
+         device = \"140\"\n",
+        relay.port
+    );
+    cpc(&b, "TB", "", "3350", &remote);
+    let on_b = power_on_reset(&CpcDirectory::open(&b).unwrap(), "default", reports()).unwrap();
+    let (on_a_io, on_b_io) = (on_a.machine.io(), on_b.machine.io());
+    let reserve = [ccw(0xB4, 0x2000, 0, 24)];
+    let release = [ccw(0x94, 0x2000, 0, 24)];
+    let noop = [ccw(0x03, 0, 0x20, 1)];
+    let seek = || (0x1000, &[0u8; 6][..]);
+    let seek_ccw = [ccw(0x07, 0x1000, 0, 6)];
+    let run = |io: &ferrite_arch_s370::Io, ccws: &[[u8; 8]]| {
+        io.with_device(0x140, |d| program(d, ccws, &[seek()]))
+            .unwrap()
+    };
+    assert_eq!(ended(run(on_b_io, &reserve).0), END);
+    assert!(busy(&run(on_a_io, &seek_ccw).0));
+
+    relay.stalled.store(true, Ordering::SeqCst);
+    let check = END | unit::UNIT_CHECK;
+    assert_eq!(ended(run(on_b_io, &seek_ccw).0), check);
+    let (sense, mem) = run(on_b_io, &[ccw(0x04, 0x2000, 0x20, 1)]);
+    assert_eq!(ended(sense), END);
+    let mut byte = [0];
+    mem.read(0x2000, &mut byte).unwrap();
+    assert_eq!(byte, [0x40], "intervention required");
+    // B tries to connect again meanwhile, and gets no answer.
+    let until = Instant::now() + Duration::from_millis(2500);
+    while Instant::now() < until {
+        assert_eq!(on_b_io.with_device(0x140, |d| d.operational()), Some(false));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(relay.open.load(Ordering::SeqCst) > 1);
+    relay.stalled.store(false, Ordering::SeqCst);
+
+    let eventually = |what: &str, done: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    eventually("B connects again", &|| {
+        on_b_io.with_device(0x140, |d| d.operational()) == Some(true)
+    });
+    eventually("the drive is free for A", &|| {
+        !busy(&run(on_a_io, &seek_ccw).0)
+    });
+    eventually("the drive is free for B", &|| !busy(&run(on_b_io, &noop).0));
+    eventually("B has one connection", &|| {
+        relay.open.load(Ordering::SeqCst) == 1
+    });
+    // Either can reserve it again.
+    for (one, other) in [(on_b_io, on_a_io), (on_a_io, on_b_io)] {
+        assert_eq!(ended(run(one, &reserve).0), END);
+        assert!(busy(&run(other, &seek_ccw).0));
+        assert_eq!(ended(run(one, &release).0), END);
+        eventually("the device end due", &|| {
+            other.with_device(0x140, |d| d.status()) == Some(Some(unit::DEVICE_END))
+        });
+    }
 }
